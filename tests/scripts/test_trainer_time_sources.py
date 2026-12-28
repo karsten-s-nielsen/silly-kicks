@@ -1,6 +1,7 @@
 """A trainer names the time sources that it learns from (``scripts/_time_sources.py``, ``TrainerAdapter.time_sources``).
 
-An action whose source is not named has no time, for the rows of the fit and for the rows of the owner evaluation.
+An action whose source is not named has no time, for the rows of the fit and for the rows of the owner evaluation. A
+trainer also names what it does with a position that the provider estimated (``TrainerAdapter.estimated_positions``).
 """
 
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import json
+from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -52,7 +54,7 @@ def _game(name: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     if name == "corner_routines":
         return toy._corner_game("100", "skillcorner", n_corners=4, seed=0)
     frames, actions = (toy.xshot_game if name == "xshot_occurrence" else toy.xcross_game)(100)
-    return frames.assign(source_provider="skillcorner"), actions
+    return frames.assign(source_provider="skillcorner", visibility=True), actions
 
 
 def _staged(name: str, root):
@@ -82,15 +84,21 @@ def _stage(module):
     return next(s for s in module.PIPELINE.stages if s.name in ("extract", "cohort", "snapshots"))
 
 
-def _extract(module, args, root):
-    """The number of rows that the extract stage gives for the match, and the stage's counters."""
+def _extract_rows(module, args, root):
+    """The rows that the extract stage gives for the match, the stage's counters, and the run's context."""
     params = params_from_args(module.PIPELINE, ["--dataset", "toy", *args])
     ctx = make_context(module.PIPELINE, params, PROV, store=LocalStore(root / "store"), data_root=root)
     stage = _stage(module)
     (ref,) = stage.refs(ctx)
     item = stage.load(ref, ctx)
     rows = stage.work(item, ctx)
-    return 0 if rows is None else len(rows), stage.counters(item, rows)
+    return rows, stage.counters(item, rows), ctx
+
+
+def _extract(module, args, root):
+    """The number of rows that the extract stage gives for the match, and the stage's counters."""
+    rows, counters, _ctx = _extract_rows(module, args, root)
+    return 0 if rows is None else len(rows), counters
 
 
 # ------------------------------------------------------------------------------------------------ the helper
@@ -161,8 +169,11 @@ def test_the_corner_trainer_leaves_an_estimated_kick_out():
 def test_the_metrics_name_the_sources_the_actions_and_the_rows_left_out(monkeypatch):
     totals = {"actions_by_time_source": {"kick": 2, "event": 5}, "rows_left_out": {"score": 3, "phase": 4}, "other": 1}
     monkeypatch.setattr("scripts._stages.item_counters", lambda ctx, stage: (totals, 0))
-    assert time_source_metrics(None, "extract", ("event", "kick"), left_out_key="n_extract_rows_left_out") == {
+    words = {"keeper": "not_read", "outfield": "learned", "ball": "left_out"}
+    named = ("event", "kick"), MappingProxyType(words)
+    assert time_source_metrics(None, "extract", *named, left_out_key="n_extract_rows_left_out") == {
         "time_sources": ["event", "kick"],
+        "estimated_positions": words,
         "n_actions_by_time_source": {"event": 5, "kick": 2},
         "n_extract_rows_left_out": {"phase": 4, "score": 3},
     }
@@ -172,6 +183,82 @@ def test_the_counts_of_a_unit_do_not_reach_the_next_one():
     _time_sources.record_unit({"event": 1}, {"label": 2})
     _time_sources.record_unit({}, {})
     assert _time_sources.unit_counts() == {"actions_by_time_source": {}, "rows_left_out": {}}
+
+
+# ------------------------------------------------------------------------------------------ an estimated position
+def _words(name, variant="default") -> dict[str, str]:
+    words = registry.adapter_for(name).estimates_for(variant)
+    assert words is not None, name
+    return dict(words)
+
+
+def _fit_rows(name, module, args, root) -> pd.DataFrame:
+    """The rows that the fit learns from; for the corner trainer one row for each corner."""
+    rows, _counters, ctx = _extract_rows(module, args, root)
+    if name == "ghost_gk":  # its extract keeps each row with its mark, and the fit takes the rows of its variant
+        fit = SimpleNamespace(tokens={"cache": object()}, params=ctx.params, upstream=lambda _stage: rows)
+        return module._corpus(fit)[0]
+    return rows.drop_duplicates("corner_id") if name == "corner_routines" else rows
+
+
+def _with_an_estimate(what: str, name: str, shard, actions_dir, seen: pd.DataFrame) -> None:
+    """One position of the match that the camera saw becomes an estimate: a player or the ball in one frame. For the
+    corner trainer the ball is the kick of one corner, which then only the estimated ball shows."""
+    if (what, name) == ("ball", "corner_routines"):
+        path = actions_dir / shard.name
+        table = pd.read_parquet(path)
+        table.loc[table.index[table["type_id"].eq(_TYPE["corner_crossed"])][0], "time_source"] = "kick_estimated"
+    else:
+        path, table = shard, pd.read_parquet(shard)
+        ball, keeper = (table[c].astype(bool) for c in ("is_ball", "is_goalkeeper"))
+        rows = {"ball": ball, "keeper": keeper & ~ball, "outfield": ~keeper & ~ball}[what]
+        if name == "ghost_outfield" and what == "outfield":  # a player who is a target
+            target = seen.iloc[len(seen) // 2]
+            rows &= table["frame_id"].eq(target["frame_id"]) & table["player_id"].eq(target["player_id"])
+        at = table.index[rows & table["visibility"].eq(True)]
+        table.loc[at[len(at) // 2], "visibility"] = False
+    table.to_parquet(path, index=False)
+
+
+@pytest.mark.parametrize("name", sorted(_CASES))
+def test_each_word_says_whether_a_row_with_an_estimate_leaves_the_fit(name, tmp_path):
+    """For the first build of each set of words: one estimate in the match takes one row from the fit, or none."""
+    module, adapter = importlib.import_module(f"scripts.train_{name}"), registry.adapter_for(name)
+    builds = {tuple(_words(name, b.variant).items()): b for b in reversed(adapter.spec.builds)}
+    for words, build in builds.items():
+        for what, word in words:
+            root, args = tmp_path / build.variant / what, (*build.run_args, *_CASES[name][0])
+            shard, actions_dir = _staged(name, root)
+            if name == "corner_routines":  # the detected ball shows each kick, before the change
+                path = actions_dir / shard.name
+                pd.read_parquet(path).assign(time_source="kick").to_parquet(path, index=False)
+            seen = _fit_rows(name, module, args, root)
+            _with_an_estimate(what, name, shard, actions_dir, seen)
+            left_out = len(seen) - len(_fit_rows(name, module, args, root))
+            assert left_out == (word in ("left_out", "learned_not_as_target")), (build.variant, what, word)
+
+
+def test_each_trainer_with_an_estimate_in_its_data_has_a_case():
+    assert set(_CASES) == {name for name, a in registry.adapters().items() if a.estimated_positions is not None}
+
+
+def test_the_words_of_the_ghost_keeper_are_those_of_the_rows_that_a_variant_trains_on():
+    from scripts import train_ghost_gk
+
+    for build in registry.adapter_for("ghost_gk").spec.builds:
+        params = params_from_args(train_ghost_gk.PIPELINE, ["--dataset", "toy", *build.run_args])
+        words = _words("ghost_gk", build.variant)
+        assert words == _words("ghost_gk", params["variant"])  # what the run writes into its metrics.json
+        assert words["keeper"] == ("learned" if train_ghost_gk._trains_unseen_rows(params) else "left_out")
+
+
+@pytest.mark.parametrize("places", ["all", "detected"])
+def test_the_corner_fit_on_detected_places_has_its_own_words(places):
+    from scripts.train_corner_routines import estimated_positions
+
+    named = _words("corner_routines")
+    other = {**named, "keeper": "left_out", "outfield": "left_out"}
+    assert estimated_positions(places) == (named if places == "all" else other) and named != other
 
 
 # ------------------------------------------------------------------------------- what two trainers need beside it

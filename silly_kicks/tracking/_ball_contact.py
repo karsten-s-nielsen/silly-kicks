@@ -63,7 +63,7 @@ class BallContactParams:
     contact_max_z_m: float = 2.6
     """Playable ball height (TF-48 prior ``_CONTACT_MAX_Z_M``)."""
     aerial_z_m: float = 1.8
-    """``is_aerial`` threshold (chest/head boundary); meaningful only where z is measured."""
+    """``is_aerial`` threshold (chest/head boundary); ``aerial_source`` says if the height is measured or estimated."""
     merge_window_s: float = 0.12
     """Dedup window; applied as ``max(merge_window_s, 2 * frame_period)``."""
     min_candidate_speed_ms: float = 2.0
@@ -395,7 +395,8 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
     confidence, is_aerial, contact_source``. "Unresolved" candidates (a motion
     break with no playable player in range, or an undetected ball) are KEPT as
     rows with ``player_id=<NA>``, ``confidence=NaN``, ``contact_source="unresolved"``
-    (E7 -- never a guess). ``is_aerial`` is ``<NA>`` where ``z`` is NaN.
+    (E7 -- never a guess). ``is_aerial`` is ``<NA>`` where ``z`` is NaN or has no source;
+    ``aerial_source`` marks an estimated height.
 
     Frames that hold ``game_id`` give one ball track for each game and period, and the result then holds a
     ``game_id`` column first, in the frames' dtype: a table of two games never pools their ball rows.
@@ -504,10 +505,10 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
                 best, dist = _attribute_xy(gp, bx, by, bz, players_x[here], players_y[here], params)
                 attr_id = pd.NA if best is None else players_id.iloc[int(here[best])]
                 z_here = bz[gp]
-                # ADR-125: is_aerial is honest-NaN unless z is a trustworthy MEASUREMENT (z_source
-                # "measured"); "estimated" (SkillCorner, Gradient Sports) and "absent" (SB360) -> <NA>.
+                # ADR-125: is_aerial reads each finite height that has a source, and aerial_source says if the height
+                # is measured or estimated. "absent" (SB360, or no z_source column) -> <NA>.
                 z_src_here = str(zsrc[gp])
-                if z_src_here != "measured" or np.isnan(z_here):
+                if z_src_here not in ("measured", "estimated") or np.isnan(z_here):
                     is_aerial = pd.NA
                 else:
                     is_aerial = bool(z_here > params.aerial_z_m)

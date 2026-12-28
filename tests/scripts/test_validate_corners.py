@@ -249,7 +249,7 @@ def test_a_row_made_before_the_limit_of_the_start_is_never_read_again():
     """The key of a stored row holds the name of its schema and not the commit, so a new meaning needs a new name."""
     held = string_literals(ast.parse(Path(validate_corners.__file__).read_text(encoding="utf-8")))
     names = {s for s in held if s.startswith(("corner-validity-", "corner-divergence-"))}
-    assert len(names) == 2 and names.isdisjoint({"corner-validity-7", "corner-divergence-2"})
+    assert len(names) == 2 and names.isdisjoint({"corner-validity-8", "corner-divergence-2"})
 
 
 def _made_corners(seed: int = 0) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -342,7 +342,8 @@ def test_a_shot_with_no_xg_leaves_the_level_and_takes_no_other_shot_with_it():
 def test_the_coverage_counts_the_marks_that_the_xg_reads():
     _, shots = _made_corners()
     shots.loc[:4, "is_penalty"], shots.loc[:9, "keeper_line_distance"] = True, np.nan
-    cover = validate_corners.xg_coverage(shots.assign(is_free_kick=0.0))
+    mark = pd.array([pd.NA] * 7 + [True] * 20 + [False] * 573, dtype="boolean")  # 3 of the 20 have no xG
+    cover = validate_corners.xg_coverage(shots.assign(is_free_kick=0.0, xg_reads_estimate=mark))
     assert cover["skillcorner"] == {
         "n_shots": 600,
         "n_goals": int(shots["result_id"].sum()),
@@ -350,4 +351,5 @@ def test_the_coverage_counts_the_marks_that_the_xg_reads():
         "n_free_kicks": 0,
         "n_penalties": 5,
         "n_with_the_players": 590,
+        "n_with_an_estimate": 17,
     }

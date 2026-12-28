@@ -67,5 +67,4 @@ def test_vocab_closed():
         "fov_cropped",
         "keeper_position_missing",
         "player_position_missing",
-        "keeper_undetected",
     }

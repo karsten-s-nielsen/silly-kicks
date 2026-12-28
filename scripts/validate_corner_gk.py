@@ -132,6 +132,20 @@ def lateral_of_the_first_touch(windows: pd.DataFrame, contacts: pd.DataFrame) ->
     )
 
 
+def _take_away(rows: pd.DataFrame, moment: str, where) -> None:
+    """The readings of ``moment`` go where ``where`` is true, and so do the change and the displacement."""
+    names = [c for c in rows if str(c).startswith((f"gk_{moment}_", "gk_change_", "gk_displacement_"))]
+    rows.loc[where, names] = np.nan
+
+
+def readings_of_seen_keepers(got: pd.DataFrame) -> pd.DataFrame:
+    """The readings of ``add_corner_gk``, less those of a keeper whom the provider estimated (ADR-109)."""
+    rows = got[[*COLUMNS, "gk_setup_to_contact_m", "gk_touch_to_contact_m", "gk_detected_fraction"]].copy()
+    for moment in ("setup", "touch"):
+        _take_away(rows, moment, got[f"gk_{moment}_reads_estimate"].fillna(False).to_numpy(bool))
+    return rows
+
+
 def _work(item, ctx) -> pd.DataFrame | None:
     from silly_kicks.corners import add_corner_gk, add_corner_windows, identify_corners
     from silly_kicks.id_compat import canonical_id
@@ -145,7 +159,7 @@ def _work(item, ctx) -> pd.DataFrame | None:
     windows = add_corner_windows(corners, match.frames, contacts).reset_index(drop=True)
     got = add_corner_gk(windows, match.frames, actions=match.actions)
     got["gk_intervention"] = got["gk_intervention"].astype("Float64").astype("float64")
-    rows = got[[*COLUMNS, "gk_setup_to_contact_m", "gk_touch_to_contact_m", "gk_detected_fraction"]].copy()
+    rows = readings_of_seen_keepers(got)
     rows["touch_lateral_m"] = lateral_of_the_first_touch(windows, contacts)
     for moment in ("setup", "touch"):
         rows[f"{moment}_marked"] = got[f"gk_{moment}_source"].eq("computed_off_line").fillna(False).to_numpy(bool)
@@ -163,8 +177,7 @@ def without_marks(rows: pd.DataFrame) -> pd.DataFrame:
     """The rows of the second reading: a marked place is NaN, and a corner with a low detected share is out."""
     out = rows[~(rows["gk_detected_fraction"] < MIN_DETECTED)].copy()
     for moment in ("setup", "touch"):
-        names = [c for c in out if str(c).startswith((f"gk_{moment}_", "gk_change_", "gk_displacement_"))]
-        out.loc[out[f"{moment}_marked"], names] = np.nan
+        _take_away(out, moment, out[f"{moment}_marked"])
     return out
 
 

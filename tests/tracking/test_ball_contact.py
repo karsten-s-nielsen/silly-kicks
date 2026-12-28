@@ -915,17 +915,38 @@ def test_dedup_does_not_over_collapse_dense_control():
 
 
 # --------------------------------------------------------------------------- #
-# Z2/Z3 (ADR-125): is_aerial honest-NaN unless z_source=="measured"; aerial_source echo
+# Z2/Z3 (ADR-125): is_aerial reads each height that has a source; aerial_source is its mark
 # --------------------------------------------------------------------------- #
-def test_is_aerial_requires_measured_z_source():
-    # measured -> boolean (synthetic contact B is aerial, z=2.4); estimated/absent -> all <NA>
+def test_is_aerial_reads_a_measured_and_an_estimated_height():
+    # contact A is on the ground (z=0.1) and contact B is in the air (z=2.4): both answers must come
     meas = bc.detect_ball_contacts(_synthetic_match_frames())  # tagged z_source="measured"
-    assert bool(meas["is_aerial"].fillna(False).any())
-    assert set(meas["aerial_source"].unique()) == {"measured"}
-    for src in ("estimated", "absent"):
+    assert set(meas["is_aerial"].dropna()) == {True, False}
+    for src in ("measured", "estimated"):
         out = bc.detect_ball_contacts(_synthetic_match_frames().assign(z_source=src))
-        assert out["is_aerial"].isna().all()  # honest-NaN: z is not a trustworthy measurement
-        assert set(out["aerial_source"].unique()) == {src}  # aerial_source echoes z_source
+        pd.testing.assert_series_equal(out["is_aerial"], meas["is_aerial"])
+        assert set(out["aerial_source"].unique()) == {src}  # the mark
+
+
+@pytest.mark.parametrize("src", ["absent", None])
+def test_is_aerial_has_no_value_from_a_height_with_no_source(src):
+    out = bc.detect_ball_contacts(_synthetic_match_frames().assign(z_source=src))
+    assert len(out) and out["is_aerial"].isna().all()
+
+
+def test_is_aerial_has_no_value_where_an_estimated_height_is_missing():
+    out = bc.detect_ball_contacts(_synthetic_match_frames().assign(z_source="estimated", z=np.nan))
+    assert len(out) and out["is_aerial"].isna().all()
+    assert set(out["aerial_source"].unique()) == {"estimated"}
+
+
+def test_the_first_contact_carries_the_estimated_height_with_its_mark():
+    frames = _synthetic_match_frames().assign(z_source="estimated")
+    actions = pd.DataFrame(
+        {"game_id": 1, "action_id": [1, 2], "period_id": 1, "time_seconds": [0.2, 0.6], "team_id": 100}
+    )
+    out = bc.add_ball_contacts(actions, frames)
+    assert out["first_contact_is_aerial"].tolist() == [False, True]
+    assert out["first_contact_aerial_source"].tolist() == ["estimated", "estimated"]
 
 
 def test_is_aerial_fail_safe_absent_when_z_source_column_missing():

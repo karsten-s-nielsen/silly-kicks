@@ -1,5 +1,5 @@
 {
-  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "shipped_variant": "sc_extended",
@@ -12,7 +12,7 @@
   "corpus_match_ids_sha256": "b6c083f2b8b0575afbe153a48c969ab902e757aee211367a5e61da9f7115130b",
   "corpus_n_matches": 115,
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit d004c73ab384937c211870667b226baf1addc065 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "candidates": {
     "sc_extended": {
       "params": {
@@ -174,13 +174,18 @@
     "elastic",
     "kick_estimated"
   ],
+  "estimated_positions": {
+    "keeper": "learned",
+    "outfield": "learned",
+    "ball": "learned"
+  },
   "n_actions_by_time_source": {
-    "derived": 45085,
+    "derived": 45082,
     "elastic": 7922,
     "event": 131701,
-    "kick": 1940,
-    "kick_estimated": 117,
-    "reception": 6322
+    "kick": 1937,
+    "kick_estimated": 390,
+    "reception": 6052
   },
   "n_rows_left_out": {
     "label": 0,

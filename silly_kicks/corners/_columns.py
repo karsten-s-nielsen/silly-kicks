@@ -105,6 +105,7 @@ CORNER_GK_COLUMNS: dict[str, str] = {
             ("n_attackers_within_2m_max", "Int64"),
             ("nearest_attacker_m", "float64"),
             ("to_contact_m", "float64"),
+            ("reads_estimate", "boolean"),
             ("source", "category"),
         )
     },

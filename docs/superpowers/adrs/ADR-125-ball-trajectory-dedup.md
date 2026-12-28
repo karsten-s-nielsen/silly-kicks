@@ -56,3 +56,13 @@ The ball-`z` investigation found z is **present (non-NaN) on all tracking provid
 ### Guards (z-provenance)
 
 `test_tracking_schema` 20-col count + `z_source` in key set / category list / `TRACKING_CATEGORICAL_DOMAINS` + the `Z_PROVENANCE` map; per-provider z_source build tests (incl. SkillCorner-estimated); `_cast_to_declared_schema` cast; the category-dtype static-column gate; `feature_glossary` + contact-columns contract + SB360 verdict for `aerial_source`; `validate_z_provenance` unit tests both directions (estimated-signature-declared-measured flagged; measured clean; GS-negatives clean); the is_aerial honest-NaN two-sided test.
+
+## Amendment (2026-12-28, the owner's ruling of 2026-12-07): an estimated height of the ball gives a value with a mark
+
+The owner's ruling 11 of 2026-12-07: "`is_aerial` from every finite z with its source as the mark". The owner's decision 268 of 2026-12-28 builds it. It changes one part of point 6: `is_aerial` reads a height that the provider measured or estimated, not a measured height alone. The fail-safe default of point 6 stays: frames with no `z_source` count as "absent" and give no value. Points 5, 7 and 8 stay. In point 4 of ADR-124 the word on an estimated height goes too.
+
+Decision 268 takes back the owner's word of 2026-12-16 that made the value empty on Gradient Sports. Nearly all of its contacts in the air have an estimated height (ADR-146, point 18), so read the mark with the value.
+
+The mark is one value for a match. It says "estimated" also at a contact whose ball the provider saw. `first_contact_is_aerial` reads named contacts alone. The detector names no player above 2.6 m, so a true value there comes from a height between 1.8 m and 2.6 m.
+
+On the sample of 30 SkillCorner matches (exploratory), at the contacts that name a player, a touch with the provider's header mark gets true in 618 of 1,019 cases, and a touch with no header in 209 of 18,710. The count has two limits: a header can be lower than 1.8 m, and the provider makes its events and its tracking from the same video.

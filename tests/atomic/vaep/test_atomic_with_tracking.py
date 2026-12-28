@@ -98,3 +98,19 @@ def test_feature_column_names_accepts_frame_aware_xfns():
     from silly_kicks.atomic.vaep.features import feature_column_names
 
     assert len(feature_column_names(atomic_pitch_control_xfns(), nb_prev_actions=3)) == 3
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("which", ["the full list", "the sum of two lists"])
+def test_an_atomic_model_fits_and_rates_with_the_mark(which):
+    """The twin of ``test_a_model_fits_and_rates_with_the_mark``, on the same made match."""
+    from silly_kicks.atomic.tracking import features as tf
+    from silly_kicks.atomic.vaep.base import AtomicVAEP, xfns_default
+    from tests.vaep.test_hybrid_with_tracking import _fits_and_rates_with_the_mark, _match_with_three_marks
+
+    actions, frames = _match_with_three_marks()
+    actions = actions.assign(dx=actions["end_x"] - actions["start_x"], dy=actions["end_y"] - actions["start_y"])
+    actions = actions.rename(columns={"start_x": "x", "start_y": "y"}).drop(columns=["end_x", "end_y", "result_id"])
+    two = tf.atomic_pre_shot_gk_default_xfns + tf.atomic_pre_shot_gk_angle_default_xfns
+    lists = tf.atomic_pre_shot_gk_full_default_xfns if which == "the full list" else two
+    _fits_and_rates_with_the_mark(AtomicVAEP(xfns=list(xfns_default) + lists), actions, frames)

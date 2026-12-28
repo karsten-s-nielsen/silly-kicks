@@ -693,6 +693,9 @@ ADAPTER = TrainerAdapter(
     campaign_params=_receiver_campaign_params,
     card_rows=None,
     time_sources=None,
+    # The shipped fit has no row with an estimate: a StatsBomb picture lists only whom it shows, and the gate of the
+    # pool refused the Gradient Sports matches. The manifest pins its `providers_trained`.
+    estimated_positions=None,
 )
 
 if __name__ == "__main__":

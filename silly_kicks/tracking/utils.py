@@ -56,7 +56,7 @@ from ._link_identity import action_fingerprints as action_fingerprints  # public
 from ._link_identity import link_identity_scope as link_identity_scope  # public re-export (W9.5)
 from ._link_identity import remap_links as remap_links  # public re-export (W9.5)
 from ._link_identity import resolve_link_positions as resolve_link_positions  # public re-export (W9.5)
-from ._provider_visibility import detected_mask, detection_aware_provider
+from ._provider_visibility import seen_rows
 from ._visibility import VISIBLE_AREA_OBSERVED
 from ._warnings import GoalkeeperClampWarning, OrientationUnresolvedWarning, ZProvenanceWarning
 from .frame_checks import rows_with_content
@@ -1813,19 +1813,16 @@ def _resolve_action_frame_context(
     # the explicit .notna() guard.
     if "defending_gk_player_id" in long.columns and "player_id_frame" in long.columns:
         gk_mask = _ids_equal_cols("player_id_frame", "defending_gk_player_id") & not_ball
+        # An outfield player can have a keeper action: where the frame flags a keeper of that team, the flag decides.
+        flagged = _flag(long.get("is_goalkeeper", pd.Series(False, index=long.index)))
+        gk_mask &= flagged | ~long["action_row"].isin(opposite.loc[flagged, "action_row"])
         defending_gk_rows = long.loc[gk_mask].copy()
-        # TF-64 detection-gate (owner decision 2026-10-01: pre_shot_gk_* is GATED): drop keeper rows
-        # that are present-but-undetected on a detection-aware provider, so the six
-        # pre_shot_gk_* features and both add_pre_shot_gk_* enrichers honest-NaN rather than read an
-        # extrapolated keeper position (E7, ADR-109). One upstream gate feeds every consumer.
+        # `reads_estimate` marks a keeper whom the provider placed and no camera saw (ADR-109), and a seen row stands
+        # first. Every pre_shot_gk_* reader takes the first row of its action, and the mark with it.
         # `source_provider`/`visibility` are frames-only columns -> unsuffixed through the merge.
-        if not defending_gk_rows.empty and "visibility" in defending_gk_rows.columns:
-            _gk_provider = detection_aware_provider(defending_gk_rows)
-            if _gk_provider is not None:
-                _detected = detected_mask(
-                    defending_gk_rows["visibility"], provider=_gk_provider, x=defending_gk_rows["x"]
-                )
-                defending_gk_rows = defending_gk_rows.loc[_detected]
+        has_flag = "visibility" in defending_gk_rows.columns
+        defending_gk_rows["reads_estimate"] = ~seen_rows(defending_gk_rows) if has_flag else False
+        defending_gk_rows = defending_gk_rows.sort_values("reads_estimate", kind="stable")
     else:
         defending_gk_rows = long.iloc[0:0].copy()
 

@@ -1,7 +1,7 @@
 {
   "n_games": 179,
-  "n_samples": 1529405,
-  "n_unseen_training_rows": 1197088,
+  "n_samples": 1529453,
+  "n_unseen_training_rows": 1197133,
   "n_providers": 3,
   "providers": [
     "gradientsports",
@@ -16,32 +16,32 @@
     "beta": 0.0,
     "gamma": 0.25
   },
-  "training_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
-  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "training_commit": "d004c73ab384937c211870667b226baf1addc065",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit d004c73ab384937c211870667b226baf1addc065 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "hyperparameters": {
     "n_estimators": 500,
     "max_depth": 8
   },
-  "cv_mae_x_mean": 0.17919124248821514,
-  "cv_mae_x_std": 0.008263458876682018,
-  "cv_mae_y_mean": 1.316121625985297,
-  "cv_mae_y_std": 0.04608976430114186,
-  "cv_mae_euclidean_mean": 1.3689323304284424,
-  "cv_mae_euclidean_std": 0.04646378528912864,
+  "cv_mae_x_mean": 0.179631057272085,
+  "cv_mae_x_std": 0.007992313110390144,
+  "cv_mae_y_mean": 1.317249513759389,
+  "cv_mae_y_std": 0.04159270670387521,
+  "cv_mae_euclidean_mean": 1.3702201320491263,
+  "cv_mae_euclidean_std": 0.04160340253654941,
   "per_provider_mae_euclidean": {
-    "gradientsports": 1.4244582177484564,
-    "skillcorner": 1.2014570798201203,
-    "sportec": 1.7098814628045524
+    "gradientsports": 1.4238040220512218,
+    "skillcorner": 1.2037111319343137,
+    "sportec": 1.7106069649228932
   },
   "grid_x_max": 52.5,
-  "high_sweeper_stratum_mae_mean": 1.9097565287817109,
+  "high_sweeper_stratum_mae_mean": 1.9046704127516985,
   "per_provider_high_sweeper_coverage": {
     "gradientsports": 0.0,
-    "skillcorner": 0.0354321538790008,
+    "skillcorner": 0.0354303200470981,
     "sportec": 0.11484550252201087
   },
   "acceptance": {
@@ -50,14 +50,14 @@
     "cross_fold_std_lt_05m": true,
     "artifact_size_lt_15mb": true
   },
-  "artifact_size_bytes": 2334580,
+  "artifact_size_bytes": 2334698,
   "detection_selection_bias": {
-    "keeper_depth_detected_mean": 5.151715453492613,
-    "keeper_depth_undetected_mean": 16.139849140804326,
-    "ball_to_keeper_dist_detected_mean": 22.80125873332268,
-    "ball_to_keeper_dist_undetected_mean": 47.937834327956075,
-    "n_detected": 255196,
-    "n_undetected": 1197088,
+    "keeper_depth_detected_mean": 5.151738983571978,
+    "keeper_depth_undetected_mean": 16.1397723573822,
+    "ball_to_keeper_dist_detected_mean": 22.801242371681525,
+    "ball_to_keeper_dist_undetected_mean": 47.93769362719546,
+    "n_detected": 255199,
+    "n_undetected": 1197133,
     "n_games_counters_unrecorded": 0,
     "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
   },
@@ -69,16 +69,21 @@
     "elastic",
     "kick_estimated"
   ],
+  "estimated_positions": {
+    "keeper": "learned",
+    "outfield": "learned",
+    "ball": "learned"
+  },
   "n_actions_by_time_source": {
-    "derived": 45085,
+    "derived": 45082,
     "elastic": 7922,
     "event": 131701,
-    "kick": 1940,
-    "kick_estimated": 117,
-    "reception": 6322
+    "kick": 1937,
+    "kick_estimated": 390,
+    "reception": 6052
   },
   "n_extract_rows_left_out": {
-    "phase": 25333,
-    "score": 2479
+    "phase": 25289,
+    "score": 2475
   }
 }

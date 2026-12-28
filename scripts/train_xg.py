@@ -150,6 +150,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=None,
     time_sources=None,
+    estimated_positions=None,
     bundle_classes=dict.fromkeys(XG_FEATURES, "silly_kicks.xg:XGModel"),
 )
 

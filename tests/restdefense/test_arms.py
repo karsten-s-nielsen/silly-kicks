@@ -277,3 +277,54 @@ def test_layer3_arm_columns_non_null_and_non_constant():
             assert computed[c].notna().all(), f"arm column {c} has a NaN on a computed row"
             vals = computed[c].dropna()
             assert vals.nunique() > 1, f"arm column {c} is constant across computed samples"
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_the_keeper_arm_gives_the_same_value_with_the_mark_of_its_keeper(seen):
+    from silly_kicks.restdefense._arms import rest_defense_gk_deterrent
+    from tests.tracking.test_ghost_gk import _fitted_model
+
+    actions, frames = make_rest_defense_fixture()
+    marked = frames.assign(source_provider="skillcorner", visibility=True)
+    marked.loc[marked["player_id"].isin([101, 201]), "visibility"] = seen
+    model, mark = _fitted_model()[0], "rd_gk_deter_reads_estimate"
+
+    def arm(table):
+        return rest_defense_gk_deterrent(actions, table, xt=make_fitted_xt(), ghost_gk_model=model, home_team_id=1)[0]
+
+    plain, out = arm(frames), arm(marked)
+    pd.testing.assert_frame_equal(plain.drop(columns=mark), out.drop(columns=mark))
+    assert len(out) and out[mark].dtype == "boolean" and out[mark].tolist() == [not seen] * len(out)
+    assert not plain[mark].any()  # a provider with no flag
+
+    samples, _ = compute_rest_defense(actions, marked, xt=make_fitted_xt())
+    merged = merge_rest_defense(samples, out)
+    assert merged["rd_gk_reads_estimate"].dropna().tolist() == merged[mark].dropna().tolist() == [not seen] * len(out)
+    assert set(summarize_rest_defense(merged)["keeper_estimated_share"].dropna()) == {float(not seen)}
+    assert mark not in _outfield(actions, marked)[0].columns
+
+
+def test_a_keeper_arm_with_no_value_has_no_mark():
+    from silly_kicks.restdefense._arms import rest_defense_gk_deterrent
+    from tests.tracking.test_ghost_gk import _fitted_model
+
+    actions, frames = make_rest_defense_fixture()
+    frames.loc[frames["is_goalkeeper"], ["vx", "vy"]] = np.nan
+    arm, report = rest_defense_gk_deterrent(
+        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id=1
+    )
+    assert report.n_frames_scored == len(arm) > 0
+    assert arm[["rd_gk_deter_threat", "rd_gk_deter_space", "rd_gk_deter_reads_estimate"]].isna().all(axis=None)
+
+
+def test_a_keeper_arm_with_no_sample_has_the_column_of_the_mark():
+    from silly_kicks.restdefense._arms import rest_defense_gk_deterrent
+    from tests.tracking.test_ghost_gk import _fitted_model
+
+    actions, frames = make_rest_defense_fixture()
+    frames.loc[frames["is_ball"], "x"] = 1.0
+    frames.loc[frames["is_ball"] & (frames["frame_id"] == 102), "x"] = 104.0  # no team is in the half that it attacks
+    arm, _ = rest_defense_gk_deterrent(
+        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id=1
+    )
+    assert "rd_gk_deter_reads_estimate" in arm.columns

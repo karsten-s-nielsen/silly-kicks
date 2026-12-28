@@ -160,6 +160,7 @@ SPEC = _tat.TwoArmSpec(
     region_flag="wide_area_only",
     extra_metrics=_tf19_metrics,
     time_sources=("event", "derived", "kick", "reception", "elastic", "kick_estimated"),
+    estimated_positions=dict.fromkeys(("keeper", "outfield", "ball"), "learned"),
 )
 
 
@@ -810,6 +811,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=None,
     time_sources=SPEC.time_sources,
+    estimated_positions=SPEC.estimated_positions,
 )
 
 if __name__ == "__main__":

@@ -166,3 +166,20 @@ def test_decision_pct_keeps_the_finite_subset_for_an_option_with_no_value():
     assert report.n_scored == 1
     assert samples.iloc[0]["n_options"] == 3
     assert samples.iloc[0]["decision_pct"] == pytest.approx(0.5)  # beats 1 of 2 alternatives
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_an_option_table_with_no_mark_gives_the_decision_with_a_missing_mark(native):
+    """The native set has the column with no value. An option set of a user can have no such column."""
+    rows = _rows([("g", 1, "d1", 9, 7, i == 0, 1.0, float(i), "native") for i in range(3)])
+    given = rows.assign(gk_reads_estimate=pd.array([pd.NA] * 3, dtype="boolean")) if native else rows
+    samples, report = compute_gk_decision_value(_FakeOptionSet(given))
+    assert samples["gk_reads_estimate"].dtype == "boolean" and samples["gk_reads_estimate"].isna().all()
+    assert (report.n_scored, report.n_keeper_estimated) == (1, 0)
+    assert samples["decision_value"].tolist() == [-1.0]
+    assert summarize_gk_decision(samples)["keeper_estimated_share"].isna().all()
+
+
+def test_no_decision_gives_an_empty_table_with_the_mark():
+    samples, report = compute_gk_decision_value(_FakeOptionSet(_rows([])))
+    assert samples["gk_reads_estimate"].dtype == "boolean" and report.n_keeper_estimated == 0

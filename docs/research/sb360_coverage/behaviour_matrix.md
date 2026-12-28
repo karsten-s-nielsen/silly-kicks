@@ -6,14 +6,14 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 ## Summary
 
-884 verdicts across 42 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
+932 verdicts across 43 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
 
 | Adjudication | Count | Meaning |
 |---|---|---|
-| `differs_by_design` | 163 | Differs, but coherently -- a weaker model, not an invented value. |
-| `not_exercised` | 85 | The fixture does not reach this column on this axis. |
-| `honest_nan` | 209 | Declines cleanly. Absence stays visible downstream. |
-| `works` | 427 | Identical with or without velocity. |
+| `differs_by_design` | 167 | Differs, but coherently -- a weaker model, not an invented value. |
+| `not_exercised` | 94 | The fixture does not reach this column on this axis. |
+| `honest_nan` | 220 | Declines cleanly. Absence stays visible downstream. |
+| `works` | 451 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
 
@@ -25,9 +25,9 @@ The collaboration's question, in two columns: what each GK entry point does on a
 
 | Entry point | Velocity axis | Keeper absent |
 |---|---|---|
-| `add_gk_influence` | honest_nan x3, differs_by_design x1 | not_exercised x4 |
-| `add_pre_shot_gk_position` | works x5 | not_exercised x5 |
-| `add_pre_shot_gk_angle` | works x3 | not_exercised x3 |
+| `add_gk_influence` | honest_nan x3, differs_by_design x1, works x1 | not_exercised x5 |
+| `add_pre_shot_gk_position` | works x6 | not_exercised x6 |
+| `add_pre_shot_gk_angle` | works x4 | not_exercised x4 |
 | `add_ghost_gk` | differs_by_design x2, works x1 | not_exercised x2, works x1 |
 | `add_shot_goalmouth` | honest_nan x9, differs_by_design x2 | honest_nan x9, differs_by_design x2 |
 | `add_xshot_occurrence` | differs_by_design x1 | not_exercised x1 |
@@ -184,6 +184,34 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_defensive_line` | `lateral_width` | gk_one_end | `identical` | `works` | no_support |
 | `add_defensive_line` | `max_lateral_gap` | gk_one_end | `identical` | `works` | no_support |
 | `add_defensive_line` | `back_n_count` | gk_one_end | `identical` | `works` | no_support |
+| `add_detection_coverage` | `detected_share_own_outfield` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `detected_share_opponent_outfield` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `own_keeper_detected` | velocity | `identical` | `works` | no_support |
+| `add_detection_coverage` | `opponent_keeper_detected` | velocity | `identical` | `works` | no_support |
+| `add_detection_coverage` | `actor_detected` | velocity | `identical` | `works` | no_support |
+| `add_detection_coverage` | `ball_detected` | velocity | `identical` | `works` | no_support |
+| `add_detection_coverage` | `detection_coverage_source` | velocity | `differs` | `differs_by_design` | no_support |
+| `add_detection_coverage` | `detected_share_own_outfield` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `detected_share_opponent_outfield` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `own_keeper_detected` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_detection_coverage` | `opponent_keeper_detected` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_detection_coverage` | `actor_detected` | gk_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `ball_detected` | gk_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `detection_coverage_source` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `add_detection_coverage` | `detected_share_own_outfield` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `detected_share_opponent_outfield` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `own_keeper_detected` | defender_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `opponent_keeper_detected` | defender_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `actor_detected` | defender_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `ball_detected` | defender_absent | `identical` | `works` | no_support |
+| `add_detection_coverage` | `detection_coverage_source` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `add_detection_coverage` | `detected_share_own_outfield` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `detected_share_opponent_outfield` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_detection_coverage` | `own_keeper_detected` | gk_one_end | `identical` | `works` | no_support |
+| `add_detection_coverage` | `opponent_keeper_detected` | gk_one_end | `identical` | `works` | no_support |
+| `add_detection_coverage` | `actor_detected` | gk_one_end | `identical` | `works` | no_support |
+| `add_detection_coverage` | `ball_detected` | gk_one_end | `identical` | `works` | no_support |
+| `add_detection_coverage` | `detection_coverage_source` | gk_one_end | `differs` | `differs_by_design` | no_support |
 | `add_elastic_sync` | `elastic_frame_id` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_elastic_sync` | `elastic_confidence` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_elastic_sync` | `elastic_error_seconds` | velocity | `all_nan` | `honest_nan` | no_support |
@@ -224,18 +252,22 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_gk_influence` | `gk_reachable_area_m2` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_mean_s__six_yard_box` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_gk_influence` | `gk_influence_reads_estimate` | velocity | `identical` | `works` | no_support |
 | `add_gk_influence` | `gk_pitch_control_share_weighted` | gk_absent | `no_signal` | `not_exercised` | support_data_defined |
 | `add_gk_influence` | `gk_reachable_area_m2` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_gk_influence` | `gk_closing_time_mean_s__six_yard_box` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_gk_influence` | `gk_influence_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_gk_influence` | `gk_pitch_control_share_weighted` | defender_absent | `differs` | `differs_by_design` | support_data_defined |
 | `add_gk_influence` | `gk_reachable_area_m2` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_mean_s__six_yard_box` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_gk_influence` | `gk_influence_reads_estimate` | defender_absent | `identical` | `works` | no_support |
 | `add_gk_influence` | `gk_pitch_control_share_weighted` | gk_one_end | `differs` | `differs_by_design` | support_data_defined |
 | `add_gk_influence` | `gk_reachable_area_m2` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_mean_s__six_yard_box` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_gk_influence` | `gk_influence_reads_estimate` | gk_one_end | `identical` | `works` | no_support |
 | `add_gradientsports_player_ids` | `gs_jersey_resolution_rate` | velocity | `identical` | `works` | no_support |
 | `add_gradientsports_player_ids` | `gs_jersey_resolution_rate` | gk_absent | `identical` | `works` | no_support |
 | `add_gradientsports_player_ids` | `gs_jersey_resolution_rate` | defender_absent | `identical` | `works` | no_support |
@@ -407,35 +439,43 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_pre_shot_gk_angle` | `defending_gk_player_id` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_to_shot_trajectory` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_off_goal_line` | velocity | `identical` | `works` | no_support |
+| `add_pre_shot_gk_angle` | `pre_shot_gk_reads_estimate` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `defending_gk_player_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_to_shot_trajectory` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_off_goal_line` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_pre_shot_gk_angle` | `pre_shot_gk_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_angle` | `defending_gk_player_id` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_to_shot_trajectory` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_off_goal_line` | defender_absent | `identical` | `works` | no_support |
+| `add_pre_shot_gk_angle` | `pre_shot_gk_reads_estimate` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `defending_gk_player_id` | gk_one_end | `identical` | `works` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_to_shot_trajectory` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_angle` | `pre_shot_gk_angle_off_goal_line` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `add_pre_shot_gk_angle` | `pre_shot_gk_reads_estimate` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `defending_gk_player_id` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_x` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_y` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_goal` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_shot` | velocity | `identical` | `works` | no_support |
+| `add_pre_shot_gk_position` | `pre_shot_gk_reads_estimate` | velocity | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `defending_gk_player_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_x` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_y` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_goal` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_shot` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_pre_shot_gk_position` | `pre_shot_gk_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `defending_gk_player_id` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_x` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_y` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_goal` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_shot` | defender_absent | `identical` | `works` | no_support |
+| `add_pre_shot_gk_position` | `pre_shot_gk_reads_estimate` | defender_absent | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `defending_gk_player_id` | gk_one_end | `identical` | `works` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_x` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_y` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_goal` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_shot` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `add_pre_shot_gk_position` | `pre_shot_gk_reads_estimate` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_press_commitment` | `press_commitment` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_press_commitment` | `press_commitment_closing_speed` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_press_commitment` | `press_commitment_source` | velocity | `differs` | `differs_by_design` | no_support |
@@ -669,6 +709,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | velocity | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_to_contact_m` | velocity | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_reads_estimate` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_depth_m` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_lateral_m` | velocity | `all_nan` | `honest_nan` | no_support |
@@ -676,6 +717,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_to_contact_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_reads_estimate` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_depth_m` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_lateral_m` | velocity | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_displacement_m` | velocity | `all_nan` | `honest_nan` | no_support |
@@ -689,6 +731,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_setup_to_contact_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_touch_depth_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_touch_lateral_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
@@ -696,6 +739,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_touch_to_contact_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_change_depth_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_change_lateral_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_gk` | `gk_displacement_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
@@ -709,6 +753,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | defender_absent | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_to_contact_m` | defender_absent | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_reads_estimate` | defender_absent | `identical` | `works` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_depth_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_lateral_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
@@ -716,6 +761,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_to_contact_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_reads_estimate` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_depth_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_lateral_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_displacement_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
@@ -729,6 +775,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_to_contact_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_reads_estimate` | gk_one_end | `identical` | `works` | no_support |
 | `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_depth_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_lateral_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
@@ -736,6 +783,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_touch_to_contact_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_reads_estimate` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_depth_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_change_lateral_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_gk` | `gk_displacement_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |

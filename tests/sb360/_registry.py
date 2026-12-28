@@ -241,7 +241,7 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: ONLY: `rd_danger_behind_line`, `rd_danger_behind_line_gk`, `rd_gk_coverage_behind_line`,
 #: `rd_gk_reachable_coverage_m2` -- with BOTH keepers gone the danger integrals lose GoalMap
 #: orientation and the keeper metrics have no keeper, so both legs are NaN -> `no_signal`. The fifth
-#: Layer-2 column (`rd_attacker_space_control`) is keeper-blind and still computes (differs_by_design),
+#: Layer-2 column (`rd_attacker_space_control`) reads each player and still computes (differs_by_design),
 #: and all five are exercised (`differs`/`honest_nan`) on velocity + `defender_absent` + `gk_one_end`.
 #:
 #: (The two TF-60 Layer-3 deterrent arms were briefly registered here at +4 but demoted to experimental
@@ -294,8 +294,8 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: RAISED 51 -> 59 by the TF-79 ball-contact dedup + z-provenance cycle (ADR-125). `add_ball_contacts`
 #: previously contributed ZERO (every column `all_nan` -> `honest_nan`); the cycle makes two of its
 #: columns observe `no_signal` instead, on all four (axis, roster) combos = +8 tuples. The two are
-#: `first_contact_velocity_change_ms` (the |Δv| signal) and `first_contact_is_aerial` (now gated on
-#: measured z, ADR-125 §B): on a single freeze frame detect_ball_contacts resolves no contact (no
+#: `first_contact_velocity_change_ms` (the |Δv| signal) and `first_contact_is_aerial` (now read
+#: only from a height with a source, ADR-125 §B): on a single freeze frame detect_ball_contacts resolves no contact (no
 #: trajectory), so both legs are all-NaN, which the harness classes `no_signal` -> `not_exercised`.
 #: Structural, not a regression: a continuous-only detector cannot be exercised by a single snapshot
 #: (the same data-regime boundary as `add_elastic_sync`), and the budget can only RISE as a both-NaN
@@ -325,7 +325,15 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: 79 -> 85 (+6): `xg.add_xg` (boundary entry) with a model of the players. Its one shot is the home team's, so the
 #: rosters `gk_absent` and `gk_one_end` hold no row of the keeper who defends it: no value, no source and no mark of an
 #: estimate, by contract.
-NOT_EXERCISED_BUDGET = 85
+#:
+#: 85 -> 90 (+5): the marks of an estimated keeper, `gk_influence_reads_estimate` (1) and `pre_shot_gk_reads_estimate`
+#: (2 entries on `gk_absent` and on `gk_one_end`). With no keeper against the actor there is no value and no mark.
+#:
+#: 90 -> 92 (+2): `add_detection_coverage` on `gk_absent` ONLY. With no row of a keeper, `own_keeper_detected` and
+#: `opponent_keeper_detected` say nothing on any frame.
+#:
+#: 92 -> 94 (+2): the two marks of `corners.add_corner_gk` on `gk_absent` ONLY, for the reason of its 16 other columns.
+NOT_EXERCISED_BUDGET = 94
 
 
 def _entry(

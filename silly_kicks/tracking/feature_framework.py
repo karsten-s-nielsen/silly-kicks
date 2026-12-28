@@ -58,7 +58,9 @@ class ActionFrameContext:
         ``frame.player_id == action.defending_gk_player_id`` AND ``not is_ball``.
         Empty DataFrame when ``defending_gk_player_id`` column is absent from
         ``actions``, when the ID is NaN, when the action is unlinked, or when
-        the GK player is absent from the linked frame (substitution case).
+        the GK player is absent from the linked frame (substitution case), or when
+        that frame flags another keeper of the team.
+        ``reads_estimate`` is true on the row of a keeper whom no camera saw; a seen row stands first.
         Consumed by ``silly_kicks.tracking._kernels._pre_shot_gk_position``.
     flip_by_action : pd.Series
         Indexed by ``action_row``, True where the acting team attacks right-to-left and the
@@ -122,7 +124,8 @@ def lift_to_states(
     The returned transformer is marked ``_frame_aware = True`` so
     ``VAEP.compute_features`` dispatches frames to it.
 
-    Output columns: ``f"{helper.__name__}_a0"`` ... ``f"..._a{nb_states-1}"``.
+    Output columns: ``f"{helper.__name__}_a0"`` ... ``f"..._a{nb_states-1}"``. A nullable boolean, such as a mark,
+    goes in as a number: 1.0, 0.0 or missing.
 
     Examples
     --------
@@ -139,7 +142,8 @@ def lift_to_states(
     def transformer(states, frames):
         out = pd.DataFrame(index=states[0].index)
         for i, slot in enumerate(states[:nb_states]):
-            out[f"{name}_a{i}"] = helper(slot, frames).to_numpy()
+            value = helper(slot, frames)
+            out[f"{name}_a{i}"] = (value.astype("float64") if value.dtype == "boolean" else value).to_numpy()
         return out
 
     transformer._frame_aware = True  # type: ignore[attr-defined]

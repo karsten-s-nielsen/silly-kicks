@@ -105,6 +105,11 @@ _entry(
     },
 )
 
+_NO_KEEPER_NO_MARK = (
+    "The mark speaks of the keeper value beside it. Neither leg has one here, because the roster has no keeper against "
+    "the actor, so the mark is missing on both legs. [measured cause=n/a]"
+)
+
 _entry(
     "add_gk_influence",
     ADAPTERS["add_gk_influence"](T.add_gk_influence),
@@ -113,6 +118,7 @@ _entry(
         "gk_reachable_area_m2",
         "gk_closing_time_min_s__six_yard_box",
         "gk_closing_time_mean_s__six_yard_box",
+        "gk_influence_reads_estimate",
     ),
     velocity={
         "gk_pitch_control_share_weighted": AxisVerdict(
@@ -127,6 +133,7 @@ _entry(
         "gk_reachable_area_m2": AxisVerdict("all_nan", "honest_nan"),
         "gk_closing_time_min_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
         "gk_closing_time_mean_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
+        "gk_influence_reads_estimate": AxisVerdict("identical", "works"),
     },
     visibility={
         "gk_absent": {
@@ -174,6 +181,7 @@ _entry(
                     "[measured cause=n/a]"
                 ),
             ),
+            "gk_influence_reads_estimate": AxisVerdict("no_signal", "not_exercised", rationale=_NO_KEEPER_NO_MARK),
         },
         "defender_absent": {
             "gk_pitch_control_share_weighted": AxisVerdict(
@@ -188,6 +196,7 @@ _entry(
             "gk_reachable_area_m2": AxisVerdict("all_nan", "honest_nan"),
             "gk_closing_time_min_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
             "gk_closing_time_mean_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
+            "gk_influence_reads_estimate": AxisVerdict("identical", "works"),
         },
         "gk_one_end": {
             "gk_pitch_control_share_weighted": AxisVerdict(
@@ -202,6 +211,7 @@ _entry(
             "gk_reachable_area_m2": AxisVerdict("all_nan", "honest_nan"),
             "gk_closing_time_min_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
             "gk_closing_time_mean_s__six_yard_box": AxisVerdict("all_nan", "honest_nan"),
+            "gk_influence_reads_estimate": AxisVerdict("identical", "works"),
         },
     },
     applicability={
@@ -209,12 +219,14 @@ _entry(
         "gk_reachable_area_m2": "no_support",
         "gk_closing_time_min_s__six_yard_box": "no_support",
         "gk_closing_time_mean_s__six_yard_box": "no_support",
+        "gk_influence_reads_estimate": "no_support",
     },
     applicability_deltas={
         "gk_pitch_control_share_weighted": {"extreme": 1.139729816079793e-08, "near": 0.006220818992856925},
         "gk_reachable_area_m2": {"extreme": 0.0, "near": 0.0},
         "gk_closing_time_min_s__six_yard_box": {"extreme": 0.0, "near": 0.0},
         "gk_closing_time_mean_s__six_yard_box": {"extreme": 0.0, "near": 0.0},
+        "gk_influence_reads_estimate": {"extreme": 0.0, "near": 0.0},
     },
 )
 
@@ -225,11 +237,13 @@ _entry(
         "defending_gk_player_id",
         "pre_shot_gk_angle_to_shot_trajectory",
         "pre_shot_gk_angle_off_goal_line",
+        "pre_shot_gk_reads_estimate",
     ),
     velocity={
         "defending_gk_player_id": AxisVerdict("identical", "works"),
         "pre_shot_gk_angle_to_shot_trajectory": AxisVerdict("identical", "works"),
         "pre_shot_gk_angle_off_goal_line": AxisVerdict("identical", "works"),
+        "pre_shot_gk_reads_estimate": AxisVerdict("identical", "works"),
     },
     visibility={
         "gk_absent": {
@@ -266,11 +280,13 @@ _entry(
                     "[measured cause=n/a]"
                 ),
             ),
+            "pre_shot_gk_reads_estimate": AxisVerdict("no_signal", "not_exercised", rationale=_NO_KEEPER_NO_MARK),
         },
         "defender_absent": {
             "defending_gk_player_id": AxisVerdict("identical", "works"),
             "pre_shot_gk_angle_to_shot_trajectory": AxisVerdict("identical", "works"),
             "pre_shot_gk_angle_off_goal_line": AxisVerdict("identical", "works"),
+            "pre_shot_gk_reads_estimate": AxisVerdict("identical", "works"),
         },
         "gk_one_end": {
             "defending_gk_player_id": AxisVerdict("identical", "works"),
@@ -292,17 +308,20 @@ _entry(
                     "property -- widening the fixture would move it. [measured cause=n/a]"
                 ),
             ),
+            "pre_shot_gk_reads_estimate": AxisVerdict("no_signal", "not_exercised", rationale=_NO_KEEPER_NO_MARK),
         },
     },
     applicability={
         "defending_gk_player_id": "no_support",
         "pre_shot_gk_angle_to_shot_trajectory": "no_support",
         "pre_shot_gk_angle_off_goal_line": "no_support",
+        "pre_shot_gk_reads_estimate": "no_support",
     },
     applicability_deltas={
         "defending_gk_player_id": {"extreme": 0.0, "near": 0.0},
         "pre_shot_gk_angle_to_shot_trajectory": {"extreme": 0.0, "near": 0.0},
         "pre_shot_gk_angle_off_goal_line": {"extreme": 0.0, "near": 0.0},
+        "pre_shot_gk_reads_estimate": {"extreme": 0.0, "near": 0.0},
     },
 )
 
@@ -315,6 +334,7 @@ _entry(
         "pre_shot_gk_y",
         "pre_shot_gk_distance_to_goal",
         "pre_shot_gk_distance_to_shot",
+        "pre_shot_gk_reads_estimate",
     ),
     velocity={
         "defending_gk_player_id": AxisVerdict("identical", "works"),
@@ -322,6 +342,7 @@ _entry(
         "pre_shot_gk_y": AxisVerdict("identical", "works"),
         "pre_shot_gk_distance_to_goal": AxisVerdict("identical", "works"),
         "pre_shot_gk_distance_to_shot": AxisVerdict("identical", "works"),
+        "pre_shot_gk_reads_estimate": AxisVerdict("identical", "works"),
     },
     visibility={
         "gk_absent": {
@@ -380,6 +401,7 @@ _entry(
                     "[measured cause=n/a]"
                 ),
             ),
+            "pre_shot_gk_reads_estimate": AxisVerdict("no_signal", "not_exercised", rationale=_NO_KEEPER_NO_MARK),
         },
         "defender_absent": {
             "defending_gk_player_id": AxisVerdict("identical", "works"),
@@ -387,6 +409,7 @@ _entry(
             "pre_shot_gk_y": AxisVerdict("identical", "works"),
             "pre_shot_gk_distance_to_goal": AxisVerdict("identical", "works"),
             "pre_shot_gk_distance_to_shot": AxisVerdict("identical", "works"),
+            "pre_shot_gk_reads_estimate": AxisVerdict("identical", "works"),
         },
         "gk_one_end": {
             "defending_gk_player_id": AxisVerdict("identical", "works"),
@@ -426,6 +449,7 @@ _entry(
                     "property -- widening the fixture would move it. [measured cause=n/a]"
                 ),
             ),
+            "pre_shot_gk_reads_estimate": AxisVerdict("no_signal", "not_exercised", rationale=_NO_KEEPER_NO_MARK),
         },
     },
     applicability={
@@ -434,6 +458,7 @@ _entry(
         "pre_shot_gk_y": "no_support",
         "pre_shot_gk_distance_to_goal": "no_support",
         "pre_shot_gk_distance_to_shot": "no_support",
+        "pre_shot_gk_reads_estimate": "no_support",
     },
     applicability_deltas={
         "defending_gk_player_id": {"extreme": 0.0, "near": 0.0},
@@ -441,6 +466,7 @@ _entry(
         "pre_shot_gk_y": {"extreme": 0.0, "near": 0.0},
         "pre_shot_gk_distance_to_goal": {"extreme": 0.0, "near": 0.0},
         "pre_shot_gk_distance_to_shot": {"extreme": 0.0, "near": 0.0},
+        "pre_shot_gk_reads_estimate": {"extreme": 0.0, "near": 0.0},
     },
 )
 

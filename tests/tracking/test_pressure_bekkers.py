@@ -42,6 +42,20 @@ def test_bekkers_tti_stationary_d10() -> None:
     assert tti[0, 0] == pytest.approx(0.7 + 10.0 / 12.0, rel=1e-9)
 
 
+@pytest.mark.parametrize("target", [(60.0, 34.0), (40.0, 34.0), (50.0, 44.0)])
+def test_bekkers_tti_of_a_player_at_rest_reads_no_angle(target) -> None:
+    """A player at the speed 0 has no angle to the target: the reaction time plus d / v_max on every side."""
+    tti = _bekkers_tti(
+        p1=np.array([[50.0, 34.0]]),
+        p2=np.array([target]),
+        v1=np.array([[-0.0, 0.0]]),
+        v2=np.array([[0.0, 0.0]]),
+        reaction_time=0.7,
+        max_object_speed=12.0,
+    )
+    assert tti[0, 0] == pytest.approx(0.7 + 10.0 / 12.0, rel=1e-12)
+
+
 def test_bekkers_p_intercept_at_threshold() -> None:
     """At tti = T_threshold, p = 0.5."""
     tti = np.array([[1.5]])

@@ -206,14 +206,14 @@ def _nearest_def_mask(grp: pd.DataFrame, gk_team, cpid) -> np.ndarray | None:
     """Row mask of the defender nearest the carrier (control a); None when unresolvable.
 
     Moved line-for-line from the ``gk_substitution_probe`` sampling loop."""
-    carr = grp[grp["player_id"].astype(str) == str(cpid)]
-    defenders = grp[(grp["team_id"] == gk_team) & ~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
+    carr = grp[ids_match(grp["player_id"], cpid)]
+    defenders = grp[ids_match(grp["team_id"], gk_team) & ~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
     if not (len(carr) and len(defenders)):
         return None
     cx, cy = float(carr["x"].iloc[0]), float(carr["y"].iloc[0])
     d2 = (defenders["x"].to_numpy(float) - cx) ** 2 + (defenders["y"].to_numpy(float) - cy) ** 2
     nd_id = defenders["player_id"].to_numpy()[int(np.argmin(d2))]
-    return grp["player_id"].to_numpy() == nd_id
+    return ids_match(grp["player_id"], nd_id).to_numpy()
 
 
 def _model_relevant_def_pool(grp: pd.DataFrame, gk_team, cpid, *, k: int = 5) -> np.ndarray:
@@ -317,7 +317,7 @@ def _panel_deltas(model, frames, *, arm, n_frames, n_random, seed, advance_m) ->
         if len(out_ids):
             pick = rng.choice(out_ids, size=min(n_random, len(out_ids)), replace=False)
             for pick_i, rid in enumerate(pick):
-                rb_mask = grp["player_id"].to_numpy() == rid
+                rb_mask = ids_match(grp["player_id"], rid).to_numpy()
                 rb_deltas = _delta_for_move(model, grp, rb_mask, moves, extract_fn, kw)
                 rb_off = _moved_off_pitch(grp, rb_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "placebo_out", pick_i, moves, rb_deltas, rb_off, False, False)
@@ -432,13 +432,13 @@ def _targets_deltas(
         for grp, gid, pid, fid, moves, kw, out_ids, attacker_ids, ghost_clamped, ghost_oob, base_p in contexts:
             if len(out_ids):  # placebo draw FIRST -> v1 rng stream is byte-identical
                 rid = rng_r.choice(out_ids, size=1, replace=False)[0]
-                pl_mask = grp["player_id"].to_numpy() == rid
+                pl_mask = ids_match(grp["player_id"], rid).to_numpy()
                 pl_deltas = _delta_for_move(model, grp, pl_mask, moves, extract_fn, kw, base_p=base_p)
                 pl_off = _moved_off_pitch(grp, pl_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "placebo_out", r, moves, pl_deltas, pl_off, ghost_clamped, ghost_oob)
             if attacker_ids is not None and len(attacker_ids):  # v2 only: reported, never banded
                 aid = rng_r.choice(attacker_ids, size=1, replace=False)[0]
-                a_mask = grp["player_id"].to_numpy() == aid
+                a_mask = ids_match(grp["player_id"], aid).to_numpy()
                 a_deltas = _delta_for_move(model, grp, a_mask, moves, extract_fn, kw, base_p=base_p)
                 a_off = _moved_off_pitch(grp, a_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "attacker_diag", r, moves, a_deltas, a_off, ghost_clamped, ghost_oob)
@@ -466,7 +466,8 @@ def substitution_deltas(
     controls, spec §3.1(2)); placebo replicates re-draw the outfielder, never the vector.
     ``placebo`` selects the targets-mode placebo pool: 'random' (frozen v1: any outfielder) or
     'model_relevant_def' (v2, spec §3: the ball-nearest defenders, PLUS non-gating 'attacker_diag'
-    rows the evaluator ignores). Panel mode ignores ``placebo`` (no placebo replicates).
+    rows the evaluator ignores). Panel mode ignores ``placebo`` (no placebo replicates). It moves each
+    keeper of the frames, seen or estimated, with no mark (ADR-109).
     REGISTERED off-pitch policy: a control pushed off-pitch is scored anyway, never
     clamped (clamping would break the paired-vector guarantee); ``moved_off_pitch`` flags
     it per row and ``evaluate_xs_probe`` reports the control fraction (report-only).

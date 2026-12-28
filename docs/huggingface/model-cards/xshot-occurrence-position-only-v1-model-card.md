@@ -92,7 +92,7 @@ All ten acceptance gates pass (ADR-131, ADR-132). Estimates are **CV, not the sh
 0.3100 (± 0.0062) and a Brier skill of +0.186. The gain in PR-AUC is smaller than the spread between the folds of this fit (0.0129).
 
 As expected, dropping
-velocity costs some discrimination vs the faithful model (PR-AUC 0.340 → 0.320) — the trade is that
+velocity costs some discrimination vs the faithful model (PR-AUC 0.343 → 0.320) — the trade is that
 this model *runs at all* on velocity-less frames.
 
 ## Usage
@@ -116,6 +116,7 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - **Not the bundled model** (restricted corpus). Redistribution limit, not a performance one.
 - **Weaker than the faithful `sc_extended`** by construction (velocity dropped) — use only when frames
   lack velocity.

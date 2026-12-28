@@ -157,7 +157,8 @@ def gk_block_ablation(
     X: pd.DataFrame, y, groups, params: dict, *, seed: int = 42, negative_subsample: float | None = None
 ) -> dict:
     """Reported context: held-out PR-AUC + log-loss WITH vs WITHOUT XCROSS_GK_BLOCK, scored via
-    the SAME ``_cv_score`` the acceptance gate uses (so deltas are gate-comparable for any seed/ns)."""
+    the SAME ``_cv_score`` the acceptance gate uses (so deltas are gate-comparable for any seed/ns).
+    ``X`` holds each keeper that its rows give, seen or estimated, with no mark (ADR-109)."""
     # Feature-set-agnostic: the caller passes the shipped model's feature matrix (faithful 16 /
     # position_only 15), so derive the columns from X rather than hardcoding FAITHFUL (which would
     # KeyError on ['ball_speed'] for a position_only model). XCROSS_GK_BLOCK is velocity-free, so it
@@ -207,6 +208,7 @@ def gk_substitution_probe(
     |P(cross|actual) - P(cross|shifted)| for the GK vs a nearest-defender control vs an averaged
     random-outfielder band, over a geometrically-matched displacement panel. Establishes the
     surface is GK-RESPONSIVE (necessary for TF-19); NOT causal GK importance (that is PR-C).
+    It moves each keeper of the frames, seen or estimated, with no mark (ADR-109).
 
     Since ADR-037 the sampling core lives in ``_model_eval.substitution_deltas`` (arm='xcross',
     mode='panel' -- byte-equivalent, golden-pinned); this wrapper keeps the frozen report."""

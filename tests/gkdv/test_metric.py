@@ -119,3 +119,12 @@ def test_aggregation_is_grain_agnostic():
     obs = _obs().rename(columns={"value": "delta_das"})
     out = aggregate_by_keeper(obs, value_col="delta_das", min_nonzero=1)
     assert set(out["player_id"]) == {10, 20}
+
+
+def test_the_share_of_the_estimates_of_a_keeper():
+    obs = _obs().assign(gk_reads_estimate=pd.array([True, False, pd.NA, pd.NA, pd.NA], dtype="boolean"))
+    out = aggregate_by_keeper(obs, value_col="value", min_nonzero=1)
+    share = out.set_index("player_id")["keeper_estimated_share"]
+    assert share.dtype == "float64" and share[10] == 0.5 and pd.isna(share[20])
+    old = aggregate_by_keeper(_obs(), value_col="value", min_nonzero=1)
+    pd.testing.assert_frame_equal(out.drop(columns="keeper_estimated_share"), old)  # with no mark: no share

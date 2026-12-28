@@ -58,8 +58,10 @@ def test_output_schema_and_dtypes():
         "is_possession_loss",
         *RD_METRIC_COLUMNS,
         RD_GEOMETRY_SOURCE,
+        "rd_gk_reads_estimate",
     ]
     assert list(samples.columns) == expected
+    assert str(samples["rd_gk_reads_estimate"].dtype) == "boolean"
     for c in ("rd_num_superiority", "rd_num_superiority_gk", "rd_zone_occupancy"):
         assert str(samples[c].dtype) == "Int64"
     assert str(samples["rd_line_height"].dtype) == "float64"
@@ -206,3 +208,32 @@ def test_purity_does_not_mutate_inputs():
     compute_rest_defense(actions, frames)
     pd.testing.assert_frame_equal(actions, a_before)
     pd.testing.assert_frame_equal(frames, f_before)
+
+
+def _marked_samples(marks):
+    """Three samples of two teams, with the marks ``(rd_gk_reads_estimate, rd_gk_deter_reads_estimate)``."""
+    actions, frames = make_rest_defense_fixture()
+    samples, _ = compute_rest_defense(actions, frames, xt=make_fitted_xt())
+    samples = samples[samples[RD_GEOMETRY_SOURCE] == "resolved"].reset_index(drop=True)
+    assert samples["team_id"].tolist() == [1, 1, 2]
+    of_samples, of_arm = (pd.array(list(m), dtype="boolean") for m in zip(*marks, strict=True))
+    return samples.assign(rd_gk_reads_estimate=of_samples, rd_gk_deter_reads_estimate=of_arm)
+
+
+def test_the_share_counts_a_sample_where_one_of_the_two_marks_is_true():
+    samples = _marked_samples([(False, True), (False, False), (pd.NA, pd.NA)])
+    out = summarize_rest_defense(samples, by="match").set_index("team_id")["keeper_estimated_share"]
+    assert out.dtype == "float64" and out[1] == 0.5 and pd.isna(out[2])
+    one = samples.drop(columns="rd_gk_deter_reads_estimate").assign(
+        rd_gk_reads_estimate=pd.array([True, pd.NA, False], dtype="boolean")
+    )
+    assert summarize_rest_defense(one, by="match")["keeper_estimated_share"].tolist() == [1.0, 0.0]
+
+
+def test_samples_with_no_mark_give_the_summary_with_no_share():
+    """The samples that a user stored before the mark came."""
+    samples = _marked_samples([(False, True), (True, False), (False, False)])
+    marked = summarize_rest_defense(samples)
+    old = summarize_rest_defense(samples.drop(columns=["rd_gk_reads_estimate", "rd_gk_deter_reads_estimate"]))
+    assert "keeper_estimated_share" not in old
+    pd.testing.assert_frame_equal(old, marked.drop(columns="keeper_estimated_share"))

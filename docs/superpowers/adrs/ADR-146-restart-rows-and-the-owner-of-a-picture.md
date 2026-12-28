@@ -493,3 +493,17 @@ another number than its place. 21 of 275 corners have another `corner_id`, in 6 
 
 **`corner_routines` does not learn from an estimated kick.** Each trainer names the marks that it learns from
 (ADR-140, the amendment of the same day).
+
+## Amendment (2026-12-27): free kicks and throw-ins get the second kick search
+
+The amendment of 2026-12-26 gives a corner with no seen kick the kick that the estimated ball shows. The same search runs
+now for each free kick and each throw-in that has no kick and has a possession of its own. The mark is the same,
+`kick_estimated`.
+
+**The counts,** on 30 SkillCorner matches: 486 crossed free kicks, 117 short ones and 746 throw-ins can ask. 14, 18 and 60
+get a kick. 2 made dribbles go, 29 have another time, 2 actions in 1 match have another place in the order, and 779 of
+49,037 rows have another `action_id`. How near these times are to the true ones is not known, because SkillCorner codes no
+kick.
+
+**A throw-in is taken before its first touch.** The band of the line held the frame of the first touch too, so the touch
+could be the kick. The band ends before it now, in whole microseconds. That was 1 of the 266 kicks of 4.164.0.

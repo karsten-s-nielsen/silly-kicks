@@ -40,3 +40,25 @@ Keep them **parallel**. Add the per-player detection primitive `detected_mask(vi
 ## References
 - `spec-detection-primitive.md` (this workstream); the parent `spec-gk-detection-gate.md`; `docs/superpowers/specs/2026-07-14-skillcorner-corpus-and-visibility-design.md` (the per-player gate's origin, ghost-GK-scoped).
 - `silly_kicks/tracking/_provider_visibility.py`; `silly_kicks/tracking/_ghost_gk.py::keeper_detection_mask`.
+
+## Amendment (2026-12-27, the owner's ruling of 2026-12-07): an unseen keeper gives a value with a mark
+
+**The ruling:** "An undetected position keeps the provider's estimate. Every output keeps its value with a per-row mark."
+
+- `detected_mask` stays the one reading of the flag. A consumer no longer takes its False as "no value".
+- `resolve_keeper_xy` gives the place of a keeper and says if it is an estimate. No keeper, two keepers and a keeper with
+  no place give no place. `seen_rows` gives the same answer for each row of a table of more than one provider.
+- The marks: `pre_shot_gk_reads_estimate`, `gk_influence_reads_estimate`, `rd_gk_reads_estimate`,
+  `rd_gk_deter_reads_estimate`, `gk_setup_reads_estimate`, `gk_touch_reads_estimate`, `gk_reads_estimate` (`gk_decision` and
+  the provenance of `gkdv`) and, as before, `xg_reads_estimate`. A mark is true, false, or missing where there is no value.
+- The three summaries give `keeper_estimated_share`.
+- A probe or a study script reads the keepers that it read in 4.164.0, but for two: the calibration and the xG variant
+  `players` of `validate_corners.py` read more rows now. The probes of `gkdv`, `build_gkdv_arm_values.py`,
+  `validate_corner_gk.py` and the reconstructed legs of `validate_gk_decision.py` read seen keepers alone. The probes of the
+  cross model, `build_opportunities` and the keeper arm of `restdefense` read both kinds. Some stored verdicts are older than
+  the filter, and the context files say for each one which keepers it read.
+- `add_detection_coverage` says for each action how many players the provider saw.
+- `keeper_undetected` is no drop reason of `gkdv` and `gk_decision` any more. At a corner it says that too few frames have
+  a place of the keeper.
+
+**What is not known:** how good an estimate is. No measured place exists where no camera saw the keeper.

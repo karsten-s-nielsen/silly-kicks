@@ -97,6 +97,7 @@ _TRACKING_FEATURES = [
     "gk_reachable_area_m2",
     "gk_closing_time_mean_s__six_yard_box",
     "gk_closing_time_min_s__six_yard_box",
+    "gk_influence_reads_estimate",  # 1, 0 or missing: the keeper of the four columns before it is an estimate
     "n_blocked_receivers",
     "n_potential_receivers",
     "blocking_score",
@@ -237,6 +238,7 @@ def enrich_invariant(
     # ADR-055: these two take an optional `goal_map` and no `home_team_id`. Left to default so
     # each derives the map from `frames` -- the same frames every other step here consumes.
     actions = add_gk_influence(actions, frames, xt, links=links)  # Step 13
+    actions = actions.astype({"gk_influence_reads_estimate": "float64"})
     actions = add_cover_shadows(actions, frames, xt, links=links)  # 14
     actions = add_sync_score(actions, links)  # Step 15
     return actions, links
@@ -366,6 +368,7 @@ def enrich_full(
     actions = _compute_das(actions, frames, links, carrier_params)  # 12
     # ADR-055: see enrich_invariant -- optional `goal_map`, no `home_team_id`.
     actions = add_gk_influence(actions, frames, xt, links=links)  # 13
+    actions = actions.astype({"gk_influence_reads_estimate": "float64"})
     actions = add_cover_shadows(actions, frames, xt, links=links)  # 14
     actions = add_sync_score(actions, links)  # 15
     return actions

@@ -89,6 +89,13 @@ phase is open. This is the DECLARED re-fit that this baseline moves on. Measured
 (``sb360-fixture-3``), the weights of 4.160.0 (244e1ba) versus the new ones, 6 rows, all finite, equal bits on pandas
 2.3.3 and 3.1.2: **max |dx| 1.2047 m, max |dy| 1.7221 m, mean 0.9786 m, median 0.8624 m**.
 
+**RE-CAPTURED AGAIN at the re-fit with the exact velocity filter (ADR-153, 4.165.0) -- revisited, not absorbed.** The
+bundled ghost-GK `default` was re-fit (``training_commit=d004c73``) on speeds with other last digits, and with the
+estimated kicks of free kicks and throw-ins (ADR-146). This is the DECLARED re-fit that this baseline moves on. Measured
+effect on the original 6-action scene (``sb360-fixture-3``), the weights of 4.164.0 (e3bc4ea) versus the new ones, 6
+rows, all finite, equal bits on pandas 2.3.3 and 3.1.2:
+**max |dx| 0.9342 m, max |dy| 1.1843 m, mean 0.8684 m, median 0.9057 m**.
+
 Corollary worth keeping: this is the ONLY committed golden that pins bundled-model OUTPUT.
 ``ghost_gk_kde_golden.npz`` stores input FEATURES (outputs are computed fresh) and
 ``ghost_gk_refactor_golden.npz`` uses locally-fit models, so neither moves on a re-fit -- verified

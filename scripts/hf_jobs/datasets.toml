@@ -56,15 +56,25 @@ read_concurrency = 4  # the tc3 measurement (same mount type)
 home_teams = false
 description = "licensed StatsBomb 360 freeze-frame corpus for receiver_model (no home-team map: unused)"
 
-# What this set does not hold: its actions are those of 4.161.0. The release in brackets made the change. A reader that
-# needs one of these stages the set again.
+# What this set does not hold: its actions and frames are those of 4.161.0. The release in brackets made the change. A
+# reader that needs one of these stages the set again.
 # - The kick of a corner that only the estimated ball shows (4.164.0), with its time, its flag and its type, short or
 #   crossed. The set has 8,551 SkillCorner corners, and 2,340 of them have a limit or no time; how many of these get a
 #   kick is not counted.
 # - The change of the dribble directly after such a corner: its time moves, or the dribble goes (4.164.0).
 # - The 3 penalties and the 4 direct free kicks at goal of its 7 DFL matches as shots (4.164.0).
 # - The body part `head` of the 30 headed shots of these 7 matches, which have `foot` here (4.163.0).
-# No training row of corner_routines rests on them: of a SkillCorner corner it takes a detected kick alone.
+# - The exact weights of the velocity filter: the velocities, the accelerations and the smoothed places of the set have
+#   other last digits (4.165.0).
+# - The column `kinematics_removed`, the mark of a removed speed or acceleration, and the accelerations of the ball that
+#   came back with it (4.165.0).
+# - The times of the free kicks and throw-ins whose kick only the estimated ball shows, and the dribble directly after
+#   such a kick (4.165.0).
+# - The repair of a throw-in whose first touch counted as its kick (4.165.0). Its mark is `kick` here, and its time is
+#   too late. How many the set has is not counted.
+# No training row of corner_routines rests on them. It reads `x` and `y` of the frames, for detected and for estimated
+# players, and no velocity, acceleration or smoothed place. It reads no other restart, and of a SkillCorner corner it
+# takes a detected kick alone.
 [datasets.corners]
 repo = "karstenskyt/hf-refit-corners"
 kind = "flat_tc3"

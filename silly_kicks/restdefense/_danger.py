@@ -34,6 +34,7 @@ from ._columns import (
 )
 from ._counting import bool_flag
 from ._geometry import danger_zone_bounds
+from ._structure import _keeper
 from ._wfield import build_w_field
 
 _NAN = float("nan")
@@ -53,8 +54,8 @@ def _resolve_a_keeper_id(frame_rows, team_id):
 
     Detection-AGNOSTIC (restored): this id is used to REMOVE the keeper for the GK-blind
     ``rd_danger_behind_line`` counterfactual, which must stay keeper-blind regardless of detection --
-    removing a row never consumes its position, so there is no E7 hazard here. The TF-64 gate lives
-    in :func:`_detected_a_keeper_id`, used only by the keeper-POSITION-reading metrics.
+    removing a row never consumes its position. The metrics that read the position use
+    :func:`_placed_a_keeper_id`.
     """
     if "is_goalkeeper" not in frame_rows.columns:
         return None
@@ -63,19 +64,13 @@ def _resolve_a_keeper_id(frame_rows, team_id):
     return ids[0] if len(ids) == 1 else None
 
 
-def _detected_a_keeper_id(frame_rows, team_id):
-    """Team A's keeper id for the keeper-POSITION-reading Layer-2 metrics (``rd_danger_behind_line_gk``
-    / ``rd_gk_coverage_behind_line`` / ``rd_gk_reachable_coverage_m2``), or None when it must honest-NaN.
-
-    TF-64 detection-gate: returns the resolved id iff the keeper is DETECTED; None when absent/ambiguous
-    OR present-but-undetected on a detection-aware provider -- so those metrics NaN instead
-    of consuming an ~80%-extrapolated position (E7, ADR-109). Fully-observed / snapshot / unclassified
-    providers pass through (keeper_detected returns True), so the gate no-ops there.
-    """
+def _placed_a_keeper_id(frame_rows, team_id):
+    """Team A's keeper id for the metrics that read the keeper's POSITION (``rd_danger_behind_line_gk`` /
+    ``rd_gk_coverage_behind_line`` / ``rd_gk_reachable_coverage_m2``), or None where there is no such position, or
+    where another player has the id too. An estimated one counts, and ``rd_gk_reads_estimate`` marks it (ADR-109)."""
     a = _resolve_a_keeper_id(frame_rows, team_id)
-    if a is None:
-        return None
-    return a if keeper_detected(frame_rows, a) is True else None
+    placed = _keeper(frame_rows, team_id)[1] is not None and keeper_detected(frame_rows, a) is not None
+    return a if placed else None
 
 
 def _gk_share_in_zone(surface, gk_id, team_id, lo, hi):
@@ -133,7 +128,7 @@ def layer2_metrics(frame_rows, ctx, *, xt, goal_map, params, pitch_control_cache
     lo, hi = zone
     frame = zero_velocity_if_unavailable(frame_rows, method=_SPEARMAN)
     a_keeper = _resolve_a_keeper_id(frame, ctx.team_id)  # ungated id, for the GK-blind keeper removal
-    a_keeper_pos = _detected_a_keeper_id(frame, ctx.team_id)  # TF-64-gated, for keeper-position reads
+    a_keeper_pos = _placed_a_keeper_id(frame, ctx.team_id)  # its place can be an estimate (rd_gk_reads_estimate)
 
     # #1 space control + #4 gk coverage share (ONE canonical decompose surface for team A).
     # Cacheable: the frame is UNMODIFIED and attacking=A is canonical, so cache.surface (keyed on
@@ -164,7 +159,7 @@ def layer2_metrics(frame_rows, ctx, *, xt, goal_map, params, pitch_control_cache
                 if a_keeper_pos is not None
                 else _NAN
             )
-            frame_no_gk = frame[~ids_match(frame["player_id"], a_keeper).to_numpy()] if a_keeper is not None else frame
+            frame_no_gk = frame[~(ids_match(frame["player_id"], a_keeper) & ids_match(frame["team_id"], ctx.team_id))]
             out[RD_DANGER_BEHIND_LINE] = compute_threat_pc(
                 frame_no_gk, attacking_team_id=ctx.opponent_id, xt=xt, goal_map=goal_map, field_weight=w
             )
@@ -208,15 +203,14 @@ def batch_threat_values(prepared, *, xt, goal_map, params):
             continue
         frame = zero_velocity_if_unavailable(frame_rows, method=_SPEARMAN)
         a_keeper = _resolve_a_keeper_id(frame, ctx.team_id)  # ungated id, for the GK-blind removal
-        a_keeper_pos = _detected_a_keeper_id(frame, ctx.team_id)  # TF-64-gated, for the GK-included leg
+        a_keeper_pos = _placed_a_keeper_id(frame, ctx.team_id)  # for the GK-included leg
         w = build_w_field(ctx.own_goal_x, params.w_field_params) if params.danger_field_weight else None
         gk_idx = None
         if a_keeper_pos is not None:
             gk_idx = len(items)
             items.append((frame, ctx.opponent_id, goal_map, w))
-        # The GK-blind leg removes the keeper by its detection-AGNOSTIC id (removing a row consumes no
-        # position -> no E7), so it stays keeper-blind whether or not the keeper was detected.
-        frame_no_gk = frame[~ids_match(frame["player_id"], a_keeper).to_numpy()] if a_keeper is not None else frame
+        # The GK-blind leg removes the keeper by the id alone, so it is keeper-blind also with no place of them.
+        frame_no_gk = frame[~(ids_match(frame["player_id"], a_keeper) & ids_match(frame["team_id"], ctx.team_id))]
         blind_idx = len(items)
         items.append((frame_no_gk, ctx.opponent_id, goal_map, w))
         plan.append((gk_idx, blind_idx))

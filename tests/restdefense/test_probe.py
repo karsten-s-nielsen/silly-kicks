@@ -232,3 +232,23 @@ def test_thin_domain_is_arm_unscoreable_via_the_reused_verdicts():
         == "arm_unscoreable"
     )
     assert layer1_responsiveness_verdict(gk_med=0.3, nd_med=0.1, placebo_p95=0.1, n_domain=3) == "arm_unscoreable"
+
+
+@pytest.mark.parametrize("dose", ["saturating_goalline", "realistic"])
+def test_an_estimated_keeper_is_in_the_targets_with_a_true_mark(dose):
+    frames = _committed_frame()
+    frames.loc[frames["player_id"] == "h_gk", "visibility"] = False
+    _imposed, targets = impose_rearguard_dose(
+        frames, which="keeper", home_team_id=1, dose=dose, model=_gk_model(), carrier=_carrier()
+    )
+    assert targets["actual_reads_estimate"].tolist() == [True] * len(targets)
+    assert len(targets) or dose == "realistic"
+
+
+def test_targets_with_no_row_have_the_column_of_the_mark():
+    frames = _committed_frame()
+    frames.loc[frames["is_ball"], "x"] = 20.0  # the ball is not in the half that A attacks: no frame is scored
+    _imposed, targets = impose_rearguard_dose(
+        frames, which="keeper", home_team_id=1, dose="saturating_goalline", model=_gk_model(), carrier=_carrier()
+    )
+    assert len(targets) == 0 and "actual_reads_estimate" in targets.columns

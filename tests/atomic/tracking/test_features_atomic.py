@@ -276,7 +276,7 @@ def test_atomic_add_pre_shot_gk_position_raises_on_missing_defending_gk_player_i
 def test_atomic_pre_shot_gk_default_xfns_count():
     from silly_kicks.atomic.tracking.features import atomic_pre_shot_gk_default_xfns
 
-    assert len(atomic_pre_shot_gk_default_xfns) == 4
+    assert len(atomic_pre_shot_gk_default_xfns) == 5  # four values and the mark
 
 
 def test_atomic_pre_shot_gk_recognizes_shot_penalty():

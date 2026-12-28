@@ -34,6 +34,7 @@ from silly_kicks.tracking import GoalEndUnresolvedError
 
 from ._columns import (
     RD_FRAME_KEYS,
+    RD_GK_DETER_READS_ESTIMATE,
     RD_GK_DETER_SPACE,
     RD_GK_DETER_THREAT,
     RD_GK_SOURCE,
@@ -112,6 +113,10 @@ def rest_defense_gk_deterrent(
     params: RestDefenseParams = _DEFAULT_PARAMS,
 ) -> tuple[pd.DataFrame, RestDefenseGhostReport]:
     """Keeper deterrent arm (spec 7.3). ``ghost_gk_model`` must be a ``sweeper`` variant (parent 9).
+
+    ``rd_gk_deter_reads_estimate`` is true where the provider placed the actual keeper and no camera saw them
+    (ADR-109): nearly each frame of Gradient Sports and SkillCorner. Gradient Sports holds a keeper at 27.5 m from
+    the goal line (ADR-083), so there the arm compares the ghost with that place.
 
     Examples
     --------
@@ -214,6 +219,8 @@ def _deterrent(
     scored_prov = prov[prov["drop_reason"].isna()]
 
     empty = _empty_arm(threat_col, space_col, source_col)
+    if which == "keeper":
+        empty[RD_GK_DETER_READS_ESTIMATE] = pd.Series(dtype="boolean")
     if not len(scored):
         return empty, report
 
@@ -228,19 +235,15 @@ def _deterrent(
         arm[threat_col] = np.nan
         arm[space_col] = np.nan
 
-    computed_keys = _frame_key_set(scored_prov)
-    arm_keys = list(
-        zip(
-            (canonical_id(v) for v in arm["game_id"]),
-            (canonical_id(v) for v in arm["period_id"]),
-            (canonical_id(v) for v in arm["frame_id"]),
-            strict=True,
-        )
-    )
-    arm[source_col] = ["computed" if k in computed_keys else "ghost_missing" for k in arm_keys]
+    computed = dict(zip(_frame_keys(scored_prov), scored_prov["actual_reads_estimate"], strict=True))
+    arm_keys = _frame_keys(arm)
+    arm[source_col] = ["computed" if k in computed else "ghost_missing" for k in arm_keys]
     arm[threat_col] = pd.to_numeric(arm[threat_col], errors="coerce").astype("float64")
     arm[space_col] = pd.to_numeric(arm[space_col], errors="coerce").astype("float64")
-    return arm[[*RD_SAMPLE_KEYS, threat_col, space_col, source_col]].reset_index(drop=True), report
+    if which == "keeper":  # one keeper of A in each frame
+        mark = pd.Series([computed.get(k, pd.NA) for k in arm_keys], index=arm.index, dtype="boolean")
+        arm[RD_GK_DETER_READS_ESTIMATE] = mark.where(arm[[threat_col, space_col]].notna().any(axis=1))
+    return arm[[*empty.columns]].reset_index(drop=True), report
 
 
 def _sample_carrier(scored: pd.DataFrame) -> pd.DataFrame:
@@ -261,7 +264,7 @@ def _frame_deltas(frames, cf, scored_prov, goal_map, xt):
     if not len(scored_prov):
         empty = pd.Series(dtype=float)
         return empty, empty
-    fk = set(_frame_key_set(scored_prov))
+    fk = set(_frame_keys(scored_prov))
     mask = np.array(
         [
             (canonical_id(g), canonical_id(p), canonical_id(f)) in fk
@@ -329,17 +332,8 @@ def _delta_frame(threat: pd.Series, space: pd.Series, threat_col, space_col) -> 
     return df
 
 
-def _frame_key_set(df: pd.DataFrame) -> set:
-    if not len(df):
-        return set()
-    return set(
-        zip(
-            (canonical_id(v) for v in df["game_id"]),
-            (canonical_id(v) for v in df["period_id"]),
-            (canonical_id(v) for v in df["frame_id"]),
-            strict=True,
-        )
-    )
+def _frame_keys(df: pd.DataFrame) -> list:
+    return list(zip(*(map(canonical_id, df[key]) for key in RD_FRAME_KEYS), strict=True))
 
 
 def _empty_arm(threat_col, space_col, source_col) -> pd.DataFrame:

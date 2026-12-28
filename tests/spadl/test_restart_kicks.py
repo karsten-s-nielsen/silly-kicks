@@ -15,6 +15,7 @@ from silly_kicks.corners import (
     identify_corners,
 )
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._restart_kicks import restart_kicks
 from silly_kicks.spadl.skillcorner import convert_to_actions
 
 _HOME, _AWAY = 1, 2
@@ -543,6 +544,35 @@ def test_a_free_kick_whose_kick_is_not_seen_keeps_its_limit(ball):
     assert (row["time_seconds"], row["time_source"]) == (19.98, "reception")
 
 
+@pytest.mark.parametrize(
+    ("ball", "expected"),
+    [
+        ({(150, 180): (60.0, 20.0)}, (18.0, "kick_estimated")),
+        ({(110, 120): (60.0, 20.0), (150, 180): (60.0, 20.0)}, (18.0, "kick_estimated")),  # the last of two rests
+        ({(130, 149): (60.0, 20.0)}, (19.98, "reception")),  # the first touch is 5.1 s later
+    ],
+)
+@pytest.mark.parametrize(("first", "kind"), [((80.0, 30.0), "freekick_crossed"), ((70.0, 25.0), "freekick_short")])
+def test_a_free_kick_that_only_the_estimated_ball_shows(first, kind, ball, expected):
+    possessions = [_FREE_KICK[0], _possession(200, 230, _HOME, before="free_kick_for", first=first)]
+    row = _free_kick(_actions(possessions, _frames(ball, undetected=range(101, 200))))
+    assert (row["time_seconds"], row["time_source"], row["type_id"]) == (*expected, _TYPE[kind])
+
+
+def test_a_free_kick_with_a_seen_kick_keeps_its_row():
+    """The estimated ball rests at the place again, after the kick that the detected ball shows."""
+    seen, later = {(150, 165): (60.0, 20.0)}, {(175, 190): (60.0, 20.0)}
+    actions = _actions(_FREE_KICK, _frames(seen | later, undetected=range(170, 200)))
+    assert tuple(_free_kick(actions)[["time_seconds", "time_source"]]) == (16.5, "kick")
+    pd.testing.assert_frame_equal(actions, _actions(_FREE_KICK, _frames(seen)))
+
+
+def test_a_free_kick_with_no_possession_of_its_own_is_not_searched():
+    possessions = [_FREE_KICK[0], _possession(200, 230, _HOME, before="throw_in_for", first=(80.0, 30.0))]
+    frames = _frames({(150, 180): (60.0, 20.0)}, undetected=range(101, 200))
+    pd.testing.assert_frame_equal(_actions(possessions, frames), _actions(possessions))
+
+
 @pytest.mark.parametrize("kind", ["goal_kick", "penalty"])
 def test_the_ball_gives_no_time_to_the_other_restarts(kind):
     gap = [_possession(0, 100, _HOME, after=f"{kind}_for"), _possession(200, 230, _HOME, before=f"{kind}_for")]
@@ -571,17 +601,36 @@ def test_a_throw_in_starts_when_the_ball_last_crosses_the_line(spot):
 
 
 @pytest.mark.parametrize(
-    ("ball", "undetected"),
+    "ball",
     [
-        ({(155, 170): (71.0, -0.5)}, ()),  # 11 m along the line from the place
-        ({(155, 170): (60.0, -3.5)}, ()),  # outside the band of the line
-        ({(120, 140): (60.0, -0.5)}, ()),  # the first touch is 5.98 s later
-        ({(155, 170): (60.0, -0.5), (171, 176): (66.0, 0.4)}, range(177, 200)),  # it rolls along the line
+        {(155, 170): (71.0, -0.5)},  # 11 m along the line from the place
+        {(155, 170): (60.0, -3.5)},  # outside the band of the line
+        {(120, 140): (60.0, -0.5)},  # the first touch is 5.98 s later
+        {(155, 170): (60.0, -0.5), (171, 176): (66.0, 0.4), (177, 199): (np.nan, np.nan)},  # it rolls along the line
     ],
 )
-def test_a_throw_in_that_the_ball_does_not_show_keeps_its_limit(ball, undetected):
-    row = _throw_in(_actions(_THROW_IN, _frames(ball, undetected=undetected)))
+def test_a_throw_in_that_the_ball_does_not_show_keeps_its_limit(ball):
+    row = _throw_in(_actions(_THROW_IN, _frames(ball)))
     assert (row["time_seconds"], row["time_source"]) == (19.98, "reception")
+
+
+#: The ball stands on the line at the first touch (20.0 s) and moves into the pitch after it.
+_FROM_THE_TOUCH = {(200, 202): (60.0, -0.5), (203, 230): (66.0, 6.0)}
+
+
+@pytest.mark.parametrize("undetected", [(), range(101, 231)], ids=["detected ball", "estimated ball"])
+def test_a_throw_in_kick_is_before_the_touch(undetected):
+    row = _throw_in(_actions(_THROW_IN, _frames(_FROM_THE_TOUCH, undetected=undetected)))
+    assert (row["time_seconds"], row["time_source"]) == (19.98, "reception")
+
+
+@pytest.mark.parametrize("touch", ["20.0", 20.0 - 4e-7, 20.0 + 4e-7])
+def test_the_frame_of_the_touch_is_known_in_each_form_of_its_time(touch):
+    x, y, end_x, end_y = 60.0, 0.0, 70.0, 10.0
+    restart = {"period_id": 1, "time_seconds": 19.98, "time_source": "reception", "gap_start": 10.0, "touch": touch}
+    place = {"start_x": x, "start_y": y, "end_x": end_x, "end_y": end_y, "type_id": _TYPE["throw_in"], "result_id": 1}
+    restarts = pd.DataFrame([restart | place])
+    pd.testing.assert_frame_equal(restart_kicks(restarts, _frames(_FROM_THE_TOUCH)), restarts)
 
 
 @pytest.mark.parametrize(
@@ -589,10 +638,11 @@ def test_a_throw_in_that_the_ball_does_not_show_keeps_its_limit(ball, undetected
     [(_FREE_KICK, {(150, 180): (60.0, 20.0)}), (_THROW_IN, {(155, 170): (60.0, -0.5)})],
     ids=["free kick", "throw-in"],
 )
-def test_the_estimated_ball_gives_a_kick_to_a_corner_alone(possessions, ball):
+def test_the_estimated_ball_gives_a_kick_to_a_free_kick_and_a_throw_in_too(possessions, ball):
+    """Each cell is the one that the detected ball gives, but for the mark."""
     seen, unseen = (_actions(possessions, _frames(ball, undetected=u)) for u in ((), range(150, 181)))
     assert "kick" in seen["time_source"].tolist()
-    pd.testing.assert_frame_equal(unseen, _actions(possessions))
+    pd.testing.assert_frame_equal(unseen, seen.replace({"time_source": {"kick": "kick_estimated"}}))
 
 
 def test_the_actions_stay_in_the_order_of_their_time():

@@ -267,3 +267,36 @@ def test_hybrid_vaep_with_pre_shot_gk_lifecycle():
     v.fit(X, y, learner="xgboost", val_size=0.25, random_state=42)
     ratings = v.rate(game, actions, frames=frames)
     assert "vaep_value" in ratings.columns
+
+
+def _match_with_three_marks():
+    """The made match as one of SkillCorner. Of three shots in turn the keeper is seen, estimated and not there, so the
+    mark of a shot is 0, 1 and missing."""
+    actions, frames = _make_synthetic_match_with_gk(n_actions=120)
+    turn = frames["frame_id"].map({f: k % 3 for k, f in enumerate(frames.loc[frames["is_goalkeeper"], "frame_id"])})
+    frames = frames.assign(source_provider="skillcorner", visibility=~(frames["is_goalkeeper"] & (turn == 1)))
+    frames = frames[~(frames["is_goalkeeper"] & (turn == 2))].reset_index(drop=True)
+    return actions, frames.assign(vx=0.0, vy=0.0)
+
+
+def _fits_and_rates_with_the_mark(model, actions, frames):
+    game = pd.Series({"game_id": 1, "home_team_id": _HOME_TEAM_ID, "away_team_id": _AWAY_TEAM_ID})
+    X = model.compute_features(game, actions, frames=frames)
+    assert X.columns.is_unique
+    mark = X["pre_shot_gk_reads_estimate_a0"]
+    assert mark.dtype == "float64" and mark.isna().any() and set(mark.dropna()) == {0.0, 1.0}
+    y = pd.DataFrame({"scores": (actions["type_id"] == 11).astype(int), "concedes": 0}, index=X.index)
+    model.fit(X, y, learner="xgboost", val_size=0.25, random_state=42)
+    ratings = model.rate(game, actions, frames=frames)
+    assert len(ratings) == len(actions) and ratings["vaep_value"].notna().all()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("which", ["the full list", "the sum of two lists"])
+def test_a_model_fits_and_rates_with_the_mark(which):
+    from silly_kicks.tracking import features as tf
+    from silly_kicks.vaep.hybrid import HybridVAEP, hybrid_xfns_default
+
+    two = tf.pre_shot_gk_default_xfns + tf.pre_shot_gk_angle_default_xfns
+    lists = tf.pre_shot_gk_full_default_xfns if which == "the full list" else two
+    _fits_and_rates_with_the_mark(HybridVAEP(xfns=hybrid_xfns_default + lists), *_match_with_three_marks())

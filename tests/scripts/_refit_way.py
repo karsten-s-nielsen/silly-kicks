@@ -71,10 +71,13 @@ def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> 
     gates = docs[names[0]]["acceptance"]
     assert gates and all(isinstance(v, bool) for v in gates.values())
     assert all(d["acceptance"].keys() == gates.keys() for d in docs.values())
-    named = adapter_for(module.partition("train_")[2]).time_sources  # with them stand the rows left out
+    adapter = adapter_for(module.partition("train_")[2])
+    named = adapter.time_sources  # with them stand the rows left out
     assert all(d.get("time_sources") == (named and list(named)) for d in docs.values())
     tier = docs[names[0]].get("shipped_variant")
     c, inst = next((c, i) for c, i in refit_instances(commit) if i.module == module and tier in (None, i.tier))
+    for d in docs.values():
+        assert d.get("estimated_positions") == adapter.estimates_for(d.get("variant", "default"))
     targets = A.artifacts_for(inst, M.load())
     assert names == sorted({f"{a.output_dir}/metrics.json" if a.output_dir else "metrics.json" for a in targets})
     wheels = [a.path for a in targets if a.kind == "wheel"]

@@ -721,6 +721,11 @@ def _ball_contact_scene():
     return actions, frames
 
 
+def _seen_by_flag(a, f):
+    """The pair with the flag of a provider that has one: the camera saw two rows of three, other ones in each frame."""
+    return [a, f.assign(source_provider="skillcorner", visibility=np.arange(len(f)) % 3 != 0)]
+
+
 def _varying_visible_area_inputs():
     """ADR-055. The polygons VARY per action, which the gate requires and the seam deserves.
 
@@ -967,6 +972,13 @@ CASES: tuple[Case, ...] = (
     _va("add_defensive_credit", _CREDIT, _with_credit_columns),
     Case("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4), variant="no_visible_area"),
     _va("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4)),
+    Case("add_detection_coverage", _k(tracking.add_detection_coverage), _seen_by_flag),
+    _p(
+        "add_detection_coverage",
+        "supplied_links",
+        _k(tracking.add_detection_coverage, "links"),
+        lambda a, f: [*_seen_by_flag(a, f), _fresh_links()],
+    ),
     Case("add_elastic_sync", _k(F.add_elastic_sync), scene=_elastic_sync_scene, scene_gates=_LP | _N),
     # add_ghost_gk branches on `"ghost_gk_x" in frames.columns` (a precompute short-circuit that ALIASES
     # `frames`), and `refused` is a third branch: frames that declare velocity unavailable return early,

@@ -87,7 +87,7 @@ def load_provider_frames(provider: str) -> pd.DataFrame:
     # detection contract is that an UNDETECTED player is an ABSENT row, so every row PRESENT in a
     # slim is a detected observation -> fill a null detection flag with True. This lets the TF-64
     # detection-gate (ADR-109) no-op on these fixtures (the compute is exercised exactly as before),
-    # while the gate's undetected->NaN behaviour is covered by dedicated controlled-fixture tests.
+    # while the mark of an undetected keeper is covered by dedicated controlled-fixture tests.
     if "visibility" in out.columns and out["visibility"].isna().all():
         out["visibility"] = True
     # The slim stacks action rows beside frame rows, so pandas reads the flags as object (Python bools): cast them at

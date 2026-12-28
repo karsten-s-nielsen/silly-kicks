@@ -198,3 +198,13 @@ data of 4.160.0 has 557 fewer rows than that of 4.159.0. The cause of the last 8
 **The files** (DGX `nc/sw109/`): the plan `sweep3_plan.md` (`6799ea596f3fe7ed`), the script `sweep3.py`
 (`2c6cddff1ead1df5`), the results `out/read3.json` (`ff088fbb8679b4b6`) and `out/check.json` (`503667db9dbfea33`), and the
 count of the released rows, `out/gap.json` (`1b7bbbbd63d6a5d1`). They hold counts and means alone.
+
+## Amendment (2026-12-27, the owner's ruling of 2026-12-07): each output keeps the estimated keeper, with a mark
+
+This record refuses an estimated keeper as a training label of the ghost. The keeper filters of the metrics took the same
+rule for a value: no camera saw the keeper, so no value. That ends. A metric reads the place that the provider estimated,
+and a column says so for each row (ADR-109, the amendment of the same day). The rule for the training rows of the ghosts
+does not change, and neither do the two refusals of frames with no flag at all.
+
+Each trainer whose rows can hold such a player says in `metrics.json` what it does with them
+(`docs/howto/compute-pipelines.md`).

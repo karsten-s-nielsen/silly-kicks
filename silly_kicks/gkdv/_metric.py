@@ -61,7 +61,9 @@ def aggregate_by_keeper(
     -------
     pd.DataFrame
         One row per keeper with ``mean``, ``median``, ``n``, ``n_nonzero``, ``n_games``
-        and ``gate_eligible``.
+        and ``gate_eligible``. If ``observations`` has ``gk_reads_estimate`` (the provenance of
+        :func:`~silly_kicks.gkdv.build_ghost_frames`), also ``keeper_estimated_share``: of the rows with a
+        mark, the share whose keeper is an estimate (ADR-109).
 
     Examples
     --------
@@ -100,4 +102,7 @@ def aggregate_by_keeper(
     out["n_nonzero"] = out["n_nonzero"].fillna(0).astype(int)
 
     out["gate_eligible"] = (out["n_nonzero"] >= min_nonzero) & (out["n_games"] >= min_games)
-    return out[_OUTPUT_COLUMNS]
+    if "gk_reads_estimate" not in src.columns:
+        return out[_OUTPUT_COLUMNS]
+    share = src["gk_reads_estimate"].astype("float64").groupby(src["player_id"], dropna=True).mean()
+    return out[_OUTPUT_COLUMNS].assign(keeper_estimated_share=out["player_id"].map(share))

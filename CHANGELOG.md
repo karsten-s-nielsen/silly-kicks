@@ -5,6 +5,260 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.165.0] — 2026-12-28 — a value that rests on an estimated player stays, with a mark (PR-S231)
+
+### Changed (behaviour notice)
+
+> **Keeper values on Gradient Sports and SkillCorner.** A keeper whom no camera saw has a place that the provider estimated.
+> 4.164.0 gave no value there. Each output gives the value now, and a column beside it says that it rests on an estimate. For
+> this reason no value of 4.164.0 goes and none changes. Two repairs do take values away: the keeper of a shot, and the
+> closing times on StatsBomb 360 (see "Fixed"). To have the values of 4.164.0, follow the recipe below the table.
+>
+> **The mean of a keeper changes.** `summarize_gk_decision`, `summarize_rest_defense` and `aggregate_by_keeper` read the
+> estimates too. `keeper_estimated_share` says for how many of the rows with a mark the keeper is an estimate. It also counts
+> a row whose value is missing, and a mean leaves that row out. For the means of 4.164.0, follow the recipe first.
+>
+> **Fit a stored `VAEP` object again** when its feature list has a keeper value (`pre_shot_gk_*`, `gk_influence_*`). A new
+> object refuses the old trees. An object that was stored whole rates on with the new values, and no error says so.
+>
+> **The keeper of a shot is the flagged keeper** in `add_pre_shot_gk_context` with `frames`. 4.164.0 could take an outfield
+> player for the keeper on Gradient Sports and SkillCorner (see "Fixed").
+>
+> **Derive stored velocities again.** `smooth_frames` and `derive_velocities` have exact filter weights now, so 1.2 % of the
+> stored velocities have other last digits. Two tables of two versions hold two filters.
+>
+> **`is_aerial` has a value on SkillCorner and Gradient Sports again,** from the height that the provider estimated.
+> `aerial_source` and `first_contact_aerial_source` say "estimated" there. To have the values of 4.164.0, set `is_aerial`
+> and `first_contact_is_aerial` to missing where the mark says so (ADR-125, the amendment of 2026-12-28).
+>
+> **Convert stored SkillCorner actions again.** 779 of the 49,037 rows of the sample have another `action_id`.
+>
+> **Compute the stored values of the models again.** The four goalkeeper ghosts, both outfield ghosts, the two xShot models
+> with speed and the keeper retention of SkillCorner give other values ("The models" below).
+
+The counts are from a sample of 47 matches: 7 DFL, 10 Gradient Sports (GS) and 30 SkillCorner (SC). They are exploratory.
+
+**An estimated keeper gives a value with a mark** (ADR-109, the amendment of 2026-12-27):
+
+| Function | The mark | Values that come, GS / SC |
+|---|---|---|
+| `add_pre_shot_gk_position`, `add_pre_shot_gk_angle`, `add_pre_shot_gk_context`, standard and atomic | `pre_shot_gk_reads_estimate` | 25 / 41 shots, 24 / 41 with a true mark |
+| `add_gk_influence` (its four columns; the closing times are counted here) | `gk_influence_reads_estimate` | 11,511 / 37,793 actions |
+| `compute_rest_defense` (seven columns; the line height is counted here) | `rd_gk_reads_estimate` | 5,734 / 21,953 samples |
+| `select_gkdv_scored_frames`, for `delta_das` and `delta_threat_suppression` | `gk_reads_estimate` in the provenance table | 6,788 / 8,985 frames at the default stride |
+| `compute_gk_decision_value` | `gk_reads_estimate` | 138 / 114 decisions |
+| `add_corner_gk`, at the kick | `gk_setup_reads_estimate` | 37 of 87 / 89 of 275 corners |
+| `add_corner_gk`, at the first touch | `gk_touch_reads_estimate` | 8 of 87 / 41 of 275 corners |
+| `xg_features`: the two keeper distances | `xg_reads_estimate` | 24 / 41 shots |
+| `add_xg` with a model of the variant `players`: the xG | `xg_reads_estimate` | 20 / 41 shots |
+
+**The recipe for the values of 4.164.0.** On the sample it gives each value of 4.164.0 back, for each shot with the same
+keeper in both versions. It is tested on the standard form, and not on `gkdv`.
+
+- The three shot functions, `add_gk_influence` and `compute_rest_defense`: set the keeper values to missing where the mark is
+  true. In `compute_rest_defense` these are seven columns: the six values with `gk` in the name, and `rd_zone_occupancy`.
+  The others stay. One of them, `rd_attacker_space_control`, reads the keeper too: 4.164.0 gave its value with no mark.
+- `add_corner_gk`: the same for each of the two moments. A change or a displacement is missing where one of the two marks is
+  true.
+- `compute_gk_decision_value`: leave the marked rows out. `gkdv`: leave the frames out whose defending keeper has a true mark.
+- `xg_features`: set the two keeper distances to missing where `pre_shot_gk_reads_estimate` is true for the same shot. **Do
+  not use `xg_reads_estimate` alone:** it is also true for an estimated defender, and such a shot had its values in 4.164.0.
+- `add_xg`: set the xG to missing where `pre_shot_gk_reads_estimate` and `xg_reads_estimate` are both true.
+- `rest_defense_gk_deterrent`: change nothing. It had its values in 4.164.0.
+- The seconds of `gk_closing_time_min_s` and `gk_closing_time_mean_s` on StatsBomb 360 do not come back with this recipe.
+
+What else to know:
+
+- **`xg_reads_estimate` is true for an estimated keeper too.** In `xg_features` it is another value at 55 shots and a value
+  at 3 where it was missing. One of the 3 has a seen keeper and a defender with no place, and its mark is false. Where
+  `add_xg` gave an xG in 4.164.0, the mark is the same.
+- **A seen place goes first.** An estimate is read only where 4.164.0 gave no value. No keeper row, or a row with no place,
+  still gives none.
+- **How good an estimate is, is not known.** No measured place exists where no camera saw the keeper.
+- **Rest defense rests almost only on estimates.** The camera saw the keeper at 11 of 21,964 samples of SkillCorner and at 0
+  of 5,734 of Gradient Sports.
+- **Gradient Sports holds a keeper at 27.5 m from the goal line** (ADR-083). A value of 27.49 m or more in
+  `rd_gk_line_height` is a lower bound: 850 of the 5,734 samples.
+- **`gkdv` takes longer:** it scores about 1.5 times the frames. The frames of 4.164.0 stay at each stride, because the
+  estimated ones have their own numbers.
+- **`rest_defense_gk_deterrent` had the values before, with no mark.** Its table has `rd_gk_deter_reads_estimate` now, and
+  the provenance table of `build_restdefense_ghost_frames` has `actual_reads_estimate`.
+- **Each probe and each study script reads the keepers that it read in 4.164.0, but for two.** Seen keepers alone: the
+  probes of `gkdv`, `build_gkdv_arm_values.py`, the reconstructed legs of `validate_gk_decision.py` and
+  `validate_corner_gk.py`. Seen and estimated keepers, with no mark: `gk_substitution_probe`, `gk_block_ablation`,
+  `substitution_deltas` on a panel, `build_opportunities` and the scripts that call them. The keeper arm of `restdefense`
+  reads both kinds too, and it has a mark now. The two with more rows are the calibration, which has the mark as a feature,
+  and the xG variant `players` of `validate_corners.py`, which counts the estimates. The context files say for each stored
+  verdict which keepers it read.
+
+**Breaking names:**
+
+- `resolve_detected_keeper_xy` is `resolve_keeper_xy`. It gives a third value, which says if the place is an estimate. The
+  option `assume_keeper_observed` is gone there.
+- The drop reason `keeper_undetected` of `gkdv` and `gk_decision` is gone. Those rows are in the output with a mark. A
+  frame of `gk_decision` with two rows of the keeper had this reason too, and it counts as `no_frame` now.
+- `GkDecisionReport` has no field `n_keeper_undetected` any more. Its new field `n_keeper_estimated` counts the decisions
+  whose keeper is an estimate.
+- The mark is a feature in `pre_shot_gk_default_xfns`, `pre_shot_gk_angle_default_xfns`, `gk_influence_xfns` and their atomic
+  forms. A `VAEP` list that holds one function two times gets its columns once.
+- `OPTION_ROW_COLUMNS` has `gk_reads_estimate` as its last column. An option set without it still works, and the mark is then
+  missing.
+- `run_tracking_features` runs `add_detection_coverage` by default, so its table has seven more columns:
+  `detected_share_own_outfield`, `detected_share_opponent_outfield`, `own_keeper_detected`, `opponent_keeper_detected`,
+  `actor_detected`, `ball_detected` and `detection_coverage_source`.
+
+**Free kicks and throw-ins of SkillCorner** (ADR-146, the amendment of 2026-12-27):
+
+- A free kick or a throw-in with no seen kick gets a second search on the estimated ball, as a corner did in 4.164.0. 32 free
+  kicks and 60 throw-ins get a time with the mark `kick_estimated`. Its accuracy is not measured on SkillCorner, which codes
+  no kick. 2 made dribbles go, 29 have another time, and 2 actions in 1 match have another place in the order.
+- A throw-in is taken before its first touch. The touch itself could be the kick: 1 of 266 throw-ins.
+
+**Velocities** (ADR-153, ADR-143):
+
+- **The filter gives the same bits on every machine.** `scipy.signal.savgol_filter` solved for its weights with LAPACK, and
+  their last bits hung on the processor. The library computes them as exact fractions now. 1,095,587 of 93,598,220 rows have
+  another `vx` or `vy`, 59,288 of them by more than 1e-9 m/s, and the largest change is 0.000114 m/s. A player at rest has the
+  speed 0. The promise does not cover the Kalman columns.
+- **A removed speed or acceleration has a mark,** `kinematics_removed`. The ball keeps its acceleration: 10 m/s² is a bound
+  for a player.
+- **The four stored snapshots of the preprocess tests were made again.** Each has the new column. Two of them (`savgol`,
+  `ema`) also have the accelerations of the ball that came back. No stored value became another value.
+
+### The models
+
+- **The 12 models that learn from a changed row are fit again** (ADR-146, ADR-153; `training_commit` `d004c73`; the
+  campaign `exact_filter_refit` below): the four goalkeeper ghosts and `full` on the Hub, both outfield ghosts, the two
+  xShot models with speed, xCross `default` and both keeper retentions. Each fit passes its limits. **Stored values of
+  these models are stale,** but for two. The new `model.json` of xCross is the old one, byte for byte. No number in the
+  `model.json` of the keeper retention of Gradient Sports moved by more than 0.0000000032. The `position_only` models of
+  xShot and xCross, the corner models and the receiver model stay.
+- **The held-out scores:**
+
+  | Model | Training rows | 4.164.0 | 4.165.0 |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,682 | 1.306 m | 1.304 m |
+  | `ghost_gk` `position_only` | 323,054 | 1.352 m | 1.353 m |
+  | `ghost_gk` `sweeper` | 1,527,202 | 1.329 m | 1.327 m |
+  | `ghost_gk` `sweeper_position_only` | 1,529,453 | 1.369 m | 1.370 m |
+  | `ghost_outfield` `default` | 2,526,143 | 5.709 m | 5.709 m |
+  | `ghost_outfield` `position_only` | 2,528,621 | 5.776 m | 5.774 m |
+  | `xshot_occurrence` `default`, 17 matches | 127,031 | PR-AUC 0.2956 | PR-AUC 0.2922 |
+  | `xshot_occurrence` `sc_extended`, 115 matches | 711,059 | PR-AUC 0.3401 | PR-AUC 0.3427 |
+  | `xcross_attempt` `default` | 407,058 | PR-AUC 0.1319 | PR-AUC 0.1319, the same file |
+  | `gk_retention` `skillcorner` | 6,201 | AUC 0.753 | AUC 0.753 |
+  | `gk_retention` `default` | 3,480 | AUC 0.787 | AUC 0.787 |
+
+  Each difference of a PR-AUC is smaller than the spread between the five folds of the new fit (0.017 for `sc_extended`,
+  0.037 for `default`). In three releases the bundled xShot `default` had 0.3012 (4.160.0), 0.2956 (4.164.0) and 0.2922.
+- **The bundled xShot `default` scores its own training rows lower than before.** The PR-AUC on held-out matches is
+  0.2922 (0.2956 before). On the rows that the model learned from it is 0.5372 (0.5699 before). The comparison with the
+  shipped model allows a drop of 0.01 there. It is reported and is no gate (ADR-130, point 5), so the model ships. The
+  search chose other settings: 254 trees with `learning_rate` 0.0556, where the old model had 171 with 0.0933. Both have
+  a depth of 3. That the lower number follows from the settings is an inference.
+- **How far a served value moves (exploratory).** The table is of the 47 matches of the standing sample (10 Gradient
+  Sports, 7 DFL, 30 SkillCorner), with the inputs that this release builds. It gives the step from the model of 4.164.0
+  to the new one. The count reads the first frame of each 5 seconds: each keeper, each modelled defender, or one
+  probability. For the retention it reads each training row of the 30 SkillCorner matches. No limit was set for the
+  step, so it is a fact and not a verdict.
+
+  | Model | Median | 95th percentile | Largest | Counted |
+  |---|---|---|---|---|
+  | `ghost_gk` `default`, `full` | 0.36 m | 1.37 m | 10.62 m | 82,582 places |
+  | `ghost_gk` `position_only` | 0.33 m | 1.26 m | 8.85 m | 82,672 places |
+  | `ghost_gk` `sweeper` | 0.19 m | 0.71 m | 8.01 m | 82,582 places |
+  | `ghost_gk` `sweeper_position_only` | 0.17 m | 0.61 m | 6.91 m | 82,672 places |
+  | `ghost_outfield` `default` | 0.46 m | 1.27 m | 6.52 m | 104,000 places |
+  | `ghost_outfield` `position_only` | 0.43 m | 1.23 m | 5.33 m | 104,076 places |
+  | `xshot_occurrence` `default`, 17 matches | 0.0001 | 0.0042 | 0.2077 | 26,366 frames |
+  | `xshot_occurrence` `sc_extended`, 115 matches | under 0.0001 | 0.0021 | 0.1601 | 26,366 frames |
+  | `gk_retention` `skillcorner` | 0.0004 | 0.0014 | 0.0032 | 1,895 rows |
+
+  A few changed rows give a step of this size too: `ghost_gk` `position_only` has 205 new or changed rows of 323,054,
+  and its places move by 0.33 m (median). In 4.164.0 the step of this model was 0.33 m as well.
+
+  Not in the table: xCross, whose file is the same, and the keeper retention of Gradient Sports. 19 of its 3,480 rows
+  changed, and no number of its `model.json` moved by more than 0.0000000032.
+- **Seven Hub models that the library pins have new files,** and this release reads them at the commits of its map
+  (ADR-149). In `xcross-attempt-v1` the `model.json` is the same and the records are new. 4.160.0 to 4.164.0 read the
+  commits of their own map, so nothing changes there. 4.159.0 and older read `main`, so they get the new weights at the
+  next download. 4.158.0 to 4.164.0 load the new files, and 4.158.0 warns at the one of xCross. 4.159.0 retired the name
+  of the large xShot model, so it loads that model with `from_hub` alone. The cards of the two large `position_only`
+  models of xShot and xCross are new, and their weights are not.
+- **No file of this release was scored in the tests of 4.160.0** on 100 matches and on the estimated keepers. The cards
+  say so.
+
+### Added
+
+- `add_detection_coverage`: for each action the share of the outfield players of both teams that the provider saw, and if it
+  saw the two keepers, the actor and the ball. `detection_coverage_source` says how the provider answers.
+- `pre_shot_gk_reads_estimate`, `gk_influence_reads_estimate`, `seen_rows` and `resolve_keeper_xy` are public in
+  `silly_kicks.tracking`.
+- Each trainer that reads frames says in `metrics.json` and on its model card what it does with an estimated player.
+
+### Fixed
+
+- **`add_pre_shot_gk_context` with `frames` took an outfield player for the keeper,** standard and atomic. The player of the
+  last `keeper_*` action counted as the keeper, and Gradient Sports and SkillCorner actions have a `keeper_save` of outfield
+  players. Now only the actions of the keeper whom the frame flags count: of two flagged keepers the one with the lowest
+  `player_id`, and an action with no `player_id` does not count. At such a shot `defending_gk_player_id`, the six
+  `pre_shot_gk_*` values with their mark, `gk_was_engaged`, `gk_was_distributing` and `gk_actions_in_possession` change: in
+  4.164.0 a keeper action named an outfield player at 12 of 242 shots of GS and at 8 of 715 of SC (standard form). The six
+  values of today change at 8 shots of each, one shot of GS gets them from a seen keeper, and none goes. A frame that
+  flags no keeper of that team changes nothing. If the frames hold a snapshot (StatsBomb 360), each keeper action counts,
+  as in 4.164.0, because the players of a snapshot have made-up ids. **With `links`, the keeper comes from the frame that the
+  links name.** 4.164.0 took the place from that frame, and a keeper whom no action names from the frame nearest in time.
+- **A regression of 4.164.0:** `add_pre_shot_gk_context` with frames whose `player_id` is a `string` column raised
+  `TypeError: boolean value of NA is ambiguous`. It gives the values of 4.163.0 again.
+- `add_pre_shot_gk_position` and `add_pre_shot_gk_angle` give no value for a player in `defending_gk_player_id` who is not
+  the keeper whom the frame flags. On a snapshot this takes away the place of a player whose made-up id is equal to the id
+  of the keeper. A call of `add_pre_shot_gk_context` with no frames still names the player of the events.
+- **`compute_gk_decision_value` on StatsBomb 360 frames** that did not go through `apply_actor_identities_to_frames`: such a
+  frame names nobody, so the keeper was not found and each decision was dropped as `keeper_undetected`. The keeper is the
+  actor of the frame now. A user who calls that step sees no change. The effect is not counted: the sample has no StatsBomb
+  360 match.
+- The substitution test of the shot and the cross model compares ids by their value. It finds the nearest defender when the
+  ids of the carrier have another type than those of the frames, and it runs on frames whose ids are in a `string` column.
+- `rd_danger_behind_line` takes the keeper alone out of the frame. A player of the other team with the same `player_id` went
+  out too. Frames in which each player has their own id give the value of 4.164.0.
+- **`gk_closing_time_min_s` and `gk_closing_time_mean_s` give no value where the provider has no velocity** (StatsBomb 360).
+  4.164.0 gave the seconds of a keeper who stands still. ADR-063 says that such a time is missing, and the columns of
+  `add_gk_influence` had none. The effect is not counted: the sample has no StatsBomb 360 match.
+
+### Tests
+
+- **`scripts/build_worldcup_fixture.py` refuses HDF5 2,** which the package `tables` brings from 3.12.0 on. With HDF5 2 the
+  file holds the time of the run, so two runs give different bytes. The committed World Cup file does not change.
+
+### Changed (scripts only)
+
+- **The stored data sets `tc3`, `xshot115`, `xshot17` and `xcross_probe` are made again with the code of this release**
+  (`scripts/hf_jobs/datasets.lock.json`). The matches are the same. The frames have the exact velocities, the column
+  `kinematics_removed` and the accelerations of the ball. In `tc3` (64 Gradient Sports, 7 DFL and 108 SkillCorner matches)
+  138 free kicks and 135 throw-ins of SkillCorner have the time of an estimated kick, and 3 made dribbles are gone. The two
+  matches of `xcross_probe` have the headed balls of 4.163.0 now. The four data sets are private.
+- **The campaign `exact_filter_refit`** (`scripts/hf_jobs/campaigns/exact_filter_refit.toml`) fits the 12 models again that
+  learn from a changed row. "Changed" counts a row with another value in any number that the fit reads, and a new row:
+
+  | Model | Training rows | Changed | Of these with another phase of play, or new |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,682 | 28,810 | about 200 |
+  | `ghost_gk` `position_only` | 323,054 | 205 | 205 |
+  | `ghost_gk` `sweeper` | 1,527,202 | 42,962 | about 1,450 |
+  | `ghost_gk` `sweeper_position_only` | 1,529,453 | 1,450 | 1,450 |
+  | `ghost_outfield` `default` | 2,526,143 | 20,037 | about 1,930 |
+  | `ghost_outfield` `position_only` | 2,528,621 | 1,927 | 1,927 |
+  | `gk_retention` `skillcorner` | 6,201 | 43 | 0 (one label changed) |
+  | `gk_retention` `default` | 3,480 | 19 | 0 |
+  | `xshot_occurrence`, 17 matches | 127,031 | 340 | 0 |
+  | `xshot_occurrence`, 115 matches | 711,059 | 3,537 | 0 |
+  | `xcross_attempt`, 115 matches | 407,058 | 2,672 | 0 |
+
+  The other changes are the last digits of a speed or of the pressure: no speed moves by more than 0.00012 m/s. Of the
+  28,810 rows 26,771 are from the 7 DFL matches. In stopped play their ball stands still, and its speed is 0 now where it was
+  about 0.00001 m/s. The `position_only` models of `xshot_occurrence` and `xcross_attempt` have no changed row and are not
+  fit again.
+
 ## [4.164.0] — 2026-12-27 — an action with no time counts at its place, and a value that hangs on it goes missing (PR-S230)
 
 ### Changed (behaviour notice)

@@ -130,6 +130,8 @@ def behavioural_anchoring_verdict(per_keeper: pd.DataFrame, *, value_col: str, d
     separate by 4.50 m: three NaN-value rows collapse it to 0.375 m -- flipping ``anchored``
     to ``uninterpretable`` with nothing in the output to say why.
 
+    A verdict on a table with a ``keeper_estimated_share`` above 0 rests on estimated keepers too (ADR-109).
+
     The verdict is a magnitude, not a direction: Layer 4 asks whether keepers vary, and §6.2
     (:data:`EXPECTED_DIRECTION`) is where direction is adjudicated.
 

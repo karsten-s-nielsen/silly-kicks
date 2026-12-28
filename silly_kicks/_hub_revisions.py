@@ -16,14 +16,14 @@ from types import MappingProxyType
 #: loads it).
 HUB_REVISIONS: Mapping[str, str] = MappingProxyType(
     {
-        "silly-kicks/ghost-gk-v1": "440b0c024a7af9261cb539ce58258155b17f13da",
-        "silly-kicks/ghost-gk-sweeper-v1": "5cd65f4a29b5469beb52f02d53b9b689949c5e41",
-        "silly-kicks/ghost-gk-sweeper-position-only-v1": "d572d1b34164efb910d0a813660d0bf0d7b8ec3c",
-        "silly-kicks/ghost-outfield-v1": "0d8ec2fcd4ac6b7494e63a99dd9544aa121b0734",
-        "silly-kicks/ghost-outfield-position-only-v1": "898279d851540b28a1ff403c88c5d43fb4f12ed0",
-        "silly-kicks/xcross-attempt-v1": "54275ca4fc5e63005ec65d5f83ea22bcd6b48cdc",
+        "silly-kicks/ghost-gk-v1": "38988c76db0fb9f730a605c63e09fe19866ab0e4",
+        "silly-kicks/ghost-gk-sweeper-v1": "be5794415ac0e941cdf5bdf3b57c29024cb0c966",
+        "silly-kicks/ghost-gk-sweeper-position-only-v1": "b34977ebfd7e9aaff6a53d439ed4efaf2783ea15",
+        "silly-kicks/ghost-outfield-v1": "e0797f1c13ba1746a9cc46246bbdaed014a95767",
+        "silly-kicks/ghost-outfield-position-only-v1": "0cd57a862a6c2d95c66611e98e2b5c4a870ad689",
+        "silly-kicks/xcross-attempt-v1": "6a6ca98840e446fde0123308c54e943346e816b8",
         "silly-kicks/xcross-attempt-position-only-v1": "99f5a46f50ec84af7b38776432e28385d661605b",
-        "silly-kicks/xshot-occurrence-v1": "2daa7f8eb401ae841257c56bd5893164815b43dd",
+        "silly-kicks/xshot-occurrence-v1": "fe11e3b459dc4b06337e59e14b3eda085c5d681c",
         "silly-kicks/xshot-occurrence-position-only-v1": "da81a2b0673604c9883b74a81d8c99cf34584d5f",
     }
 )

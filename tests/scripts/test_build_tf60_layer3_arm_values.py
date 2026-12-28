@@ -73,7 +73,7 @@ def test_empty_measure_still_carries_the_declared_columns():
 # --- 4.77.1 shard-schema / generation-token pin ---------------------------------------------------
 
 _PINNED_SCHEMA = (
-    "tf60-layer3-arms-1",
+    "tf60-layer3-arms-2",
     (
         "game_id",
         "period_id",
@@ -86,6 +86,7 @@ _PINNED_SCHEMA = (
         "rd_outfield_deter_space",
         "rd_gk_deter_threat",
         "rd_gk_deter_space",
+        "rd_gk_deter_reads_estimate",
         "rd_outfield_source",
         "rd_gk_source",
     ),

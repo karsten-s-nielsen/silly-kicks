@@ -108,17 +108,19 @@ _FEATURES = (
 ).split()
 _ATOMIC_FEATURES = "actiontype actiontype_onehot direction goalscore location movement_polar polar".split()
 _LABELS = "claim_from_cross concedes goal_from_shot save_from_shot scores".split()
-#: The tracking features that return one value for each action, as a Series on ``actions.index`` (atomic: the first 19).
+#: The tracking features that return one value for each action, as a Series on ``actions.index`` (atomic: the first 20).
 _TRACKING_FEATURES = (
     "actor_arc_length_pre_window actor_displacement_pre_window actor_speed defenders_in_triangle_to_goal "
     "nearest_defender_distance pitch_control_at_target pre_shot_gk_angle_off_goal_line "
-    "pre_shot_gk_angle_to_shot_trajectory pre_shot_gk_distance_to_goal pre_shot_gk_distance_to_shot pre_shot_gk_x "
-    "pre_shot_gk_y pressure_on_actor receiver_zone_density shot_crossing_y shot_crossing_z shot_on_target_derived "
+    "pre_shot_gk_angle_to_shot_trajectory pre_shot_gk_distance_to_goal pre_shot_gk_distance_to_shot "
+    "pre_shot_gk_reads_estimate pre_shot_gk_x pre_shot_gk_y pressure_on_actor receiver_zone_density shot_crossing_y "
+    "shot_crossing_z shot_on_target_derived "
     "shot_speed shot_time_to_goal_line"
 ).split()
 _TRACKING_ONLY_FEATURES = (
     "actor_reachable_area_m2 back_line_high_x back_n_count ball_carrier_at_action compactness_x das_at_action "
-    "defensive_line_x gk_closing_time_mean_s gk_closing_time_min_s gk_pitch_control_share_weighted "
+    "defensive_line_x gk_closing_time_mean_s gk_closing_time_min_s gk_influence_reads_estimate "
+    "gk_pitch_control_share_weighted "
     "gk_reachable_area_m2 lateral_width max_lateral_gap obso_actual obso_optimal obso_peak off_ball_xt_opponent "
     "off_ball_xt_team "
     "reachable_area_opponent reachable_area_team"

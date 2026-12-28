@@ -1,4 +1,5 @@
-"""add_corner_gk: the defending keeper at the kick and at the first touch, from detected places alone."""
+"""add_corner_gk: the defending keeper at the kick and at the first touch, from the frames that show them, else from the
+estimate of the provider with a mark."""
 
 from __future__ import annotations
 
@@ -72,6 +73,44 @@ def _values(out):
     return out[list(CORNER_GK_COLUMNS)].iloc[0]
 
 
+def _setup(corners, frames, **kw):
+    """The source and the mark of the reading at the kick; a missing mark is None."""
+    row = _values(add_corner_gk(corners, frames, **kw))
+    mark = row["gk_setup_reads_estimate"]
+    return row["gk_setup_source"], None if pd.isna(mark) else bool(mark)
+
+
+def _with_estimates(hidden):
+    """No camera sees the keeper in the frames ``hidden``, and the provider puts them 2 m further out there."""
+    frames = keeper_frames(hide={"gk": hidden})
+    unseen = frames["player_id"].eq("gk") & ~frames["visibility"]
+    return frames.assign(x=frames["x"].mask(unseen, frames["x"] - 2.0)), unseen
+
+
+def test_a_seen_place_goes_first():
+    """Three of the six frames nearest to the kick show the keeper: the reading is the one with no estimate at all."""
+    frames, unseen = _with_estimates([98, 102, 103])
+    out = add_corner_gk(corner_table(), frames)
+    pd.testing.assert_frame_equal(out, add_corner_gk(corner_table(), frames[~unseen]), check_exact=True)
+    assert _values(out)[["gk_setup_reads_estimate", "gk_touch_reads_estimate"]].tolist() == [False, False]
+    all_frames = add_corner_gk(corner_table(), frames.assign(visibility=True))  # the estimates would change the depth
+    assert _values(all_frames)["gk_setup_depth_m"] != _values(out)["gk_setup_depth_m"]
+
+
+def test_a_keeper_in_too_few_frames_has_the_median_over_all_of_them_and_a_mark():
+    """The other columns are those of a keeper whom each frame shows; the share says how often the camera did."""
+    frames, unseen = _with_estimates([k for k in range(80, 111) if k not in (99, 100)])
+    out = _values(add_corner_gk(corner_table(), frames))
+    each = _values(add_corner_gk(corner_table(), frames.assign(visibility=frames["visibility"] | unseen)))
+    apart = ["gk_setup_reads_estimate", "gk_detected_fraction"]
+    pd.testing.assert_series_equal(out.drop(apart), each.drop(apart), check_exact=True)
+    assert out["gk_setup_depth_m"] == pytest.approx(3.5) and out["gk_setup_source"] == "computed"
+    assert out[["gk_setup_reads_estimate", "gk_touch_reads_estimate"]].tolist() == [True, False]
+    assert pd.notna(out["gk_displacement_m"])
+    none = _values(add_corner_gk(corner_table(), frames[~unseen]))
+    assert out["gk_detected_fraction"] == none["gk_detected_fraction"] < 1.0
+
+
 def test_the_place_the_near_attackers_and_the_change():
     row = _values(add_corner_gk(corner_table(), keeper_frames()))
     assert (row["gk_setup_source"], row["gk_touch_source"]) == ("computed", "computed")
@@ -128,23 +167,24 @@ def test_a_place_needs_three_frames_with_a_detection():
     """The six frames nearest to 10.0 s hold 9.8 s to 10.2 s in each order of a tie."""
     two = keeper_frames(hide={"gk": [k for k in range(80, 151) if k not in (99, 100)]})
     three = keeper_frames(hide={"gk": [k for k in range(80, 151) if k not in (99, 100, 101)]})
-    assert _values(add_corner_gk(corner_table(), two))["gk_setup_source"] == "keeper_undetected"
-    assert _values(add_corner_gk(corner_table(), three))["gk_setup_source"] == "computed"
+    assert _setup(corner_table(), two) == ("computed", True)  # it rests on the estimates too
+    assert _setup(corner_table(), three) == ("computed", False)
     # the kick at 10.04 s: 10.3 s is the sixth nearest frame, and 9.7 s is the seventh
     sixth, seventh = (
         keeper_frames(hide={"gk": [k for k in range(80, 151) if k not in (99, 100, last)]}) for last in (103, 97)
     )
-    assert _values(add_corner_gk(corner_table(t_kick=10.04), sixth))["gk_setup_source"] == "computed"
-    assert _values(add_corner_gk(corner_table(t_kick=10.04), seventh))["gk_setup_source"] == "keeper_undetected"
+    assert _setup(corner_table(t_kick=10.04), sixth) == ("computed", False)
+    assert _setup(corner_table(t_kick=10.04), seventh) == ("computed", True)
     one_frame = CornerKeeperParams(window_frames=1, min_frames=1)
-    assert _values(add_corner_gk(corner_table(), two, params=one_frame))["gk_setup_source"] == "computed"
+    assert _setup(corner_table(), two, params=one_frame) == ("computed", False)
 
 
 @pytest.mark.parametrize(("last", "source"), [(97, "computed"), (96, "keeper_undetected"), (94, "no_tracking")])
 def test_a_frame_more_than_0_5_s_from_the_moment_gives_no_place(last, source):
     """The kick is at 10.0 s and a place needs three frames: 9.5 s is the first one that counts."""
-    frames = keeper_frames()
-    assert _values(add_corner_gk(corner_table(), frames[frames["frame_id"] <= last]))["gk_setup_source"] == source
+    for frames, mark in ((keeper_frames(), False), (keeper_frames(hide={"gk": range(80, 151)}), True)):
+        got = _setup(corner_table(), frames[frames["frame_id"] <= last])
+        assert got == (source, mark if source == "computed" else None)
 
 
 @pytest.mark.parametrize("provider", ["skillcorner", "gradientsports"])
@@ -168,6 +208,7 @@ def test_the_source_says_why(change, source):
     row = _values(add_corner_gk(corner_table(), keeper_frames(**change)))
     assert row["gk_setup_source"] == source
     assert pd.isna(row["gk_setup_depth_m"]) == (source != "computed_off_line")
+    assert pd.isna(row["gk_setup_reads_estimate"]) == (source != "computed_off_line")
 
 
 def test_the_share_of_the_frames_that_show_the_keeper():
@@ -188,7 +229,7 @@ def test_the_corners_of_two_periods_read_the_frames_of_their_own():
     alone = _values(add_corner_gk(corner_table(), keeper_frames()))
     for column in ("gk_touch_to_contact_m", "gk_touch_depth_m", "gk_detected_fraction"):
         assert out[column].drop(index=1).tolist() == pytest.approx([alone[column]] * 2), column
-    assert out["gk_touch_source"].tolist() == ["computed", "keeper_undetected", "computed"]
+    assert out["gk_touch_reads_estimate"].tolist() == [False, True, False]
 
 
 def test_a_corner_with_no_first_touch_reads_the_window_2_s_after_its_kick():
@@ -311,6 +352,7 @@ def test_the_picture_of_the_kick_gives_the_reading_at_the_kick_alone():
     row = _values(add_corner_gk(corners, pd.concat([kick, other], ignore_index=True)))
     assert (row["gk_setup_source"], row["gk_touch_source"]) == ("computed", "no_tracking")
     assert row["gk_setup_depth_m"] == pytest.approx(1.5)
+    assert not row["gk_setup_reads_estimate"] and pd.isna(row["gk_touch_reads_estimate"])
     # the picture shows a1 and the attacker with no detection flag
     assert row["gk_setup_n_attackers_within_2m"] == 2 and pd.isna(row["gk_setup_n_attackers_within_2m_max"])
 
@@ -327,6 +369,8 @@ def test_a_gradient_sports_keeper_at_the_clamp_has_no_reading(x, source):
     row = _values(add_corner_gk(corner_table(), frames.assign(source_provider="gradientsports")))
     assert (row["gk_setup_source"], row["gk_touch_source"]) == (source, "computed")
     assert _values(add_corner_gk(corner_table(), frames))["gk_setup_source"] == "computed_off_line"  # SkillCorner
+    unseen = frames.assign(source_provider="gradientsports", visibility=frames["player_id"].ne("gk"))
+    assert _setup(corner_table(), unseen) == (source, None if source == "keeper_clamped" else True)
 
 
 def test_a_corner_reads_the_frames_of_its_own_game():

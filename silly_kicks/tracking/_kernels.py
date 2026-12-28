@@ -222,6 +222,23 @@ def _defenders_in_triangle_to_goal(
     return _void_incomplete_actions(_write_rows(out, counts), merged)
 
 
+def _shot_keeper(ctx: ActionFrameContext, shot_type_ids: frozenset[int]) -> pd.DataFrame:
+    """Per action: the place of the keeper whom a shot faces (``x``, ``y``) and its mark (``reads_estimate``).
+
+    All three are missing for an action that is no shot, and for a shot whose frame holds no place of that keeper
+    (unlinked, pre-engagement, keeper absent from the frame).
+    """
+    actions, rows, columns = ctx.actions, ctx.defending_gk_rows, ["x", "y", "reads_estimate"]
+    if rows.empty or "type_id" not in actions.columns:
+        gk = pd.DataFrame(columns=columns)
+    else:
+        shots = np.flatnonzero(actions["type_id"].isin(shot_type_ids))
+        gk = rows.drop_duplicates("action_row").set_index("action_row")[columns]
+        gk = gk[gk.index.isin(shots) & gk["x"].notna()]
+    gk = gk.reindex(range(len(actions))).set_axis(actions.index)
+    return gk.astype({"x": "float64", "y": "float64", "reads_estimate": "boolean"})
+
+
 def _pre_shot_gk_position(
     anchor_x: pd.Series,
     anchor_y: pd.Series,
@@ -229,64 +246,37 @@ def _pre_shot_gk_position(
     *,
     shot_type_ids: frozenset[int],
 ) -> pd.DataFrame:
-    """Per shot action: defending GK's x/y at the linked frame + 2 derived distances.
+    """Per shot action: defending GK's x/y at the linked frame + 2 derived distances + the mark of the keeper.
 
     Returns
     -------
     pd.DataFrame
-        Indexed identically to ctx.actions with 4 columns:
+        Indexed identically to ctx.actions with 5 columns:
         - pre_shot_gk_x (float64)
         - pre_shot_gk_y (float64)
         - pre_shot_gk_distance_to_goal (float64) — Euclidean to goal-mouth center (105, 34)
         - pre_shot_gk_distance_to_shot (float64) — Euclidean to (anchor_x, anchor_y)
+        - pre_shot_gk_reads_estimate (nullable boolean) — no camera saw the keeper (:func:`_shot_keeper`)
 
-    All NaN for: non-shot rows; rows with no defending_gk_row in ctx
+    All missing for: non-shot rows; rows with no defending_gk_row in ctx
     (covers unlinked / pre-engagement / GK-absent-from-frame cases).
 
     Schema-agnostic per ADR-005 s 3 — caller supplies anchor columns and shot_type_ids.
 
     See NOTICE for full bibliographic citations (Anzer & Bauer 2021).
     """
-    actions = ctx.actions
-    out = pd.DataFrame(
+    gk = _shot_keeper(ctx, shot_type_ids)
+    gx, gy = gk["x"], gk["y"]
+    ax, ay = anchor_x.astype("float64"), anchor_y.astype("float64")
+    return pd.DataFrame(
         {
-            "pre_shot_gk_x": np.full(len(actions), np.nan, dtype="float64"),
-            "pre_shot_gk_y": np.full(len(actions), np.nan, dtype="float64"),
-            "pre_shot_gk_distance_to_goal": np.full(len(actions), np.nan, dtype="float64"),
-            "pre_shot_gk_distance_to_shot": np.full(len(actions), np.nan, dtype="float64"),
-        },
-        index=actions.index,
+            "pre_shot_gk_x": gx,
+            "pre_shot_gk_y": gy,
+            "pre_shot_gk_distance_to_goal": np.sqrt((_GOAL_X - gx) ** 2 + (_GOAL_Y_CENTER - gy) ** 2),
+            "pre_shot_gk_distance_to_shot": np.sqrt((ax - gx) ** 2 + (ay - gy) ** 2),
+            "pre_shot_gk_reads_estimate": gk["reads_estimate"],
+        }
     )
-    if "type_id" not in actions.columns:
-        return out
-    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy()
-    if not is_shot.any():
-        return out
-
-    # Left-join GK x/y on action_row; non-shot/pre-engagement/GK-absent rows have NaN gk x/y.
-    if len(ctx.defending_gk_rows) > 0:
-        gk = ctx.defending_gk_rows[["action_row", "x", "y"]].rename(columns={"x": "_gk_x", "y": "_gk_y"})
-        gk = gk.drop_duplicates("action_row", keep="first")
-        per_action = pd.DataFrame({"action_row": np.arange(len(actions))}).merge(gk, on="action_row", how="left")
-    else:
-        per_action = pd.DataFrame({"action_row": np.arange(len(actions))}).assign(_gk_x=np.nan, _gk_y=np.nan)
-    per_action.index = actions.index
-
-    shot_mask = pd.Series(is_shot, index=actions.index)
-    gk_present_mask = per_action["_gk_x"].notna()
-    valid = shot_mask & gk_present_mask
-
-    if valid.any():
-        gx = per_action.loc[valid, "_gk_x"].astype("float64")
-        gy = per_action.loc[valid, "_gk_y"].astype("float64")
-        ax = anchor_x.loc[valid].astype("float64")
-        ay = anchor_y.loc[valid].astype("float64")
-
-        out.loc[valid, "pre_shot_gk_x"] = gx
-        out.loc[valid, "pre_shot_gk_y"] = gy
-        out.loc[valid, "pre_shot_gk_distance_to_goal"] = np.sqrt((_GOAL_X - gx) ** 2 + (_GOAL_Y_CENTER - gy) ** 2)
-        out.loc[valid, "pre_shot_gk_distance_to_shot"] = np.sqrt((ax - gx) ** 2 + (ay - gy) ** 2)
-    return out
 
 
 def _pre_shot_gk_angle(
@@ -296,62 +286,36 @@ def _pre_shot_gk_angle(
     *,
     shot_type_ids: frozenset[int],
 ) -> pd.DataFrame:
-    """Per shot action: GK angle vs shot trajectory and goal-line normal.
+    """Per shot action: GK angle vs shot trajectory and goal-line normal, and the mark of the keeper.
 
     Returns
     -------
     pd.DataFrame
-        Indexed identically to ctx.actions with 2 columns:
+        Indexed identically to ctx.actions with 3 columns:
         - pre_shot_gk_angle_to_shot_trajectory (float64, radians, signed)
         - pre_shot_gk_angle_off_goal_line (float64, radians, signed)
+        - pre_shot_gk_reads_estimate (nullable boolean), as in :func:`_pre_shot_gk_position`
 
-    All NaN for non-shot rows or rows with no defending_gk_row in ctx.
+    All missing for non-shot rows or rows with no defending_gk_row in ctx.
 
     See NOTICE for full bibliographic citations (Anzer & Bauer 2021).
     """
-    actions = ctx.actions
-    out = pd.DataFrame(
-        {
-            "pre_shot_gk_angle_to_shot_trajectory": np.full(len(actions), np.nan, dtype="float64"),
-            "pre_shot_gk_angle_off_goal_line": np.full(len(actions), np.nan, dtype="float64"),
-        },
-        index=actions.index,
-    )
-    if "type_id" not in actions.columns:
-        return out
-    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy()
-    if not is_shot.any():
-        return out
-
-    if len(ctx.defending_gk_rows) > 0:
-        gk = ctx.defending_gk_rows[["action_row", "x", "y"]].rename(columns={"x": "_gk_x", "y": "_gk_y"})
-        gk = gk.drop_duplicates("action_row", keep="first")
-        per_action = pd.DataFrame({"action_row": np.arange(len(actions))}).merge(gk, on="action_row", how="left")
-    else:
-        per_action = pd.DataFrame({"action_row": np.arange(len(actions))}).assign(_gk_x=np.nan, _gk_y=np.nan)
-    per_action.index = actions.index
-
-    shot_mask = pd.Series(is_shot, index=actions.index)
-    gk_present_mask = per_action["_gk_x"].notna()
-    valid = shot_mask & gk_present_mask
-    if not valid.any():
-        return out
-
-    gx = per_action.loc[valid, "_gk_x"].astype("float64").to_numpy()
-    gy = per_action.loc[valid, "_gk_y"].astype("float64").to_numpy()
-    ax = anchor_x.loc[valid].astype("float64").to_numpy()
-    ay = anchor_y.loc[valid].astype("float64").to_numpy()
-
+    gk = _shot_keeper(ctx, shot_type_ids)
+    gx, gy = gk["x"], gk["y"]
+    ax, ay = anchor_x.astype("float64"), anchor_y.astype("float64")
     v1x = _GOAL_X - ax
     v1y = _GOAL_Y_CENTER - ay
     v2x = gx - ax
     v2y = gy - ay
     cross = v1x * v2y - v1y * v2x
     dot = v1x * v2x + v1y * v2y
-    out.loc[valid, "pre_shot_gk_angle_to_shot_trajectory"] = np.arctan2(cross, dot)
-
-    out.loc[valid, "pre_shot_gk_angle_off_goal_line"] = np.arctan2(gy - _GOAL_Y_CENTER, _GOAL_X - gx)
-    return out
+    return pd.DataFrame(
+        {
+            "pre_shot_gk_angle_to_shot_trajectory": np.arctan2(cross, dot),
+            "pre_shot_gk_angle_off_goal_line": np.arctan2(gy - _GOAL_Y_CENTER, _GOAL_X - gx),
+            "pre_shot_gk_reads_estimate": gk["reads_estimate"],
+        }
+    )
 
 
 # ---------------------------------------------------------------------------

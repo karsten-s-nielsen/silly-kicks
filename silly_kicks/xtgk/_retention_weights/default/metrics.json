@@ -1,17 +1,35 @@
 {
   "auc": 0.7868141042570049,
-  "ece": 0.02974065799430293,
-  "reliability_slope": 1.0103274996875533,
+  "ece": 0.029740658095025015,
+  "reliability_slope": 1.0103274997051197,
   "ece_max": 0.1,
   "slope_tol": 0.25,
   "acceptance": {
     "ece_within_max": true,
     "slope_within_tol": true
   },
+  "time_sources": [
+    "event",
+    "derived",
+    "kick",
+    "reception",
+    "elastic",
+    "kick_estimated"
+  ],
+  "estimated_positions": {
+    "keeper": "learned",
+    "outfield": "learned",
+    "ball": "learned"
+  },
+  "n_actions_by_time_source": {},
+  "n_rows_left_out": {
+    "label": 0,
+    "time": 0
+  },
   "n_rows": 3480,
   "n_games": 64,
   "provider": "gradientsports",
-  "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "run_tree_state": "clean"
 }

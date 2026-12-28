@@ -648,3 +648,27 @@ def test_an_under_observed_keeper_keeps_fov_cropped():
     assert len(rows) == 0
     assert drops["fov_cropped"] == 1
     assert drops.get("keeper_position_missing", 0) == 0
+
+
+@pytest.mark.parametrize("value", ["0", None], ids=["a_row_number", "no_id"])
+def test_the_actor_of_a_frame_that_names_nobody_is_the_keeper(value):
+    """A StatsBomb 360 frame gives each player a row number. The options are those of a frame that names the keeper, so
+    the keeper is no option of their own pass."""
+    named = _one_decision()[1].assign(source_provider="snapshot")
+    frames = named.assign(player_id=named["player_id"].astype(object))
+    frames.loc[frames["is_actor"], "player_id"] = value
+    given = frames.copy()
+    rows, drops = _options(frames)
+    pd.testing.assert_frame_equal(rows, _options(named)[0])
+    assert len(rows) == 3 and rows["gk_reads_estimate"].eq(False).all()
+    assert not any(drops.values())
+    pd.testing.assert_frame_equal(frames, given)
+
+
+@pytest.mark.parametrize("n_actors", [0, 2])
+def test_a_frame_that_names_nobody_and_has_not_one_actor_gives_no_decision(n_actors):
+    frames = _one_decision()[1].assign(source_provider="snapshot", player_id=[str(i) for i in range(6)])
+    frames["is_actor"] = [i < n_actors for i in range(6)]
+    rows, drops = _options(frames)
+    assert rows.empty
+    assert {k: v for k, v in drops.items() if v} == {"no_frame": 1}

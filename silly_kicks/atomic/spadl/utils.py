@@ -521,15 +521,18 @@ def add_pre_shot_gk_context(
       by the defending GK in the lookback window.
     - ``defending_gk_player_id`` — ``player_id`` of the most recent defending-team ``keeper_*`` action
       in the window: numeric ids are ``float64`` with ``NaN`` when none is identifiable; with ``frames``,
-      nullable ``Float64`` with ``pd.NA``, filled from the frames where the events leave it empty.
+      nullable ``Float64`` with ``pd.NA``, and the keeper whom the frame flags, if it flags one.
 
     When ``frames`` is supplied, additionally emits 4 GK-position columns
     (``pre_shot_gk_x``, ``pre_shot_gk_y``, ``pre_shot_gk_distance_to_goal``,
-    ``pre_shot_gk_distance_to_shot``) plus 4 linkage-provenance columns
+    ``pre_shot_gk_distance_to_shot``), 2 GK-angle columns, their mark
+    ``pre_shot_gk_reads_estimate`` (true where the provider estimated the place
+    of the GK and no camera saw them) and 4 linkage-provenance columns
     via the ``silly_kicks.atomic.tracking.features`` canonical compute.
     When ``frames=None`` (default), behavior is bit-identical to silly-kicks 2.8.0.
 
-    Non-shot rows receive default values (False / 0 / NaN).
+    Non-shot rows receive default values (False / 0 / NaN). Without ``frames`` the
+    four columns can name an outfield player, as the standard form says.
 
     .. note::
 

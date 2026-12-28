@@ -49,12 +49,12 @@ The frozen `default`/`position_only`/`full` variants are **unchanged** &mdash; a
 
 | Metric | Value |
 |---|---|
-| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.369 m** (per-provider: Gradient Sports 1.424 / SkillCorner 1.201 / Sportec 1.710)<!-- /generated:row:cv-mae --> |
+| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.370 m** (per-provider: Gradient Sports 1.424 / SkillCorner 1.204 / Sportec 1.711)<!-- /generated:row:cv-mae --> |
 | Boosted-reconstruction parity vs sklearn | at most 1e-6 m over 20,000 rows; a larger difference stops the fit |
-| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**~1.91 m**<!-- /generated:row:high-sweeper-mae --> |
-| Training corpus | <!-- generated:row:corpus -->179 games / 1529405 frames<!-- /generated:row:corpus --> |
-| Training rows with an estimated keeper | <!-- generated:row:unseen-rows -->1197088 frames (the errors of this fit read the other rows alone)<!-- /generated:row:unseen-rows --> |
-| Rows left out because an action has no time | <!-- generated:row:left-out -->25333 with an open phase of play, 2479 with an open score<!-- /generated:row:left-out --> |
+| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**~1.90 m**<!-- /generated:row:high-sweeper-mae --> |
+| Training corpus | <!-- generated:row:corpus -->179 games / 1529453 frames<!-- /generated:row:corpus --> |
+| Training rows with an estimated keeper | <!-- generated:row:unseen-rows -->1197133 frames (the errors of this fit read the other rows alone)<!-- /generated:row:unseen-rows --> |
+| Rows left out because an action has no time | <!-- generated:row:left-out -->25289 with an open phase of play, 2475 with an open score<!-- /generated:row:left-out --> |
 
 Rows above 30 m in the training corpus: **Sportec 11.5 %**, SkillCorner 3.5 % (0.24 % of the rows with a seen
 keeper, counted for the fit of 4.160.0) and **Gradient Sports 0.0 %** &mdash; see the data caveat below.
@@ -71,7 +71,7 @@ keeper, counted for the fit of 4.160.0) and **Gradient Sports 0.0 %** &mdash; se
 ## Training data
 
 Same 179-match licensed corpus as the faithful sweeper (Sportec/DFL, SkillCorner, Gradient Sports
-WC2022), 1,529,405 rows: one for each keeper and second. Parameters-only, no raw tracking data redistributed;
+WC2022), 1,529,453 rows: one for each keeper and second. Parameters-only, no raw tracking data redistributed;
 clean CI-green training commit.
 
 > **&#9888; Gradient Sports goalkeeper clamp.** Gradient Sports clamps the goalkeeper's tracked
@@ -95,6 +95,7 @@ extended grid &mdash; use the mean/serve path.
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - League-average positioning, not a specific keeper's style; no shot-stopping ability.
 - Velocity-less by design (21 features) &mdash; use the 26-feature `ghost-gk-sweeper-v1` on
   velocity-bearing continuous tracking.
@@ -109,21 +110,22 @@ Le et al. 2017 (MIT Sloan); Dutta et al. 2024 (arXiv:2406.17220); Pospisil &amp;
 ## More information
 
 - **License:** [MIT](https://opensource.org/licenses/MIT) &middot; **Library:**
-  [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.164.0+** builds the inputs of this fit; a release before 4.150.0 also gives it the score input of the old rule, with a warning) &middot;
+  [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.165.0+** builds the inputs of this fit; a release before 4.150.0 also gives it the score input of the old rule, with a warning) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-067 / ADR-083 / ADR-089.
 
-## Latest re-fit (4.164.0)
+## Latest re-fit (4.165.0)
 
-<!-- generated:refit_head -->**Re-fit with the rule for an action with no time (silly-kicks 4.164.0 / ADR-141; `training_commit=e3bc4ea`).**<!-- /generated:refit_head --> The frames and the actions come from the typed tables of the bridge.
+<!-- generated:refit_head -->**Re-fit with the estimated kicks of free kicks and throw-ins (silly-kicks 4.165.0 / ADR-146; `training_commit=d004c73`).**<!-- /generated:refit_head --> The frames and the actions come from the typed tables of the bridge.
 
-**It learned from estimated keepers too.** 332,317 training rows have a keeper whom the provider saw. 1,197,088 rows
-have a keeper position that the provider estimated: 448,218 of Gradient Sports and 748,870 of SkillCorner. Each error of
+**It learned from estimated keepers too.** 332,320 training rows have a keeper whom the provider saw. 1,197,133 rows
+have a keeper position that the provider estimated: 448,218 of Gradient Sports and 748,915 of SkillCorner. Each error of
 this fit reads seen keepers alone.
 
-**27,812 rows of SkillCorner that the fit of 4.160.0 had are gone.** Beside an action with no time the score or the
-phase of play is open, and the fit leaves such a row out (ADR-141). The DFL score now holds the 3 goals from a
-penalty (ADR-137). In other rows the phase of play changed. The set-piece phase of a SkillCorner corner whose kick is
-estimated starts at that kick and not at the first touch. The 10 s after a DFL direct free kick at goal are open play.
+**This fit has 48 rows more, all of SkillCorner.** In the training matches, 138 free kicks and 135 throw-ins with an
+estimated kick have the time of that kick now (ADR-146). Beside them the phase of play or the score was open, and the
+fit of 4.164.0 left such a row out. In 1,402 other rows the phase of play changed for the same reason. The fit of
+4.164.0 had 27,812 rows fewer than the fit of 4.160.0, because beside an action with no time the score or the phase is
+open (ADR-141).
 
 **The test of the estimated keepers** (2026-12-22, ADR-069; its limits were written before the fits). It is
 a test of the recipe, on the data of 4.160.0: the file of this repo has the recipe of the last arm, and it was not scored
@@ -135,35 +137,37 @@ there. Three arms had the same held-out rows, seen keepers alone, in three split
 | Seen, and estimated Gradient Sports keepers | 1.99 m | 1.201 m |
 | Seen, and estimated keepers of both (**the recipe of this model**) | **1.85 m** | 1.208 m |
 
-Above 30 m the last arm is better than the second by 0.14 m (95 % range 0.07 to 0.23 m). The 1.91 m of
+Above 30 m the last arm is better than the second by 0.14 m (95 % range 0.07 to 0.23 m). The 1.90 m of
 the metrics table is over the rows of all providers, in one split. Limits: seven matches carry these numbers, and a true
 gain under 0.10 m is possible. About half of the training rows of this model are positions that SkillCorner
 estimated. No arm has a score where the camera did not see the keeper, because no measured position exists there.
 
-| Held-out error (scored rows, seen keepers alone) | 4.160.0 | 4.164.0 |
+| Held-out error (scored rows, seen keepers alone) | 4.164.0 | 4.165.0 |
 |---|---|---|
-| All | 1.372 m (338,340) | 1.369 m (332,317) |
-| Gradient Sports | 1.427 m (76,688) | 1.424 m (76,688) |
-| SkillCorner | 1.209 m (184,531) | 1.201 m (178,508) |
-| Sportec | 1.712 m (77,121) | 1.710 m (77,121) |
+| All | 1.369 m (332,317) | 1.370 m (332,320) |
+| Gradient Sports | 1.424 m (76,688) | 1.424 m (76,688) |
+| SkillCorner | 1.201 m (178,508) | 1.204 m (178,511) |
+| Sportec | 1.710 m (77,121) | 1.711 m (77,121) |
 
 **Do not compare these errors with the 1.157 m of 4.150.0** (1,048,834 scored rows). 4.150.0 scored each Gradient Sports
 keeper, and most of those positions are estimates.
 
-**Build the inputs as the fit did.** Read the match with silly-kicks 4.164.0 or later. Take the frames from
-`on_pitch_view(to_frames(tables), tables)`, and the actions from `to_actions(tables, frames)`. 4.160.0 to 4.163.0 load
-these weights too, but they build the score and the phase of play by other rules. Their score lacks a goal from a DFL
-penalty or a DFL direct free kick. Their set-piece phase starts at the first touch of a SkillCorner corner whose kick is
-estimated, and it holds the 10 s after a DFL direct free kick at goal. Beside an action with no time they give a score
-and a phase that can be wrong, where 4.164.0 gives no position. 4.159.0 and older differ more: they keep the players who
-are not on the pitch, they keep the positions that the Gradient Sports feed only copied, and their DFL action times come
-from the event clock.
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.165.0 or later. Take the frames from
+`on_pitch_view(to_frames(tables), tables)`, and the actions from `to_actions(tables, frames)`. 4.160.0 to 4.164.0 read
+the commit of their own fit by themselves (ADR-149). They load this file too, where `from_hub(revision=...)` names its
+commit, but they build other inputs. In 4.164.0 a SkillCorner free kick or throw-in whose kick is estimated has the time
+of its first touch, or none. So the phase of play beside it can differ, or 4.164.0 gives no position. 4.160.0 to 4.163.0
+build the score and the phase of play by other rules too. Their score lacks a goal from a DFL penalty or a DFL direct
+free kick. Their set-piece phase starts at the first touch of a SkillCorner corner whose kick is estimated, and it holds
+the 10 s after a DFL direct free kick at goal. Beside an action with no time they give a score and a phase that can be
+wrong. 4.159.0 and older differ more: they keep the players who are not on the pitch, they keep the positions that the
+Gradient Sports feed only copied, and their DFL action times come from the event clock.
 
 **How far a served position moves (exploratory).** On 47 matches (10 Gradient Sports, 7 DFL, 30 SkillCorner), with the
-inputs that 4.164.0 builds, the step from the weights of 4.160.0 to these moves a served position by 0.18 m (median),
-0.66 m (95th percentile) and 5.52 m (largest). The count reads 82,670 served places: each keeper on the first frame of
+inputs that 4.165.0 builds, the step from the weights of 4.164.0 to these moves a served position by 0.17 m (median),
+0.61 m (95th percentile) and 6.91 m (largest). The count reads 82,672 served places: each keeper on the first frame of
 each 5 seconds. The held-out error of this model is 1.37 m. Some of the matches are in the training data. No limit was
 set for this step, so it is a fact and not a verdict.
 
-**The data.** The training data set is `tc3` (179 matches, revision `22173cd`). It is private, and only the learned
+**The data.** The training data set is `tc3` (179 matches, revision `d1a15e4`). It is private, and only the learned
 parameters are published.

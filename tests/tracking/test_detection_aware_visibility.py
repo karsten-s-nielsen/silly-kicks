@@ -180,7 +180,7 @@ def test_keeper_detection_mask_delegates_to_detected_mask():
     )
 
 
-# --- TF-64: keeper-row wrappers (resolve_detected_keeper_xy / keeper_detected) + provider_of_frames
+# --- the keeper of one frame: resolve_keeper_xy, keeper_detected and the provider of the frames
 # The public seam the GK detection-gate choke points consume (spec 2026-10-01 §3.1 verdict set).
 
 import math  # noqa: E402
@@ -188,21 +188,33 @@ import math  # noqa: E402
 from silly_kicks.tracking._provider_visibility import (  # noqa: E402
     detection_aware_provider,
     keeper_detected,
-    resolve_detected_keeper_xy,
+    resolve_keeper_xy,
+    seen_rows,
 )
 
 
-def _frame(provider, *, gk_vis: object = True, gk_present=True, n_keepers=1, gk_id=7, gk_xy=(5.0, 34.0)):
+def _frame(
+    provider,
+    *,
+    gk_vis: object = True,
+    second_vis: object = True,
+    gk_present=True,
+    n_keepers=1,
+    gk_id=7,
+    gk_xy=(5.0, 34.0),
+):
     """A one-frame fixture with real tracking dtypes: ball + one outfielder (always detected) + the
     defending keeper(s). ``gk_present=False`` drops the keeper row (undetected = MISSING row);
-    ``gk_vis`` is the present keeper's visibility (False = extrapolated present row, None = discarded)."""
+    ``gk_vis`` is the present keeper's visibility (False = extrapolated present row, None = discarded), and
+    ``second_vis`` is the one of a second keeper."""
     # rows: (player_id, team_id, is_goalkeeper, is_ball, x, y, visibility)
     rows: list[tuple] = [
         (pd.NA, "A", False, True, 52.5, 34.0, True),  # ball
         (9, "A", False, False, 40.0, 30.0, True),  # one detected outfielder (visibility not all-null)
     ]
     if gk_present:
-        rows.extend((gk_id + k, "B", True, False, gk_xy[0], gk_xy[1], gk_vis) for k in range(n_keepers))
+        flags = (gk_vis, second_vis)
+        rows.extend((gk_id + k, "B", True, False, gk_xy[0], gk_xy[1], flags[k]) for k in range(n_keepers))
     pid, team, is_gk, is_ball, xs, ys, vis = (list(col) for col in zip(*rows, strict=True))
     return pd.DataFrame(
         {
@@ -218,63 +230,54 @@ def _frame(provider, *, gk_vis: object = True, gk_present=True, n_keepers=1, gk_
     )
 
 
-_KEEPER_GATE_OBSERVED = ("sportec", "idsse", "metrica", "snapshot")
+_AWARE = ("gradientsports", "skillcorner")
+_NO_FLAG = ("sportec", "idsse", "metrica", "snapshot", "synthetic")  # the last is a feed that no list names
+_NOWHERE = (math.nan, math.nan)
 
 
-@pytest.mark.parametrize("provider", _KEEPER_GATE_OBSERVED)
-def test_keeper_wrappers_observed_providers_return_position(provider):
-    # Fully-observed + SB360 snapshot: never gated. visibility content is ignored; (x,y) returned.
-    fr = _frame(provider, gk_vis=False)  # even a False flag is ignored on a non-detection-aware feed
-    assert resolve_detected_keeper_xy(fr) == (5.0, 34.0)
+@pytest.mark.parametrize("flag", [True, False, None])
+@pytest.mark.parametrize("provider", _NO_FLAG)
+def test_a_keeper_of_a_provider_with_no_flag_counts_as_seen(provider, flag):
+    fr = _frame(provider, gk_vis=flag)
+    assert resolve_keeper_xy(fr) == (5.0, 34.0, False)
     assert keeper_detected(fr, 7) is True
 
 
-@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
-def test_keeper_wrappers_detected(provider):
-    fr = _frame(provider, gk_vis=True)
-    assert resolve_detected_keeper_xy(fr) == (5.0, 34.0)
-    assert keeper_detected(fr, 7) is True
+@pytest.mark.parametrize("seen", [True, False])
+@pytest.mark.parametrize("provider", _AWARE)
+def test_resolve_keeper_xy(provider, seen):
+    """The place comes for a seen keeper and for an estimated one, and the third value says which it is."""
+    fr = _frame(provider, gk_vis=seen)
+    assert resolve_keeper_xy(fr) == (5.0, 34.0, not seen)
+    assert keeper_detected(fr, 7) is seen
 
 
-@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
-def test_keeper_wrappers_undetected_present_row_is_nan_false(provider):
-    # The E7 case: keeper row PRESENT but extrapolated (visibility False) -> honest-NaN / False.
-    fr = _frame(provider, gk_vis=False)
-    x, y = resolve_detected_keeper_xy(fr)
-    assert math.isnan(x) and math.isnan(y)
-    assert keeper_detected(fr, 7) is False
+@pytest.mark.parametrize(
+    ("case", "detected"),
+    [
+        (dict(gk_present=False), None),
+        (dict(gk_vis=True, gk_xy=_NOWHERE), True),
+        (dict(gk_vis=False, gk_xy=_NOWHERE), False),
+        (dict(gk_vis=None, gk_xy=_NOWHERE), False),
+        (dict(gk_xy=(5.0, float("nan"))), True),
+        (dict(n_keepers=2), True),
+        (dict(n_keepers=2, second_vis=False), True),
+    ],
+)
+@pytest.mark.parametrize("provider", _AWARE)
+def test_no_keeper_two_keepers_and_a_keeper_with_no_place_give_no_place_and_no_mark(provider, case, detected):
+    fr = _frame(provider, **case)
+    x, y, estimated = resolve_keeper_xy(fr)
+    assert math.isnan(x) and math.isnan(y) and estimated is None
+    assert keeper_detected(fr, 7) is detected  # it asks for one player, also in a frame with two keepers
 
 
-def test_keeper_wrappers_absent_keeper_is_nan_none():
-    fr = _frame("skillcorner", gk_present=False)
-    x, y = resolve_detected_keeper_xy(fr)
-    assert math.isnan(x) and math.isnan(y)
-    assert keeper_detected(fr, 7) is None  # None != observed (fail-closed)
-
-
-def test_keeper_wrappers_ambiguous_multi_keeper_is_nan_none():
-    fr = _frame("skillcorner", n_keepers=2)
-    x, y = resolve_detected_keeper_xy(fr)
-    assert math.isnan(x) and math.isnan(y)
-    # gk_id 7 is present-and-unique by player_id, but resolve uses is_goalkeeper (2 rows) -> NaN.
-    assert keeper_detected(fr, 8) is True  # keeper_detected keys on the id
-
-
-@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
-def test_keeper_wrappers_discarded_flag_present_null_raises(provider):
-    # A keeper row with a position and a null visibility = discarded detection flag -> raise, naming the reader.
+@pytest.mark.parametrize("provider", _AWARE)
+def test_a_lost_flag_of_a_keeper_with_a_place_raises(provider):
     fr = _frame(provider, gk_vis=None)
-    with pytest.raises(ValueError, match=rf"silly_kicks\.ingest\.{provider} and silly_kicks\.bridge"):
-        resolve_detected_keeper_xy(fr)
-    with pytest.raises(ValueError, match=rf"silly_kicks\.ingest\.{provider} and silly_kicks\.bridge"):
-        keeper_detected(fr, 7)
-
-
-@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
-def test_a_keeper_with_no_flag_and_no_position_was_not_seen(provider):
-    fr = _frame(provider, gk_vis=None, gk_xy=(math.nan, math.nan))
-    assert np.isnan(resolve_detected_keeper_xy(fr)).all()
-    assert keeper_detected(fr, 7) is False
+    for read in (resolve_keeper_xy, lambda rows: keeper_detected(rows, 7)):
+        with pytest.raises(ValueError, match=rf"silly_kicks\.ingest\.{provider} and silly_kicks\.bridge"):
+            read(fr)
 
 
 @pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
@@ -286,21 +289,29 @@ def test_the_positions_say_which_missing_flag_is_a_lost_one(provider):
         detected_mask(flags, provider=provider, x=pd.Series([50.0, np.nan, np.nan]))
 
 
-def test_keeper_wrappers_unclassified_provider_is_observed_not_gated():
-    # Unclassified source_provider (a synthetic test fixture, an un-wired feed) -> NOT gated: the
-    # gate activates ONLY for a detection-aware provider. No raise at consume time; byte-identical to
-    # pre-gate. (The fail-closed-on-unknown doctrine stays in detected_mask + the materializer guard.)
-    fr = _frame("skillcorner", gk_vis=False)
-    fr["source_provider"] = pd.Series(["synthetic"] * len(fr), dtype="object")
-    assert resolve_detected_keeper_xy(fr) == (5.0, 34.0)
-    assert keeper_detected(fr, 7) is True
+def test_seen_rows_judges_each_row_by_the_provider_of_its_own_row():
+    """One table, three providers: the flag of one says nothing about the rows of the next."""
+    dfl = _frame("sportec", gk_vis=None)
+    dfl["visibility"] = None
+    rows = pd.concat([_frame("SkillCorner", gk_vis=False), dfl, _frame("gradientsports", gk_vis=True)])
+    assert seen_rows(rows).tolist() == [True, True, False] + [True] * 6
+    assert seen_rows(rows.iloc[::-1]).tolist() == [True] * 6 + [False, True, True]  # by place, not by index label
+    assert seen_rows(rows.drop(columns="source_provider")).all()  # no provider named: nothing says "not seen"
+    assert seen_rows(rows.iloc[:0]).tolist() == []
+    rows["source_provider"] = rows["source_provider"].where(rows["source_provider"] != "SkillCorner")
+    assert seen_rows(rows).all()  # a row with no provider counts as seen
 
 
-def test_keeper_wrappers_opt_out_reproduces_observed():
-    # assume_keeper_observed=True on an undetected skillcorner keeper -> observed (the general opt-out).
-    fr = _frame("skillcorner", gk_vis=False)
-    assert resolve_detected_keeper_xy(fr, assume_keeper_observed=True) == (5.0, 34.0)
-    assert keeper_detected(fr, 7, assume_keeper_observed=True) is True
+@pytest.mark.parametrize("provider", _AWARE)
+def test_seen_rows_raises_on_a_lost_flag(provider):
+    lost = _frame(provider)
+    lost["visibility"] = None
+    with pytest.raises(ValueError, match="discarded"):
+        seen_rows(pd.concat([_frame("sportec"), lost]))
+
+
+def test_keeper_detected_has_an_opt_out():
+    assert keeper_detected(_frame("skillcorner", gk_vis=False), 7, assume_keeper_observed=True) is True
 
 
 def test_detection_aware_provider_resolution():
