@@ -79,11 +79,12 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
 _CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "0459ca9c05fb14ba9e076cd00a855ae8a0c8bcd0b3c52235dbb2144262e0271f",
-    "cycle6_refit.toml": "046488de7722f8a2825a4956442cf47a94d462076a82dcfb5e346c26ff5d19b9",
-    "no_time_refit.toml": "6f277eee85060653040295ec4c866158f88879a851c831d590e443affff1e592",
-    "tf46_refit.toml": "79dc364dbfbe849825fd86c4f421e6a5c0c17f79e7d8ebced239a95c9be5ee83",
-    "xg_fit.toml": "fe0907ab418b998d32e7f9272fccb2abd969f38357cca284a21c7b2ef0ac995e",
+    "cycle1.toml": "92cbd880b3eef9f39435498104c06795c1da667e95bdda51cc3d59390a4a6fb6",
+    "cycle6_refit.toml": "ef8b2977f32be42c5f651053fdbffc3d0f015a11391dcffe8a0977eabd15f238",
+    "exact_filter_refit.toml": "230c6b4cdfcc8f96bb3eb2e0ef7983e4bce7e2eb7f79483c3ead4c53298cda5d",
+    "no_time_refit.toml": "cf3ddde2452ecb46dfd6851969cb0015d80e4d2e0683795073d6c81b8752994f",
+    "tf46_refit.toml": "52be898742c50ff5cdd517d71ebc9ec1577ce076125b98e04cb4e2a67116239a",
+    "xg_fit.toml": "a9a5cae3be1e82881e4339ba5c11b63b2861bf08f936da2af4ca2725fad11080",
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {
