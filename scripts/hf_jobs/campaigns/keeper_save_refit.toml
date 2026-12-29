@@ -47,13 +47,3 @@ job = "gk_retention"
 tier = "owner"
 dataset = "tc3"
 variants = ["default"]
-
-# The keeper battery at corners: its SkillCorner and Gradient Sports rows change. A memo, no model: `retrieve` brings
-# its result back. `verify` and `adopt` get `--jobs ghost_gk,ghost_outfield,gk_retention`, because `verify` can compare
-# the result of one driver only, the census.
-[[jobs]]
-job = "validate_corner_gk"
-tier = "owner"
-dataset = "corners"
-pool_dataset = "tc3"
-variants = ["default"]

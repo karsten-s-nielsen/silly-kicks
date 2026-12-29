@@ -90,8 +90,8 @@ The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 Skill
   1,051 of 11,640 rows have another value, all on SkillCorner. The rows before are those of 4.161.0, so this count holds the
   changes of the releases since then too. In `tc3` 17 of 572 rows have another value, all on Gradient Sports. The rows
   before are those of 4.165.0, so these 17 come from this change alone. The owner decided on 2026-12-29 that the memo runs
-  again on the new sets, with the limits of its first run, and the campaign holds that run too. The numbers in its README are
-  still those of the first run.
+  again on the new sets, with the limits of its first run, by the same job of the campaign `xg_fit`. The numbers in its
+  README are still those of the first run.
 
 ## [4.165.0] — 2026-12-28 — a value that rests on an estimated player stays, with a mark (PR-S231)
 
