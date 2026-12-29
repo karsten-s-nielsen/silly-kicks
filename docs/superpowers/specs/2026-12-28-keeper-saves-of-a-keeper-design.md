@@ -181,6 +181,8 @@ In A the numbers move because the metric reads a touch that it could not see bef
 
 **The own goal.** A rebound with the `shotOutcomeType` `G` in the attacking half goes back to a save today. It gets the type of a rebound of its player: a save for a keeper, and the type of this section for each other player.
 
+**A rebound with a card** (a clause of the plan, by the owner's answer of 2026-12-28): the rebound has the result of this section or of 4.2, and the card stays on the row of the foul. Before, the card could be the result of both rows. The sample has none.
+
 ### 4.2 GS: the save that the converter leaves out
 
 | Form | Comes | Goes | Changes |
@@ -260,9 +262,10 @@ The rule of today reads `keeperTouchType` at a rebound and asks for `C`. On the 
 - The converter needs no frames for it. `bridge.to_frames` takes the keeper flag of a frame from the same table, so the two agree by construction.
 - Each comparison of ids goes through `silly_kicks.id_compat` (ADR-019).
 - **An empty set** says that no keeper is known. Then no row is a save, a claim or a pick-up, and the converter gives one warning. That is also the case of a match whose table names no keeper. The sample has none.
+- **A set that names nobody of the match** (a clause of the plan, by the owner's answer of 2026-12-28) gives the same one warning, and no save, claim or pick-up. The rule is that no given keeper is a player of the events, so an extract of a match in which no keeper has an event warns too.
 - **The new input columns of GS:** the keeper whom a shot names (`possessionEvents.keeperPlayerId`, for 4.2) and the first body code (`initialTouch.initialBodyType`, for 4.3 A or B). The bridge hands over both. `keeper_touch_type` is no longer asked for.
 
-**The direct caller: a question for the owner.** A direct caller is somebody who calls one of the two converters without the bridge. In the library only the bridge calls them.
+**The direct caller: a question for the owner.** A direct caller is somebody who calls one of the two converters without the bridge. In the library only the bridge calls them. One example script does too (a clause of the plan): `docs/examples/gradientsports_wc2022_walkthrough.py` calls the GS converter, and it gets the keyword and the two columns.
 
 | Form | What a call of today gets | What it loses |
 |---|---|---|

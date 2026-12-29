@@ -42,13 +42,13 @@ All numbers of this record are exploratory.
 
 ### Positive
 
-- A save, a claim and a pick-up name a keeper of the match. The label `save_from_shot` is true on GS for the first time.
+- A save, a claim and a pick-up name a keeper of the match. The label `save_from_shot` of `vaep.labels` is true on GS for the first time. The one of `atomic.vaep.labels` is true at each save, so on GS it goes from 403 rows to 59.
 
 ### Negative
 
-- The pressing metrics read the interceptions, which GS did not have before. On the sample `ppda` goes down and `defensive_intensity` goes up for each of the 20 teams. A value from before cannot stand beside a new one.
+- The pressing metrics read the interceptions, which GS did not have before. On the sample `ppda` goes down and `defensive_intensity` goes up for each of the 20 teams. The hull of a player in `compute_territorial_dominance` reads the interceptions too. A value from before cannot stand beside a new one.
 - Each direct call of the two converters needs the keyword, and on GS two new columns: `keeper_player_id` and `initial_body_type`. `keeper_touch_type` is no longer asked for.
-- A model that was fit on actions of GS or SC is fit again.
+- A model whose training rows change is fit again, and equal rows give no fit. A user fits a stored `VAEP` object again that was fit on actions of GS or SC.
 
 ### Neutral
 
@@ -65,4 +65,4 @@ All numbers of this record are exploratory.
 ## Related
 
 - **ADRs:** ADR-001 (identifiers), ADR-019 (the comparison of ids), ADR-046 (the blocked shot), ADR-133 (the delivery rule and the times), ADR-141 (missing values).
-- **Spec and plan:** `docs/superpowers/specs/2026-12-28-keeper-saves-design.md`, `docs/superpowers/plans/2026-12-28-keeper-saves.md`.
+- **Spec and plan:** `docs/superpowers/specs/2026-12-28-keeper-saves-of-a-keeper-design.md`, `docs/superpowers/plans/2026-12-28-keeper-saves.md`.

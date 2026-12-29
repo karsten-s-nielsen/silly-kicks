@@ -283,7 +283,7 @@ def convert_to_actions(
     ValueError
         If ``time_end``, ``x_end`` or ``y_end`` is missing (ADR-133): a native row is the on-ball action at the
         possession END, so its time and start come from them. If the ``game_id`` of ``frames`` is not the ``id`` of
-        ``match_metadata``.
+        ``match_metadata``. If ``goalkeeper_ids`` is ``None`` or a text.
 
     Warns
     -----

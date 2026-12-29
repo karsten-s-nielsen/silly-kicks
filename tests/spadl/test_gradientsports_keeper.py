@@ -98,9 +98,10 @@ def _match(*events, keepers=(1, 12)):
     ("after", "result"),
     [
         pytest.param([_ev("PA", 3, 100)], "success", id="the own side"),
+        pytest.param([_ev("PA", 3, None), _ev("PA", 3, 100)], "success", id="the own side, by its player"),
         pytest.param([_ev("PA", 14, 200)], "fail", id="the other side"),
         pytest.param([], "fail", id="nothing"),
-        pytest.param([_ev("PA", 3, 100, period_id=2)], "fail", id="the next period"),
+        pytest.param([_ev("PA", 3, 100, period_id=2, time_seconds=0.0)], "fail", id="the next period"),
         pytest.param([_ev(None, 3, 100, game_event_type="OUT"), _ev("PA", 3, 100)], "fail", id="the ball is out"),
         pytest.param([_ev("CH", None, None)], "fail", id="an event with no team"),
         pytest.param([_ev("PA", 14, 200, nonEvent=True), _ev("PA", 3, 100)], "success", id="a voided event between"),
@@ -143,6 +144,7 @@ def _it(player, team, code=None, **columns):
 
 SAVED = _ev("SH", 14, 200, shot_outcome_type="S", keeper_player_id=1)
 SAVED_BY_A_BACK = _ev("SH", 14, 200, shot_outcome_type="S", keeper_player_id=2)
+MISSED = _ev("SH", 14, 200, shot_outcome_type="F", keeper_player_id=1)
 OUT = _ev(None, 3, 100, game_event_type="OUT")
 WIDE = {"ball_x": -45.0, "ball_y": 30.0}
 
@@ -160,6 +162,7 @@ WIDE = {"ball_x": -45.0, "ball_y": 30.0}
         pytest.param([SAVED, _it(12, 200)], 0, id="the other keeper"),
         pytest.param([SAVED, _it(None, 100)], 0, id="no player"),
         pytest.param([SAVED_BY_A_BACK, _it(2, 100)], 0, id="the shot names an outfield player"),
+        pytest.param([MISSED, _it(1, 100)], 0, id="a shot that is not saved"),
     ],
 )
 def test_a_receipt_after_a_saved_shot(events, saves):
@@ -179,6 +182,7 @@ def test_a_receipt_after_a_saved_shot(events, saves):
         pytest.param([SAVED], "success", id="a saved shot"),
         pytest.param([SAVED, OUT], "success", id="a saved shot, and the ball is out"),
         pytest.param([SAVED_BY_A_BACK], "success", id="a saved shot that names another player"),
+        pytest.param([MISSED], "fail", id="a shot that is not saved"),
         pytest.param([_ev("PA", 14, 200)], "fail", id="a pass"),
     ],
 )

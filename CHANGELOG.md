@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 > **Pressing on Gradient Sports has other values.** `ppda` goes down and `defensive_intensity` goes up, on the sample for
 > each of the 20 teams (the largest moves are 11.33 to 9.07 and 6.30 to 7.52). A blocked or deflected ball of an outfield
-> player is an `interception` now, and the library had none on Gradient Sports. **A value from before cannot stand beside a
-> new one.** Make stored team metrics again.
+> player is an `interception` now, and the library had none on Gradient Sports. 31 of the 42 other metrics of
+> `compute_team_kpis` have another value for at least one team too, and so has the hull of a player in
+> `compute_territorial_dominance`. **A value from before cannot stand beside a new one.** Make stored values of both again.
 >
 > **Two converters need `goalkeeper_ids`.** `gradientsports.convert_to_actions` and `skillcorner.convert_to_actions` give an
 > error without it. Give the ids of the goalkeepers of both teams. If none of them is a player of the events, you get one
@@ -41,7 +42,9 @@ The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 Skill
 | SC | a derived dribble beside such a save | `dribble` | another time | 1 |
 | SC | an inferred save of a keeper | `foot` | `other` | 39 |
 
-- **The label `save_from_shot` is true on GS for the first time:** 53 rows. On SC it is true at 39 rows, and before at 202.
+- **The label `save_from_shot` of `vaep.labels` is true on GS for the first time:** 53 rows. On SC it is true at 39 rows, and
+  before at 202. The label of the same name in `atomic.vaep.labels` is true at each save: on GS at 59 rows, and before at
+  403, and on SC at 39 and 202.
 - **"With the hands" rests on a reading.** GS gives the first touch the codes `CA` and `TWOHANDS`. No source that was read says
   what they mean. On the sample only keepers have them.
 - **Two actions of GS can have one `original_event_id`,** because one game event can hold several possession events.

@@ -538,7 +538,7 @@ def convert_to_actions(
     ValueError
         If any column in :data:`EXPECTED_INPUT_COLUMNS` is missing from
         ``events``, or if ``period_id`` 3/4 rows exist but
-        ``home_team_start_left_extratime`` is ``None``. Also (ADR-133):
+        ``home_team_start_left_extratime`` is ``None``, or if ``goalkeeper_ids`` is ``None`` or a text. Also (ADR-133):
         a period 1-4 that holds a converted event but no kickoff game event,
         a converted event with a NaN ``event_time``, or a converted event
         before its period's kickoff (``time_seconds`` is

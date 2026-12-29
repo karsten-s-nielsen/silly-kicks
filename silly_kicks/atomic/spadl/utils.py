@@ -532,7 +532,7 @@ def add_pre_shot_gk_context(
     When ``frames=None`` (default), behavior is bit-identical to silly-kicks 2.8.0.
 
     Non-shot rows receive default values (False / 0 / NaN). Without ``frames`` the
-    four columns can name one, if your actions do (see the standard form).
+    four columns can name an outfield player, if your actions do (see the standard form).
 
     .. note::
 
