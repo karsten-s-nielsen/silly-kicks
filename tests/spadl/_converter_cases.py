@@ -324,7 +324,8 @@ def _skillcorner_run(events: pd.DataFrame) -> pd.DataFrame:
 
     with open(_DATASETS / "skillcorner" / "match_metadata.json") as f:
         meta = json.load(f)
-    actions, _ = skillcorner.convert_to_actions(events, meta)
+    # the players of the possessions after the two shots with no goal
+    actions, _ = skillcorner.convert_to_actions(events, meta, goalkeeper_ids={"p5", "p13"})
     return actions
 
 
@@ -430,6 +431,7 @@ def _gradientsports_run(events: pd.DataFrame) -> pd.DataFrame:
         home_team_id=100,
         home_team_start_left=True,
         home_team_start_left_extratime=True,
+        goalkeeper_ids={1},
     )
     return actions
 

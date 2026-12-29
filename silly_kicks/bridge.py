@@ -71,6 +71,7 @@ _GS_PATHS = {
     "final_foul_outcome_type": "fouls.finalFoulOutcomeType",
     "possession_event_type": "possessionEvents.possessionEventType",
     "body_type": "possessionEvents.bodyType",
+    "initial_body_type": "initialTouch.initialBodyType",
     "ball_height_type": "possessionEvents.ballHeightType",
     "pass_outcome_type": "possessionEvents.passOutcomeType",
     "pass_type": "possessionEvents.passType",
@@ -85,6 +86,7 @@ _GS_PATHS = {
     "shot_initial_height_type": "possessionEvents.shotInitialHeightType",
     "save_height_type": "possessionEvents.saveHeightType",
     "save_rebound_type": "possessionEvents.saveReboundType",
+    "keeper_player_id": "possessionEvents.keeperPlayerId",
     "carry_type": "possessionEvents.carryType",
     "ball_carry_outcome": "possessionEvents.ballCarryOutcome",
     "carry_intent": "possessionEvents.carryIntent",
@@ -96,7 +98,6 @@ _GS_PATHS = {
     "tackle_attempt_type": "possessionEvents.tackleAttemptType",
     "clearance_outcome_type": "possessionEvents.clearanceOutcomeType",
     "rebound_outcome_type": "possessionEvents.reboundOutcomeType",
-    "keeper_touch_type": "possessionEvents.keeperTouchType",
     "touch_outcome_type": "possessionEvents.touchOutcomeType",
     "touch_type": "possessionEvents.touchType",
 }
@@ -106,6 +107,7 @@ _GS_NULLABLE_IDS = (
     "possession_event_id",
     "player_id",
     "team_id",
+    "keeper_player_id",
     "carry_defender_player_id",
     "challenger_player_id",
     "challenger_team_id",
@@ -452,6 +454,12 @@ def to_possession_starts(tables: Mapping[str, pa.Table]) -> pd.DataFrame:
     return rows[["game_id", *names]].rename(columns=names).reset_index(drop=True)
 
 
+def _goalkeepers(tables: Mapping[str, pa.Table]) -> set[str]:
+    """The goalkeepers of the match, of both teams, from the table of the players."""
+    ids, flags = tables["players"].select(["player_id", "is_goalkeeper"]).to_pydict().values()
+    return {player for player, flag in zip(ids, flags, strict=True) if flag}
+
+
 def _skillcorner_events(tables: Mapping[str, pa.Table], meta: Mapping[str, Any]) -> pd.DataFrame:
     """The rows of ``events_skillcorner`` as the converter reads the events file, in the order of the file."""
     key = ["event_id", "copy_index"]
@@ -482,7 +490,9 @@ def _skillcorner_actions(
     for side in ("home", "away"):
         match |= {f"{side}_team": {"id": meta[f"{side}_team_id"]}, f"{side}_team_score": result[f"{side}_score"]}
     match["players"] = [p | {"id": p["player_id"], "team_id": team[p["player_id"]]} for p in own_goals]
-    actions, _ = _skillcorner.convert_to_actions(_skillcorner_events(tables, meta), match, frames=frames)
+    actions, _ = _skillcorner.convert_to_actions(
+        _skillcorner_events(tables, meta), match, goalkeeper_ids=_goalkeepers(tables), frames=frames
+    )
     return actions
 
 
@@ -613,6 +623,7 @@ def _gradientsports_actions(
         home_team_id=int(meta["home_team_id"]),
         home_team_start_left=True if info["home_team_start_left"] is None else bool(info["home_team_start_left"]),
         home_team_start_left_extratime=info["home_team_start_left_extra_time"],
+        goalkeeper_ids=_goalkeepers(tables),
     )
     return _with_typed_ids(actions, tables, meta, _GS_ID_KINDS)
 

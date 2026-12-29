@@ -603,8 +603,9 @@ def add_pre_shot_gk_context(
     action counts, because the players of a snapshot have made-up ids. A shot
     with a named keeper has no place there, until ``apply_keeper_identities_to_frames``
     gives the keeper rows their real ids.
-    Without ``frames`` the four columns can name an outfield player: Gradient
-    Sports and SkillCorner actions have a ``keeper_save`` of such players.
+    Without ``frames`` the four columns can name an outfield player, if your
+    actions hold a ``keeper_save`` of one, as those of Gradient Sports and
+    SkillCorner did up to 4.165.0.
     ``add_pre_shot_gk_position`` and ``add_pre_shot_gk_angle`` give them no value
     where the frame flags a keeper.
 
@@ -921,7 +922,9 @@ def add_restart_coordinates(
     --------
     Impute goal-kick origins (events-only) and keep only high-confidence positions::
 
-        actions, _ = gradientsports.convert_to_actions(events, home_team_id=100)
+        actions, _ = gradientsports.convert_to_actions(
+            events, home_team_id=100, home_team_start_left=True, goalkeeper_ids={1, 12}
+        )
         enriched = add_restart_coordinates(actions)
         confident = enriched[enriched["start_coord_confidence"] >= 0.7]
     """

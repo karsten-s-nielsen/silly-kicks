@@ -194,6 +194,7 @@ class TestGradientSportsExcludedTypesKeepEnd:
             home_team_id=100,
             home_team_start_left=True,
             home_team_start_left_extratime=True,
+            goalkeeper_ids={1, 12},
         )
         return actions
 

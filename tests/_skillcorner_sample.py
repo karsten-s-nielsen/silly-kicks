@@ -75,6 +75,11 @@ def build_skillcorner_gk_truth(meta: dict) -> dict[str, list[str]]:
     return truth
 
 
+def skillcorner_keepers(meta: dict) -> set[str]:
+    """The keepers of a SkillCorner match.json, as the converter asks for them."""
+    return {player for players in build_skillcorner_gk_truth(meta).values() for player in players}
+
+
 # --- comparison (pure; the single CI-tested gate) ---
 
 

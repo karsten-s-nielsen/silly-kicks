@@ -4710,7 +4710,7 @@
       "playerOnName": null
     },
     "initialTouch": {
-      "initialBodyType": "R",
+      "initialBodyType": "TWOHANDS",
       "initialHeightType": "G",
       "facingType": "G",
       "initialTouchType": "S",
@@ -4719,13 +4719,13 @@
       "initialPressurePlayerName": null
     },
     "possessionEvents": {
-      "possessionEventType": "RE",
+      "possessionEventType": "IT",
       "nonEvent": false,
       "gameClock": 0,
       "formattedGameClock": "00:00",
       "eventVideoUrl": null,
       "ballHeightType": null,
-      "bodyType": "O",
+      "bodyType": null,
       "highPointType": null,
       "passerPlayerId": null,
       "passerPlayerName": null,
@@ -4768,7 +4768,7 @@
       "keeperPlayerName": null,
       "saveHeightType": null,
       "saveReboundType": null,
-      "keeperTouchType": "C",
+      "keeperTouchType": null,
       "glClearerPlayerId": null,
       "glClearerPlayerName": null,
       "badParry": null,

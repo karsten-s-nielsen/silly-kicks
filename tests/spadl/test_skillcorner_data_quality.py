@@ -60,7 +60,7 @@ class TestPeriodRelativeTime:
                 dict(period=2, time_start="50:00.0", team_id="team_home", player_id="p2"),
             ]
         )
-        actions, _ = convert_to_actions(events, _META)
+        actions, _ = convert_to_actions(events, _META, goalkeeper_ids={"p2"})
         p1 = actions[actions["period_id"] == 1]["time_seconds"]
         p2 = actions[actions["period_id"] == 2]["time_seconds"]
         assert p1.iloc[0] == pytest.approx(600.0)
@@ -82,7 +82,7 @@ class TestGoalkickResult:
                 ),
             ]
         )
-        actions, _ = convert_to_actions(events, _META)
+        actions, _ = convert_to_actions(events, _META, goalkeeper_ids={"p2"})
         gk = actions[actions["type_id"] == spadlconfig.actiontype_id["goalkick"]].iloc[0]
         assert gk["result_id"] == spadlconfig.result_id["fail"]  # the opponent has the first touch -> lost
 
@@ -99,6 +99,6 @@ class TestGoalkickResult:
                 dict(period=1, time_start="10:05.0", team_id="team_home", player_id="p2"),
             ]
         )
-        actions, _ = convert_to_actions(events, _META)
+        actions, _ = convert_to_actions(events, _META, goalkeeper_ids={"p2"})
         gk = actions[actions["type_id"] == spadlconfig.actiontype_id["goalkick"]].iloc[0]
         assert gk["result_id"] == spadlconfig.result_id["success"]  # teammate next -> retained

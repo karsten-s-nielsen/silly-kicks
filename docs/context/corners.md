@@ -157,14 +157,17 @@ into routines is better.
 **The keeper columns:** `scripts/validate_corner_gk.py` runs the validity gates on the columns of `add_corner_gk`, for each
 provider alone. The unit is all corners of one keeper in one match. Each answer has two readings, with and without the
 places that the library marks, and the main claim (the depth at the kick on SkillCorner) has a third one, without the
-Premier League 2024/25. **On SkillCorner the depth at the kick separates the keepers of one team in one season,** in each of
-the three readings; in the third one p = 0.039 lies near its limit of 0.04. This does not show that the keeper is the cause,
-and not that one depth is better. The start depth of the keeper is the main claim because of an earlier analysis of the
-owner on one league season. 369 of the 895 SkillCorner matches of the memo are of that season. The analysis also read a part
-of the next season, by team, and 267 of the matches are of that one. So the answer of the memo on the difference between
-keepers, and on the same keeper in another season, is a repeat in part. The words of the other columns:
-`docs/research/corner_gk_construct_validity/`. The run read seen keepers alone, and a next run does the same
-(`readings_of_seen_keepers`).
+Premier League 2024/25. **On SkillCorner the depth at the kick separates the keepers of one team in one season,** with all
+readings (p = 0.003) and without the marked places (p < 0.001). **Without the Premier League 2024/25 this is not shown**
+(p = 0.078). That is the season of the owner's earlier analysis, so the memo does not show the claim outside it. These are
+the numbers of the second run, of 2026-12-29. The first run had p = 0.039 there, below the limit of 0.04. The second run has
+199 more depths, each at a kick that only the provider's estimate of the ball shows. How exact these kicks are is not
+measured on SkillCorner. Neither run shows that the keeper is the cause, or that one depth is better. The start depth of the
+keeper is the main claim because of an earlier analysis of the owner on one league season. 369 of the 895 SkillCorner
+matches of the memo are of that season. The analysis also read a part of the next season, by team, and 267 of the matches
+are of that one. So the answer of the memo on the difference between keepers, and on the same keeper in another season, is a
+repeat in part. The words of the other columns: `docs/research/corner_gk_construct_validity/`. Both runs read seen keepers
+alone, and a next run does the same (`readings_of_seen_keepers`).
 
 **The xG of the corner routines:** the level of the variant `players` in `docs/research/corner_routines/` rests on shots with
 a seen keeper alone. A next run also has the shots with an estimated keeper, and `xg_coverage` counts them.

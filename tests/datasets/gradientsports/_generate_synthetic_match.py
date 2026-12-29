@@ -229,6 +229,7 @@ def make_event(
     home_team=True,
     ball_x=0.0,
     ball_y=0.0,
+    initial_body="R",
     **pe_overrides,
 ):
     """Build one Gradient Sports event row."""
@@ -256,7 +257,7 @@ def make_event(
             home_team=home_team,
         ),
         "initialTouch": {
-            "initialBodyType": "R",
+            "initialBodyType": initial_body,
             "initialHeightType": "G",
             "facingType": "G",
             "initialTouchType": "S",
@@ -443,7 +444,7 @@ def build_match():
     )
     eid += 1
 
-    # REBOUND: keeper save (default) and keeper pick-up (catch-class).
+    # REBOUND: a save of the keeper. RECEIPT: a pick-up of the keeper, whose first touch is with both hands.
     events.append(
         make_event(
             eid,
@@ -463,7 +464,7 @@ def build_match():
     events.append(
         make_event(
             eid,
-            pe_type="RE",
+            pe_type="IT",
             period=1,
             time_s=61.0,
             team_id=AWAY_TEAM_ID,
@@ -471,8 +472,7 @@ def build_match():
             home_team=False,
             ball_x=-45.0,
             ball_y=0.0,
-            bodyType="O",
-            keeperTouchType="C",
+            initial_body="TWOHANDS",
         )
     )
     eid += 1

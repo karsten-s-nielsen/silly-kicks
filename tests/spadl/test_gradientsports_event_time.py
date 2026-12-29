@@ -64,7 +64,12 @@ def _frame(rows):
 
 def _convert(rows, **kw):
     actions, _ = gs_mod.convert_to_actions(
-        _frame(rows), home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True, **kw
+        _frame(rows),
+        home_team_id=100,
+        home_team_start_left=True,
+        home_team_start_left_extratime=True,
+        goalkeeper_ids={1},
+        **kw,
     )
     return actions
 

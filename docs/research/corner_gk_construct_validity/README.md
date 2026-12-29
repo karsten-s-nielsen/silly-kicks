@@ -1,21 +1,27 @@
 # The keeper at corners: what the columns of `add_corner_gk` show
 
-**Provenance:** `metrics.json` in this directory, `run_commit` `de6f6d7`, `run_tree_dirty: false` (ADR-037), run on 2026-12-25.
+**Provenance:** `metrics.json` in this directory, `run_commit` `2458e9d`, `run_tree_dirty: false` (ADR-037), run on 2026-12-29.
 The file is the source of truth. The script is `scripts/validate_corner_gk.py`. Each word below was set by its p, its count
-and a limit that stood before the run.
+and a limit.
+
+**This is a second run, and the result of the first one was known.** The first run is of 2026-12-25. The questions, the
+matches and the limits are those that stood before the first run. The data sets and the code of the library differ. "The
+first run and this one" has both results side by side.
 
 ## Headline
 
-**On SkillCorner the depth at the kick separates the keepers of one team in one season.** This is `gk_setup_depth_m`, the
-main claim, named before the run. The order of the keepers also holds in another season. **It shows a difference between
-keepers. It does not show that the keeper is its cause, and not that one depth is better.** The coach, the zones and the
-opponents can differ between two keepers too.
+**On SkillCorner the depth at the kick separates the keepers of one team in one season, with all readings. Without the
+Premier League 2024/25 this is not shown** (p = 0.078; the first run had p = 0.039, below the limit of 0.04). That is the
+season of the owner's earlier analysis, so the memo does not show the claim outside it. The depth is `gk_setup_depth_m`. It
+is the main claim, named before the first run, and the reading with all matches is the main one. The order of the keepers
+also holds in another season. **It shows a difference between keepers. It does not show that the keeper is its cause, and
+not that one depth is better.** The coach, the zones and the opponents can differ between two keepers too.
 
 | Reading | One way | Inside one season of the team | Another season |
 |---|---|---|---|
-| All readings, the main one | **shown** (ICC 0.127, chance limit 0.009; p < 0.001; 68) | **shown** (ICC 0.008, chance limit -0.010; p = 0.002; 33) | **shown** (rank correlation 0.54; p = 0.004; 22) |
-| Without the marks | **shown** (ICC 0.262, chance limit 0.011; p < 0.001; 66) | **shown** (ICC 0.019, chance limit -0.012; p < 0.001; 33) | **shown** (rank correlation 0.67; p < 0.001; 22) |
-| Without the Premier League 2024/25 | **shown** (ICC 0.168, chance limit 0.018; p < 0.001; 56) | **shown**† (ICC -0.001, chance limit -0.005; p = 0.039; 15) | too few (2) |
+| All readings, the main one | **shown** (ICC 0.126, chance limit 0.011; p < 0.001; 69) | **shown** (ICC 0.002, chance limit -0.010; p = 0.003; 33) | **shown** (rank correlation 0.57; p = 0.003; 22) |
+| Without the marks | **shown** (ICC 0.258, chance limit 0.010; p < 0.001; 67) | **shown** (ICC 0.016, chance limit -0.011; p < 0.001; 33) | **shown** (rank correlation 0.69; p < 0.001; 22) |
+| Without the Premier League 2024/25 | **shown** (ICC 0.170, chance limit 0.018; p < 0.001; 57) | **not shown** (ICC -0.010, chance limit -0.008; p = 0.078; 15) | too few (2) |
 
 The last number in each cell is the count of keepers. "Too few" is fewer than 5.
 
@@ -34,11 +40,11 @@ with 0 or with the ICC of another leg. The leg inside one season shows that a di
   out. It does not take the team out: most of these keepers stay in one team.
 
 **† marks a p near a limit.** It lies within one standard error of a limit of its word, for 1,000 orders. Another set of orders
-could give the other word. The reading without the Premier League 2024/25 has such a p inside one season of the team
-(p = 0.039, limit 0.04).
+could give the other word. No cell of the main claim has such a p in this run.
 
 **The third reading** leaves out one league season and keeps 526 matches. It is no reading on unseen matches. Its leg inside
-one season of the team misses a keeper effect of 0.08 of the variance in 44 of 100 runs on made values.
+one season of the team misses a keeper effect of 0.08 of the variance in 44 of 100 runs on made values (counted for the
+first run). So "not shown" there does not mean that the keepers are alike.
 
 ## The four questions
 
@@ -81,8 +87,8 @@ touches the ball. The column after the counts has those corners in, and it descr
 
 | Provider | Reading | Word | Mean, m | t | Matches | Corners | With the touches at the keeper: mean, t | Side: rank correlation, equal signs |
 |---|---|---|---:|---:|---:|---:|---|---|
-| SkillCorner | all | **shown** (p < 0.001) | -0.49 | -19.7 | 859 | 3,609 | -0.60, -21.7 | 0.65, 86 % |
-| SkillCorner | without the marks | **shown** (p < 0.001) | -0.45 | -18.7 | 857 | 3,485 | -0.52, -21.0 | 0.66, 86 % |
+| SkillCorner | all | **shown** (p < 0.001) | -0.49 | -19.9 | 867 | 3,741 | -0.61, -22.2 | 0.65, 86 % |
+| SkillCorner | without the marks | **shown** (p < 0.001) | -0.45 | -19.4 | 863 | 3,610 | -0.52, -21.7 | 0.66, 86 % |
 | StatsBomb | all | too few | | | 0 | 0 | | |
 | StatsBomb | without the marks | too few | | | 0 | 0 | | |
 | Gradient Sports | all | **shown** (p < 0.001) | -0.35 | -3.8 | 59 | 173 | -0.37, -4.0 | 0.52, 82 % |
@@ -108,21 +114,22 @@ of the players seen. The first reading is the main one, because a filter that th
 
 | Column | One way | Inside one season of the team | Another season |
 |---|---|---|---|
-| `gk_setup_lateral_m` | **shown** (p < 0.001; 68)<br>**shown** (p < 0.001; 66) | **shown**† (p = 0.003; 33)<br>**open**† (p = 0.006; 33) | **not shown** (p = 0.712; 22)<br>**not shown** (p = 0.620; 22) |
-| `gk_setup_nearest_attacker_m` | **open** (p = 0.034; 68)<br>**open** (p = 0.034; 66) | **not shown** (p = 0.291; 33)<br>**not shown** (p = 0.650; 33) | **not shown** (p = 0.576; 22)<br>**not shown** (p = 0.333; 22) |
-| `gk_setup_n_attackers_within_2m` | **not shown** (p = 0.128; 68)<br>**not shown** (p = 0.122; 66) | **not shown** (p = 0.721; 33)<br>**not shown** (p = 0.704; 33) | **not shown** (p = 0.931; 22)<br>**not shown** (p = 0.891; 22) |
+| `gk_setup_lateral_m` | **shown** (p < 0.001; 69)<br>**shown** (p < 0.001; 67) | **shown** (p = 0.002; 33)<br>**open** (p = 0.009; 33) | **not shown** (p = 0.889; 22)<br>**not shown** (p = 0.544; 22) |
+| `gk_setup_nearest_attacker_m` | **open** (p = 0.016; 69)<br>**open** (p = 0.024; 67) | **not shown** (p = 0.292; 33)<br>**not shown** (p = 0.566; 33) | **not shown** (p = 0.354; 22)<br>**not shown** (p = 0.257; 22) |
+| `gk_setup_n_attackers_within_2m` | **not shown** (p = 0.135; 69)<br>**not shown** (p = 0.128; 67) | **not shown** (p = 0.662; 33)<br>**not shown** (p = 0.688; 33) | **not shown** (p = 0.813; 22)<br>**not shown** (p = 0.820; 22) |
 | `gk_touch_depth_m` | **shown** (p < 0.001; 72)<br>**shown** (p < 0.001; 70) | **not shown** (p = 0.301; 35)<br>**shown**† (p = 0.003; 35) | **open** (p = 0.019; 22)<br>**shown** (p < 0.001; 22) |
-| `gk_touch_lateral_m` | **open** (p = 0.009; 71)<br>**open** (p = 0.025; 69) | **not shown** (p = 0.901; 35)<br>**not shown** (p = 0.636; 35) | **not shown** (p = 0.537; 22)<br>**not shown** (p = 0.307; 22) |
+| `gk_touch_lateral_m` | **open** (p = 0.007; 72)<br>**open**† (p = 0.005; 70) | **not shown** (p = 0.629; 35)<br>**not shown** (p = 0.281; 35) | **not shown** (p = 0.460; 22)<br>**not shown** (p = 0.351; 22) |
 | `gk_touch_nearest_attacker_m` | **shown** (p < 0.001; 72)<br>**shown** (p < 0.001; 70) | **not shown**† (p = 0.064; 35)<br>**not shown** (p = 0.089; 35) | **not shown** (p = 0.323; 22)<br>**not shown** (p = 0.112; 22) |
 | `gk_touch_n_attackers_within_2m` | **not shown** (p = 0.458; 72)<br>**not shown** (p = 0.677; 70) | **not shown** (p = 0.860; 35)<br>**not shown** (p = 0.165; 35) | **open**† (p = 0.058; 22)<br>**open** (p = 0.044; 22) |
-| `gk_change_depth_m` | **shown** (p < 0.001; 63)<br>**shown** (p < 0.001; 62) | **not shown** (p = 0.992; 31)<br>**not shown** (p = 0.294; 31) | **shown** (p < 0.001; 22)<br>**shown** (p = 0.002; 22) |
-| `gk_change_lateral_m` | **open** (p = 0.008; 63)<br>**open** (p = 0.009; 62) | **not shown** (p = 0.458; 31)<br>**not shown** (p = 0.402; 31) | **not shown** (p = 0.314; 22)<br>**not shown** (p = 0.239; 22) |
-| `gk_displacement_m` | **not shown** (p = 0.235; 63)<br>**not shown**† (p = 0.067; 62) | **not shown** (p = 0.946; 31)<br>**not shown** (p = 0.544; 31) | **open** (p = 0.045; 22)<br>**open** (p = 0.013; 22) |
+| `gk_change_depth_m` | **shown** (p < 0.001; 64)<br>**shown** (p < 0.001; 63) | **not shown** (p = 0.993; 31)<br>**not shown** (p = 0.464; 31) | **shown**† (p = 0.003; 22)<br>**shown**† (p = 0.004; 22) |
+| `gk_change_lateral_m` | **shown**† (p = 0.003; 64)<br>**shown**† (p = 0.004; 63) | **not shown** (p = 0.448; 31)<br>**not shown** (p = 0.321; 31) | **not shown** (p = 0.152; 22)<br>**not shown** (p = 0.140; 22) |
+| `gk_displacement_m` | **not shown** (p = 0.221; 64)<br>**open** (p = 0.044; 63) | **not shown** (p = 0.946; 31)<br>**not shown** (p = 0.589; 31) | **not shown** (p = 0.132; 22)<br>**open** (p = 0.010; 22) |
 
 - `gk_touch_depth_m` inside one season of the team has another word in each reading. The first one leads, so this memo claims
   nothing from it.
 - **What "not shown" inside one season of the team is worth.** On made values that leg misses a keeper effect of 0.04 of the
-  variance in 46 of 100 runs when the corners of a match are alike, and in 6 of 100 when they are not.
+  variance in 46 of 100 runs when the corners of a match are alike, and in 6 of 100 when they are not. These rates were
+  counted for the first run.
 - `gk_intervention` is not asked here. A corner with no intervention is missing and not `False` (ADR-151).
 
 ### StatsBomb
@@ -150,10 +157,71 @@ of the players seen. The first reading is the main one, because a filter that th
 
 **Beside the words.** The result file also has the means of `gk_change_depth_m`, `gk_setup_lateral_m` and
 `gk_change_lateral_m` with their t statistic, and the correlation of two halves of the matches of a keeper. Both describe
-and get no word. For the main claim the two halves correlate at 0.36 with all readings, 0.60 without the marks and 0.32
+and get no word. For the main claim the two halves correlate at 0.36 with all readings, 0.60 without the marks and 0.35
 without the Premier League 2024/25. A difference between teams gives such a value too.
 
+## The first run and this one
+
+The main claim on SkillCorner, `gk_setup_depth_m`:
+
+| Reading | Leg | First run, 2026-12-25 | This run, 2026-12-29 |
+|---|---|---|---|
+| All readings, the main one | one way | **shown** (ICC 0.127, chance limit 0.009; p < 0.001; 68) | **shown** (ICC 0.126, chance limit 0.011; p < 0.001; 69) |
+| All readings, the main one | inside one season of the team | **shown** (ICC 0.008, chance limit -0.010; p = 0.002; 33) | **shown** (ICC 0.002, chance limit -0.010; p = 0.003; 33) |
+| All readings, the main one | another season | **shown** (rank correlation 0.54; p = 0.004; 22) | **shown** (rank correlation 0.57; p = 0.003; 22) |
+| Without the marks | one way | **shown** (ICC 0.262, chance limit 0.011; p < 0.001; 66) | **shown** (ICC 0.258, chance limit 0.010; p < 0.001; 67) |
+| Without the marks | inside one season of the team | **shown** (ICC 0.019, chance limit -0.012; p < 0.001; 33) | **shown** (ICC 0.016, chance limit -0.011; p < 0.001; 33) |
+| Without the marks | another season | **shown** (rank correlation 0.67; p < 0.001; 22) | **shown** (rank correlation 0.69; p < 0.001; 22) |
+| Without the Premier League 2024/25 | one way | **shown** (ICC 0.168, chance limit 0.018; p < 0.001; 56) | **shown** (ICC 0.170, chance limit 0.018; p < 0.001; 57) |
+| Without the Premier League 2024/25 | inside one season of the team | **shown**† (ICC -0.001, chance limit -0.005; p = 0.039; 15) | **not shown** (ICC -0.010, chance limit -0.008; p = 0.078; 15) |
+| Without the Premier League 2024/25 | another season | too few (2) | too few (2) |
+
+The file has 299 words, and 5 of them changed. All 5 are of SkillCorner:
+
+| Column | Reading | Leg | First run | This run |
+|---|---|---|---|---|
+| `gk_change_lateral_m` | all readings | one way | open (p = 0.008) | **shown** (p = 0.003) |
+| `gk_displacement_m` | all readings | another season | open (p = 0.045) | **not shown** (p = 0.132) |
+| `gk_change_lateral_m` | without the marks | one way | open (p = 0.009) | **shown** (p = 0.004) |
+| `gk_displacement_m` | without the marks | one way | not shown (p = 0.067) | **open** (p = 0.044) |
+| `gk_setup_depth_m` | without the Premier League 2024/25 | inside one season of the team | shown (p = 0.039) | **not shown** (p = 0.078) |
+
+- **What differs in the readings of SkillCorner.** These columns have more readings. No reading went, and no old one has
+  another value. The three other columns at the first touch have the counts of the first run.
+
+  | Column | All readings: first run, this run | Without the marks: first run, this run |
+  |---|---|---|
+  | `gk_touch_lateral_m` | 5,230, 6,050 | 4,576, 5,166 |
+  | `gk_setup_depth_m` | 4,325, 4,524 | 4,078, 4,254 |
+  | `gk_setup_lateral_m` | 4,325, 4,524 | 4,078, 4,254 |
+  | `gk_setup_n_attackers_within_2m` | 4,325, 4,524 | 4,078, 4,254 |
+  | `gk_setup_nearest_attacker_m` | 4,324, 4,522 | 4,077, 4,252 |
+  | `gk_change_depth_m` | 3,817, 3,959 | 3,645, 3,777 |
+  | `gk_change_lateral_m` | 3,817, 3,959 | 3,645, 3,777 |
+  | `gk_displacement_m` | 3,817, 3,959 | 3,645, 3,777 |
+
+  **Each of these new readings is at a kick that only the provider's estimate of the ball shows** (`kick_time_source` is
+  `kick_estimated`): 199 of 199 at the depth. This was counted after the run. The same count has each old reading of these
+  columns at a detected kick, in the 495 matches with a new reading. For the other 400 matches this holds by the code: the
+  first run read the action rows of 4.161.0, which have no estimated kick. The action rows have them since 4.164.0 (ADR-146).
+  So the depths of the first run are those at detected kicks alone. The code of the gates is the same in both runs, and the
+  199 depths are the whole difference in the data of the main claim.
+- **How exact these kicks are is not measured on SkillCorner,** which codes no kick. On Gradient Sports the same rule lies
+  within 0.5 s of the coded kick on 0.744 of 125 corners. The reading without the marks has 176 of the 199, because a mark
+  speaks of the place of the keeper and not of the kick.
+- **What differs between the runs:** the data sets, and the code of the library between the two commits. The actions and
+  frames of the first `corners` set are those of 4.161.0, and the ones of this run have the code of ADR-154. So each change
+  of the library between them is in the difference, and ADR-154 is not the reason of the new readings. Both runs read seen
+  keepers alone. Since 4.165.0 `add_corner_gk` gives an estimated keeper a place with a mark, and the script takes these
+  readings away (`readings_of_seen_keepers`). By the code, this keeps the rule of the first run.
+- **The other providers.** No word and no p of StatsBomb, Gradient Sports or DFL changed. `gk_intervention` of Gradient
+  Sports has 16 readings now, and before none (ADR-154). That is too few for each leg.
+- **There is no third run, and no limit changed.** The result file of the first run is in the history of this repository:
+  `metrics.json` at the commit `88700460` (sha256 `b9c74007449b9cbf`).
+
 ## What was known before the run
+
+**The whole result of the first run was known.** The rest of this section speaks of the first run.
 
 > The start depth of the keeper is the main claim because of an earlier analysis of the owner on one league season. 369 of the 895 SkillCorner matches of the memo are of that season. The analysis also read a part of the next season, by team, and 267 of the matches are of that one. So the answer of the memo on the difference between keepers, and on the same keeper in another season, is a repeat in part.
 
@@ -173,14 +241,16 @@ without the Premier League 2024/25. A difference between teams gives such a valu
 - **The keeper free of the team.** The leg inside one season compares keepers of one team, who mostly play in different
   months. A coach who changes inside a season, the zones of the defence and the opponents can still differ between them.
 - **A small effect.** See the rates beside the words above.
-- **The corners that the camera did not show.** 4,325 of the 8,551 SkillCorner corners have a depth at the kick with a named
+- **The corners that the camera did not show.** 4,524 of the 8,551 SkillCorner corners have a depth at the kick with a named
   keeper. Nobody checked if the others differ.
+- **How near an estimated kick is to the true one.** 199 of the 4,524 depths are at such a kick.
 - **One claim over providers.** The first touch and the depth do not mean the same with each provider. Nothing is pooled.
 - **A keeper who changes the team.** This would be the cleanest test, and 6 such keepers are too few.
 - **A ranking of keepers.** The memo names no keeper and ranks none.
 
 ## The run
 
-`scripts/validate_corner_gk.py` as a job of the campaign `scripts/hf_jobs/campaigns/xg_fit.toml` on commit `de6f6d73`, on
-2026-12-25 from 19:44:52Z to 20:04:30Z: 30 jobs, 0.99 job hours. Each of the 1,293 matches was read, and none is out.
-`metrics.json` here is the file of the run (sha256 `b9c74007449b9cbf`).
+`scripts/validate_corner_gk.py` as a job of the campaign `scripts/hf_jobs/campaigns/xg_fit.toml` on commit `2458e9dd`, on
+2026-12-29 from 14:40:25Z to 15:01:24Z: 36 jobs, 1.37 job hours. Three of the jobs ended before they read a match, because
+their storage did not open, and other jobs did their part. Each of the 1,293 matches was read, and none is out.
+`metrics.json` here is the file of the run (sha256 `9fa6ebf43b548383`).

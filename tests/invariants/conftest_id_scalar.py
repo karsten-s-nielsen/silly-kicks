@@ -567,6 +567,7 @@ def _converter_entries() -> list[IdScalarEntry]:
     import silly_kicks.spadl.gradientsports as gs_events
     import silly_kicks.spadl.metrica as metrica_events
     import silly_kicks.spadl.opta as opta_events
+    import silly_kicks.spadl.skillcorner as sc_events
     import silly_kicks.spadl.sportec as sportec_events
     import silly_kicks.spadl.statsbomb as sb_events
     import silly_kicks.spadl.wyscout as wyscout_events
@@ -575,6 +576,8 @@ def _converter_entries() -> list[IdScalarEntry]:
     from tests.spadl.test_gradientsports import _df_minimal_pass as gs_events_fixture
     from tests.spadl.test_metrica import _df_metrica_pass_by_gk
     from tests.spadl.test_opta import TestOptaPreserveNative
+    from tests.spadl.test_skillcorner_kick_point import _META as SC_META
+    from tests.spadl.test_skillcorner_kick_point import _pp as sc_possessions
     from tests.spadl.test_sportec import _df_minimal_pass as sportec_events_fixture
     from tests.spadl.test_statsbomb import _make_statsbomb_events
     from tests.spadl.test_wyscout import _make_pass_event
@@ -588,6 +591,10 @@ def _converter_entries() -> list[IdScalarEntry]:
     # digit-strings against an int scalar. Re-keying the fixture is honest -- provider ids are
     # opaque tokens, and a digit-string is as valid a DFL/Metrica id as any other.
     NUM_TEAM, NUM_GK = 5, 999
+
+    def _skillcorner_shot_then_keeper():
+        shot = {"ts": 10.0, "xs": 40.0, "ys": 0.0, "end_type": "shot", "player": 7}
+        return sc_possessions([shot, {"ts": 12.0, "xs": -50.0, "ys": 0.0, "team": "team_away", "player": NUM_GK}])
 
     def _wyscout_events():
         """A pass plus a GK aerial duel, so BOTH wyscout id-scalar axes are live at once.
@@ -639,14 +646,18 @@ def _converter_entries() -> list[IdScalarEntry]:
     return [
         # ---- events converters: `home_team_id` reaches `to_spadl_ltr` -> `ids_match` ----
         _e(
+            # BOTH id arguments, as metrica and sportec: a rebound is a save where its player is one of the keepers.
             "silly_kicks.spadl.gradientsports.convert_to_actions",
             lambda s: gs_events.convert_to_actions(
-                with_event_clock(gs_events_fixture()),  # kickoff + event_time (ADR-133)
-                home_team_id=s,
+                # kickoff + event_time (ADR-133)
+                with_event_clock(gs_events_fixture().assign(possession_event_type="RE")),
+                home_team_id=s[0],
                 home_team_start_left=True,
                 home_team_start_left_extratime=True,
+                goalkeeper_ids=s[1],
             ),
-            matched=100,  # the gradientsports fixture's own home team
+            matched=(100, {1}),  # the home team and the one player of the gradientsports fixture
+            mismatched=("100", {"1"}),
         ),
         _e(
             # BOTH id-scalar params at once (the `extract_xcross_features` tuple idiom), because
@@ -667,6 +678,14 @@ def _converter_entries() -> list[IdScalarEntry]:
             "silly_kicks.spadl.opta.convert_to_actions",
             lambda s: opta_events.convert_to_actions(TestOptaPreserveNative._events_with_extras(), home_team_id=s),
             matched=157,  # the opta fixture's own home team
+        ),
+        _e(
+            # The home team is a fact of the match file, so the keepers are the one id argument. The possession after
+            # the shot is a save where its player is one of them.
+            "silly_kicks.spadl.skillcorner.convert_to_actions",
+            lambda s: sc_events.convert_to_actions(_skillcorner_shot_then_keeper(), SC_META, goalkeeper_ids=s),
+            matched={NUM_GK},
+            mismatched={as_str(NUM_GK)},
         ),
         _e(
             "silly_kicks.spadl.sportec.convert_to_actions",
