@@ -14,7 +14,7 @@ from silly_kicks.spadl.schema import SKILLCORNER_SPADL_COLUMNS
 from silly_kicks.spadl.skillcorner import convert_to_actions
 from tests._skillcorner_sample import MATCH_IDS as _MATCH_IDS
 from tests._skillcorner_sample import SAMPLE_DIR as _SAMPLE_DIR
-from tests._skillcorner_sample import available_matches
+from tests._skillcorner_sample import available_matches, skillcorner_keepers
 from tests._skillcorner_sample import find_artifact as _find_artifact
 
 
@@ -42,22 +42,22 @@ def match_data(request):
 class TestSkillcornerE2E:
     def test_no_crash(self, match_data):
         events, meta, _mid = match_data
-        actions, _report = convert_to_actions(events, meta)
+        actions, _report = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         assert len(actions) > 0
 
     def test_schema_matches(self, match_data):
         events, meta, _mid = match_data
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         assert set(actions.columns) == set(SKILLCORNER_SPADL_COLUMNS.keys())
 
     def test_no_unrecognized_events(self, match_data):
         events, meta, mid = match_data
-        _, report = convert_to_actions(events, meta)
+        _, report = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         assert not report.has_unrecognized, f"Match {mid}: {report.unrecognized_counts}"
 
     def test_monotonic_time_per_period(self, match_data):
         events, meta, mid = match_data
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         for period in actions["period_id"].unique():
             times = actions[actions["period_id"] == period]["time_seconds"].dropna().values  # a restart can have none
             assert len(times) > 0 and all(times[i] <= times[i + 1] for i in range(len(times) - 1)), (
@@ -70,7 +70,7 @@ class TestSkillcornerE2E:
         # 2nd-half actions at 2700+ s and broke action<->frame linkage). Monotonicity alone
         # (above) passes on a continuous clock too, which is why this slipped through.
         events, meta, mid = match_data
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         for period in actions["period_id"].unique():
             first = actions[actions["period_id"] == period]["time_seconds"].min()
             assert first < 600.0, (
@@ -80,14 +80,14 @@ class TestSkillcornerE2E:
 
     def test_has_interceptions(self, match_data):
         events, meta, mid = match_data
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         interceptions = actions[actions["type_id"] == spadlconfig.actiontype_id["interception"]]
         # Every match should have some interceptions (from start_type)
         assert len(interceptions) > 0, f"Match {mid}: no interceptions"
 
     def test_coordinates_in_range(self, match_data):
         events, meta, mid = match_data
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))
         for col in ["start_x", "end_x"]:
             valid = actions[col].dropna()
             assert (valid >= 0.0).all(), f"Match {mid}: {col} below 0"

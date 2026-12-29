@@ -4,6 +4,9 @@ import pandas as pd
 import pytest
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
+from silly_kicks.spadl.skillcorner import convert_to_actions
+from tests.spadl.test_skillcorner_kick_point import _META, _pp
 
 
 class TestStartTypeInterceptions:
@@ -217,8 +220,6 @@ class TestKeeperSaves:
     """Spec section 4.2: shot -> opponent possession = keeper_save."""
 
     def test_shot_followed_by_opponent_produces_keeper_save(self):
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
@@ -231,21 +232,19 @@ class TestKeeperSaves:
                 "y_start": [2.0, 0.0],
             }
         )
-        result = infer_keeper_saves(pp)
+        result = infer_keeper_saves(pp, frozenset({"p15"}))
         assert len(result) == 1
         assert result.iloc[0]["type_id"] == spadlconfig.actiontype_id["keeper_save"]
         assert result.iloc[0]["player_id"] == "p15"
         assert result.iloc[0]["result_id"] == spadlconfig.result_id["success"]
 
     def test_shot_followed_by_goal_no_keeper_save(self):
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
                 "period": [1, 1],
                 "time_seconds": [25.0, 27.0],
-                "team_id": ["team_a", "team_a"],
+                "team_id": ["team_a", "team_b"],
                 "player_id": ["p1", "p2"],
                 "end_type": ["shot", "pass"],
                 "game_interruption_after": ["goal_for", None],
@@ -253,12 +252,10 @@ class TestKeeperSaves:
                 "y_start": [2.0, 3.0],
             }
         )
-        result = infer_keeper_saves(pp)
+        result = infer_keeper_saves(pp, frozenset({"p2"}))
         assert len(result) == 0
 
     def test_shot_followed_by_same_team_no_keeper_save(self):
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
@@ -271,13 +268,11 @@ class TestKeeperSaves:
                 "y_start": [2.0, 3.0],
             }
         )
-        result = infer_keeper_saves(pp)
+        result = infer_keeper_saves(pp, frozenset({"p2"}))
         assert len(result) == 0
 
     def test_goal_kick_against_no_keeper_save(self):
         """goal_kick_against = shot missed wide/over bar -- not a save."""
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
@@ -291,13 +286,11 @@ class TestKeeperSaves:
                 "y_start": [2.0, 0.0],
             }
         )
-        result = infer_keeper_saves(pp)
+        result = infer_keeper_saves(pp, frozenset({"p15"}))
         assert len(result) == 0
 
-    def test_corner_for_produces_keeper_save(self):
-        """corner_for after shot = deflected behind goal line -- plausible save."""
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
+    def test_corner_for_no_keeper_save(self):
+        """corner_for after shot = the next possession is after the corner, so it is no sign of a save."""
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
@@ -311,8 +304,8 @@ class TestKeeperSaves:
                 "y_start": [2.0, 0.0],
             }
         )
-        result = infer_keeper_saves(pp)
-        assert len(result) == 1
+        result = infer_keeper_saves(pp, frozenset({"p15"}))
+        assert len(result) == 0
 
     @pytest.mark.parametrize(
         "gi_after_val",
@@ -324,8 +317,6 @@ class TestKeeperSaves:
     )
     def test_non_save_gi_after_excluded(self, gi_after_val):
         """gi_after values that indicate non-save outcomes produce no keeper_save."""
-        from silly_kicks.spadl._skillcorner_inference import infer_keeper_saves
-
         pp = pd.DataFrame(
             {
                 "event_id": ["pp_1", "pp_2"],
@@ -339,5 +330,50 @@ class TestKeeperSaves:
                 "y_start": [2.0, 0.0],
             }
         )
-        result = infer_keeper_saves(pp)
+        result = infer_keeper_saves(pp, frozenset({"p15"}))
         assert len(result) == 0
+
+
+@pytest.mark.parametrize(
+    ("change", "saves"),
+    [
+        pytest.param({}, 1, id="a keeper"),
+        pytest.param({"player_id": ["p1", "p16"]}, 0, id="an outfield player"),
+        pytest.param({"game_interruption_after": ["corner_for", None]}, 0, id="after a corner"),
+        pytest.param({"period": [1, 2]}, 0, id="in the next period"),
+    ],
+)
+def test_an_inferred_save_is_of_a_keeper(change, saves):
+    possessions = {
+        "period": [1, 1],
+        "time_seconds": [25.0, 27.0],
+        "team_id": ["team_a", "team_b"],
+        "player_id": ["p1", "p15"],
+        "end_type": ["shot", "pass"],
+        "game_interruption_after": [None, None],
+        "x_start": [30.0, -40.0],
+        "y_start": [2.0, 0.0],
+    }
+    got = infer_keeper_saves(pd.DataFrame(possessions | change), frozenset({"p15"}))
+    assert len(got) == saves
+    for save in got.to_dict("records"):
+        assert save["bodypart_id"] == spadlconfig.bodypart_id["other"]
+        assert (save["result_id"], save["player_id"]) == (spadlconfig.result_id["success"], "p15")
+
+
+@pytest.mark.parametrize(
+    ("start_type", "keeper", "types"),
+    [
+        (None, "p15", ["shot", "keeper_save", "dribble", "pass"]),
+        (None, "p1", ["shot", "pass"]),
+        ("recovery", "p15", ["shot", "interception", "keeper_save", "dribble", "pass"]),
+        ("recovery", "p1", ["shot", "interception", "dribble", "pass"]),
+    ],
+)
+def test_a_derived_dribble_goes_with_its_save_where_the_shot_is_before_it(start_type, keeper, types):
+    """The dribble is the way from the last action of the team to its kick. An action before the save keeps it."""
+    shot = {"ts": 10.0, "te": 11.0, "xs": 30.0, "ys": 0.0, "xe": 40.0, "end_type": "shot", "player": "p1"}
+    away = {"ts": 13.0, "te": 16.0, "xs": -50.0, "ys": 0.0, "xe": -38.0, "ye": 4.0, "team": "team_away"}
+    away |= {"player": "p15", "start_type": start_type}
+    actions, _ = convert_to_actions(_pp([shot, away]), _META, goalkeeper_ids={keeper})
+    assert actions["type_id"].map(dict(enumerate(spadlconfig.actiontypes))).tolist() == types

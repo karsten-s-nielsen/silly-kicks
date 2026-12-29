@@ -18,9 +18,9 @@ from tests.spadl._gs_clock import with_event_clock
 _REQUIRED_COLS = sorted(gs_mod.EXPECTED_INPUT_COLUMNS | {"time_seconds"})
 
 
-def _gs_convert(events, *args, **kwargs):
+def _gs_convert(events, *args, goalkeeper_ids=(1, 12), **kwargs):
     """``convert_to_actions`` on the builder frame with the possession-event clock (``tests/spadl/_gs_clock.py``)."""
-    return gs_mod.convert_to_actions(with_event_clock(events), *args, **kwargs)
+    return gs_mod.convert_to_actions(with_event_clock(events), *args, goalkeeper_ids=goalkeeper_ids, **kwargs)
 
 
 _SYNTHETIC_FIXTURE = Path(__file__).parent.parent / "datasets" / "gradientsports" / "synthetic_match.json"
@@ -57,6 +57,7 @@ def _load_synthetic_events() -> pd.DataFrame:
                 "ball_x": ball.get("x"),
                 "ball_y": ball.get("y"),
                 "body_type": pe.get("bodyType"),
+                "initial_body_type": (ev.get("initialTouch") or {}).get("initialBodyType"),
                 "ball_height_type": pe.get("ballHeightType"),
                 "pass_outcome_type": pe.get("passOutcomeType"),
                 "pass_type": pe.get("passType"),
@@ -71,6 +72,7 @@ def _load_synthetic_events() -> pd.DataFrame:
                 "shot_initial_height_type": pe.get("shotInitialHeightType"),
                 "save_height_type": pe.get("saveHeightType"),
                 "save_rebound_type": pe.get("saveReboundType"),
+                "keeper_player_id": pe.get("keeperPlayerId"),
                 "carry_type": pe.get("carryType"),
                 "ball_carry_outcome": pe.get("ballCarryOutcome"),
                 "carry_intent": pe.get("carryIntent"),
@@ -84,7 +86,6 @@ def _load_synthetic_events() -> pd.DataFrame:
                 "tackle_attempt_type": pe.get("tackleAttemptType"),
                 "clearance_outcome_type": pe.get("clearanceOutcomeType"),
                 "rebound_outcome_type": pe.get("reboundOutcomeType"),
-                "keeper_touch_type": pe.get("keeperTouchType"),
                 "touch_outcome_type": pe.get("touchOutcomeType"),
                 "touch_type": pe.get("touchType"),
                 "foul_type": f0.get("foulType"),
@@ -241,12 +242,13 @@ class TestGradientsportsRequiredColumns:
                 events,
                 home_team_id=100,
                 home_team_start_left=True,
+                goalkeeper_ids={1},
             )
 
     def test_time_seconds_is_not_required(self):
         # ADR-133: the output time is event_time - kickoff; the input startGameClock is not read.
         events = with_event_clock(_df_minimal_pass()).drop(columns=["time_seconds"])
-        actions, _ = gs_mod.convert_to_actions(events, home_team_id=100, home_team_start_left=True)
+        actions, _ = gs_mod.convert_to_actions(events, home_team_id=100, home_team_start_left=True, goalkeeper_ids={1})
         assert actions["time_seconds"].tolist() == pytest.approx([10.5])
 
 
@@ -711,39 +713,20 @@ class TestGradientsportsShotOutcomeRegression:
 
 
 class TestGradientsportsRebound:
-    """RE events disambiguate by keeper_touch_type → keeper_save / keeper_pick_up."""
+    """RE events: a rebound of a keeper is a save, a rebound of another player an interception."""
 
-    def test_rebound_default_is_keeper_save(self):
+    @pytest.mark.parametrize(("player", "type_name"), [(1, "keeper_save"), (2, "interception")])
+    def test_the_type_of_a_rebound_comes_from_its_player(self, player, type_name):
         df = _df_minimal_pass()
+        df.loc[0, "player_id"] = player
         df.loc[0, "possession_event_type"] = "RE"
-        df.loc[0, "keeper_touch_type"] = None
         actions, _ = _gs_convert(
             df,
             home_team_id=100,
             home_team_start_left=True,
             home_team_start_left_extratime=True,
         )
-        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id["keeper_save"]
-
-    def test_rebound_catch_class_is_keeper_pick_up(self):
-        """Catch-class keeper_touch_type → keeper_pick_up.
-
-        NOTE: The exact Gradient Sports keeper_touch_type code letters are not enumerated
-        by the spec; the test uses "C" as a placeholder catch code matching
-        the catch_class set in gradientsports.py. If the synthetic match generator
-        (Task 19) authors a different vocabulary, update this code AND the
-        catch_class set in gradientsports.py simultaneously.
-        """
-        df = _df_minimal_pass()
-        df.loc[0, "possession_event_type"] = "RE"
-        df.loc[0, "keeper_touch_type"] = "C"
-        actions, _ = _gs_convert(
-            df,
-            home_team_id=100,
-            home_team_start_left=True,
-            home_team_start_left_extratime=True,
-        )
-        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id["keeper_pick_up"]
+        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id[type_name]
 
 
 class TestGradientsportsTackle:
@@ -987,6 +970,7 @@ class TestGradientsportsExclusions:
 
     def test_otb_plus_it_excluded(self):
         df = _df_minimal_pass()
+        df.loc[0, "player_id"] = 2  # a receipt of an outfield player
         df.loc[0, "possession_event_type"] = "IT"
         actions, report = _gs_convert(
             df,
@@ -1567,17 +1551,19 @@ class TestGradientsportsOwnGoalCapture:
         assert actions.iloc[0]["team_id"] == 100
         assert actions.iloc[0]["player_id"] == 7
 
-    def test_re_without_g_still_keeper_save(self):
+    @pytest.mark.parametrize(("player", "type_name"), [(1, "keeper_save"), (2, "interception")])
+    def test_re_without_g_is_no_own_goal(self, player, type_name):
         df = _df_minimal_pass()
+        df.loc[0, "player_id"] = player
         df.loc[0, "possession_event_type"] = "RE"
         df.loc[0, "shot_outcome_type"] = None
         actions, _ = _gs_convert(df, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True)
-        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id["keeper_save"]
+        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id[type_name]
 
 
 class TestGradientsportsOwnGoalTripwire:
     """Component 1 tripwire: an RE+G owngoal must sit in the conceding team's OWN half (post-LTR);
-    else WARN + revert to keeper_save/fail. (start_x mapping verified: ball_x -45 -> 7.5 own half;
+    else WARN + the type and result of a rebound of its player. (start_x mapping verified: ball_x -45 -> 7.5 own half;
     +45 -> 97.5 attacking half, for team 100 / period 1 / start_left=True.)"""
 
     def _re_g(self, ball_x):
@@ -1589,14 +1575,16 @@ class TestGradientsportsOwnGoalTripwire:
         df["nonEvent"] = [False]  # silence the Component-4 absent-column warning
         return df
 
-    def test_re_g_in_attacking_half_reverts_with_warning(self):
+    @pytest.mark.parametrize(("player", "type_name"), [(1, "keeper_save"), (2, "interception")])
+    def test_re_g_in_attacking_half_reverts_with_warning(self, player, type_name):
         df = self._re_g(ball_x=45.0)  # -> start_x 97.5 (attacking half) -> revert
-        with pytest.warns(UserWarning, match="own-goal"):
+        df.loc[0, "player_id"] = player
+        with pytest.warns(UserWarning, match=f"own-goal.*{type_name}/fail"):
             actions, _ = _gs_convert(
                 df, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True
             )
         assert actions.iloc[0]["result_id"] == spadlconfig.result_id["fail"]
-        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id["keeper_save"]
+        assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id[type_name]
 
     def test_re_g_in_own_half_kept_as_owngoal_no_warning(self, recwarn):
         df = self._re_g(ball_x=-45.0)  # -> start_x 7.5 (own half) -> kept
@@ -1816,6 +1804,7 @@ class TestGradientsportsPreserveNative:
             home_team_start_left=True,
             home_team_start_left_extratime=True,
             preserve_native=["native_tag"],
+            goalkeeper_ids={1},
         )
         assert len(actions) == 0
         assert "native_tag" in actions.columns

@@ -20,6 +20,7 @@ from silly_kicks.spadl.skillcorner import convert_to_actions
 
 _HOME, _AWAY = 1, 2
 _META = {"id": 7, "pitch_length": 105, "pitch_width": 68, "home_team": {"id": _HOME}}
+_KEEPERS = {10 * _HOME, 10 * _AWAY}  # the one player of each team
 _TYPE = spadlconfig.actiontype_id
 
 
@@ -76,7 +77,7 @@ def _frames(ball, *, periods=(1,), undetected=()):
 
 
 def _actions(possessions, frames=None):
-    return convert_to_actions(pd.DataFrame(possessions), _META, frames=frames)[0]
+    return convert_to_actions(pd.DataFrame(possessions), _META, goalkeeper_ids=_KEEPERS, frames=frames)[0]
 
 
 def _corners(possessions, frames):
@@ -468,7 +469,7 @@ def test_the_corners_of_the_actions_come_with_a_warning(recwarn):
 def test_the_inputs_stay_as_they_are(undetected):
     events, frames = pd.DataFrame(_GAP), _frames({(150, 180): (104.6, 0.4)}, undetected=undetected)
     before = events.copy(deep=True), frames.copy(deep=True)
-    convert_to_actions(events, _META, frames=frames)
+    convert_to_actions(events, _META, goalkeeper_ids=_KEEPERS, frames=frames)
     pd.testing.assert_frame_equal(events, before[0])
     pd.testing.assert_frame_equal(frames, before[1])
 

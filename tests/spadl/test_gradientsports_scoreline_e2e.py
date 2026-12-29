@@ -43,7 +43,7 @@ def test_nonevent_filter_drops_disallowed_goal_g3853():
 
 def test_real_own_goals_captured_through_converter_no_tripwire_warn():
     # The ONLY real-coordinate validation of the tripwire inequality. A backwards inequality would
-    # revert all 3 real own goals (keeper_save/fail) + WARN; filter to the tripwire message so
+    # revert all 3 real own goals (interception/fail) + WARN; filter to the tripwire message so
     # unrelated UserWarnings (e.g. ET filtering) don't false-fail.
     from silly_kicks.spadl import config as spadlconfig
 

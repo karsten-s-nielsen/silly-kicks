@@ -26,8 +26,16 @@ from silly_kicks.ingest.statsbomb import read_statsbomb_match
 from silly_kicks.ingest.wyscout import read_wyscout_matches
 from silly_kicks.providers import sportec as dfl
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl import (
+    add_names,
+    gradientsports,
+    skillcorner,
+    sportec,
+    statsbomb,
+    use_tackle_winner_as_actor,
+    wyscout,
+)
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.spadl import gradientsports, skillcorner, sportec, statsbomb, use_tackle_winner_as_actor, wyscout
 from silly_kicks.spadl._goals import match_goal_counts
 from silly_kicks.spadl.schema import (
     GRADIENTSPORTS_SPADL_COLUMNS,
@@ -38,6 +46,7 @@ from silly_kicks.spadl.schema import (
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
 from tests._sb_raw import flatten_events, parse_metadata
+from tests._skillcorner_sample import skillcorner_keepers
 from tests._typed_matches import FILES, by_event, dfl_events_with_final_whistle, dfl_slice_with_false_mark, tables
 from tests.ingest.wyscout import test_wy_tables as wy
 
@@ -56,7 +65,8 @@ _EVENT_TABLES = (
 
 def _from_the_file(events_path) -> pd.DataFrame:
     meta = json.loads(_SC["metadata"].read_text(encoding="utf-8"))
-    return skillcorner.convert_to_actions(pd.read_csv(events_path, low_memory=False), meta)[0]
+    events = pd.read_csv(events_path, low_memory=False)
+    return skillcorner.convert_to_actions(events, meta, goalkeeper_ids=skillcorner_keepers(meta))[0]
 
 
 def test_the_actions_are_the_converters_to_the_last_bit():
@@ -154,6 +164,7 @@ def _gs_from_the_file() -> pd.DataFrame:
         home_team_id=int(meta["homeTeam"]["id"]),
         home_team_start_left=bool(meta.get("homeTeamStartLeft", True)),
         home_team_start_left_extratime=meta.get("homeTeamStartLeftExtraTime"),
+        goalkeeper_ids={int(r["player"]["id"]) for r in roster if r["positionGroupType"] == "GK"},
     )[0]
 
 
@@ -458,18 +469,60 @@ def test_each_text_column_of_the_actions_has_the_dtype_object(provider):
         assert {c: str(actions[c].dtype) for c in text if actions[c].dtype != object} == {}
 
 
-def _gs_tables_with_a_challenge(folder: Path) -> Mapping[str, pa.Table]:
-    """The made Gradient Sports match, with one home pass in play (``OTB``) made a challenge that an away actor wins."""
+def _gs_tables(folder: Path, change) -> Mapping[str, pa.Table]:
+    """The made Gradient Sports match. ``change`` gets one home pass in play (``OTB``) and the event after it."""
     files = FILES["gradientsports"]
     events = json.loads(files["events"].read_text(encoding="utf-8"))
-    away = to_actions(tables("gradientsports")).query("team_id == '200'")["player_id"].iloc[0]
-    carried = next(e for e in events if e["gameEvents"]["gameEventType"] == "OTB" and e["gameEvents"]["teamId"] == 100)
-    carried["possessionEvents"].update(
-        possessionEventType="CH", challengerPlayerId=int(away), challengeWinnerPlayerId=int(away)
-    )
+    home = (e["gameEvents"]["gameEventType"] == "OTB" and e["gameEvents"]["teamId"] == 100 for e in events)
+    at = list(home).index(True)
+    change(events[at], events[at + 1])
     path = folder / "events.json"
     path.write_text(json.dumps(events), encoding="utf-8")
     return read_gradientsports_match(files["metadata"], files["roster"], None, events_path=path).tables
+
+
+def _gs_tables_with_a_challenge(folder: Path) -> Mapping[str, pa.Table]:
+    """The pass is a challenge that an away actor wins."""
+    away = int(to_actions(tables("gradientsports")).query("team_id == '200'")["player_id"].iloc[0])
+
+    def challenge(carried, _):
+        carried["possessionEvents"].update(
+            possessionEventType="CH", challengerPlayerId=away, challengeWinnerPlayerId=away
+        )
+
+    return _gs_tables(folder, challenge)
+
+
+def _gs_tables_with_a_save(folder: Path) -> Mapping[str, pa.Table]:
+    """The pass is a saved shot that names the away keeper, and the next event is the receipt of that keeper."""
+
+    def save(shot, receipt):
+        shot["possessionEvents"].update(possessionEventType="SH", shotOutcomeType="S", keeperPlayerId=2001)
+        receipt["gameEvents"].update(teamId=200, playerId=2001)
+        receipt["possessionEvents"].update(possessionEventType="IT")
+
+    return _gs_tables(folder, save)
+
+
+@pytest.mark.parametrize(
+    ("made", "count"),
+    [
+        pytest.param(_gs_tables_with_a_save, 1, id="gradientsports"),
+        pytest.param(lambda _: tables("skillcorner"), 3, id="skillcorner"),
+    ],
+)
+def test_the_keepers_of_the_table_reach_the_converter(tmp_path, made, count):
+    given = made(tmp_path)
+    players = given["players"]
+    saves = add_names(to_actions(given)).query("type_name == 'keeper_save'")
+    assert saves["result_name"].tolist() == ["success"] * count
+    assert set(saves["player_id"]) <= set(players.filter(players["is_goalkeeper"])["player_id"].to_pylist())
+    at = players.column_names.index("is_goalkeeper")
+    nobody = players.set_column(at, players.schema.field(at), pa.array([False] * len(players)))
+    with pytest.warns(UserWarning, match="goalkeeper_ids") as seen:
+        actions = add_names(to_actions({**given, "players": nobody}))
+    assert len([w for w in seen if "goalkeeper_ids" in str(w.message)]) == 1
+    assert "keeper_save" not in set(actions["type_name"])
 
 
 def test_the_gradientsports_tackle_ids_have_the_form_of_the_actors(tmp_path):

@@ -19,6 +19,7 @@ import pandas as pd
 from silly_kicks.spadl import skillcorner
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
 from silly_kicks.tracking.utils import link_actions_to_frames
+from tests._skillcorner_sample import skillcorner_keepers
 from tests._typed_matches import FILES, frames
 
 _TOL_M = 3.0  # action coord is the event tracker point; ~m tolerance
@@ -55,7 +56,9 @@ def _y_identity_residuals(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Dat
 
 def test_skillcorner_event_anchored_y_identity_both_teams():
     metadata = json.loads(FILES["skillcorner"]["metadata"].read_text(encoding="utf-8"))
-    actions, _ = skillcorner.convert_to_actions(pd.read_csv(FILES["skillcorner"]["events"]), metadata)
+    actions, _ = skillcorner.convert_to_actions(
+        pd.read_csv(FILES["skillcorner"]["events"]), metadata, goalkeeper_ids=skillcorner_keepers(metadata)
+    )
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="link_actions_to_frames")  # the tracking is a part of the match
         res = _y_identity_residuals(actions, frames("skillcorner"))

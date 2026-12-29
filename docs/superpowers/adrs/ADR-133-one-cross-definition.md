@@ -104,3 +104,10 @@ on 86,067 possession events; the SkillCorner kick a median 1.15 m from the raw e
 - Set-piece types stay provider-dependent in this release: the rule re-types open play only.
 - The SkillCorner label rate stays 1.23 times the GS rate with native timing; the cause is not found.
 - Whether the ADR-132 per-provider gates pass needs the refit; this release does not show it.
+
+## Amendment (2026-12-28): the keeper actions come before the delivery rule
+
+The delivery rule reads the next on-ball action. On Gradient Sports a save, a claim or a pick-up of a keeper can now be
+that action (ADR-154). A pass that ends at one gets its end at the place of the keeper's touch, so a wide pass into the
+box can become a `cross`. On SkillCorner the inferred saves of players who are no keeper go, and no type of another
+action changed on the sample.

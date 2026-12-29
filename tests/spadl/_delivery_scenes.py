@@ -455,7 +455,8 @@ def _skillcorner_meta() -> dict:
     return json.loads((_DATASETS / "skillcorner" / "match_metadata.json").read_text())
 
 
-#: Per converter: (native scene, home_starts_left) -> SPADL actions, with the scene's fixed arguments.
+#: Per converter: (native scene, home_starts_left) -> SPADL actions, with the scene's fixed arguments. The keeper is
+#: the player of the goal kick, event 6.
 _RUNS: dict[str, Callable[..., pd.DataFrame]] = {
     "statsbomb": lambda ev, hsl=True: _spadl("statsbomb").convert_to_actions(ev, home_team_id=100)[0],
     "opta": lambda ev, hsl=True: _spadl("opta").convert_to_actions(ev, home_team_id=10)[0],
@@ -467,9 +468,11 @@ _RUNS: dict[str, Callable[..., pd.DataFrame]] = {
         ev, home_team_id="T-HOME", home_team_start_left=hsl
     )[0],
     "gradientsports": lambda ev, hsl=True: _spadl("gradientsports").convert_to_actions(
-        ev, home_team_id=100, home_team_start_left=hsl, home_team_start_left_extratime=hsl
+        ev, home_team_id=100, home_team_start_left=hsl, home_team_start_left_extratime=hsl, goalkeeper_ids={1006}
     )[0],
-    "skillcorner": lambda ev, hsl=True: _spadl("skillcorner").convert_to_actions(ev, _skillcorner_meta())[0],
+    "skillcorner": lambda ev, hsl=True: _spadl("skillcorner").convert_to_actions(
+        ev, _skillcorner_meta(), goalkeeper_ids={"p6"}
+    )[0],
     "kloppy": lambda ev, hsl=True: _spadl("kloppy").convert_to_actions(ev, game_id="scene")[0],
 }
 

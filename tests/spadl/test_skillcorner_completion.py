@@ -75,7 +75,7 @@ def test_converter_emits_valid_result_source():
     from silly_kicks.spadl.skillcorner import convert_to_actions
 
     events, meta = _load_basic()
-    actions, _ = convert_to_actions(events, meta)
+    actions, _ = convert_to_actions(events, meta, goalkeeper_ids={"p5", "p13"})
     assert "result_source" in actions.columns
     assert set(actions["result_source"].dropna().unique()) <= {"native", "inferred", "stopgap"}
 
@@ -87,7 +87,7 @@ def test_native_pass_outcome_overrides_stopgap_and_preserves_explicit_results():
     from silly_kicks.spadl.skillcorner import convert_to_actions
 
     events, meta = _load_basic()
-    base, _ = convert_to_actions(events, meta)
+    base, _ = convert_to_actions(events, meta, goalkeeper_ids={"p5", "p13"})
     base_native = int((base["result_source"] == "native").sum())  # clearance/foul/shot only
 
     ev2 = events.copy()
@@ -96,7 +96,7 @@ def test_native_pass_outcome_overrides_stopgap_and_preserves_explicit_results():
         index=ev2.index,
         dtype=object,
     )
-    inj, _ = convert_to_actions(ev2, meta)
+    inj, _ = convert_to_actions(ev2, meta, goalkeeper_ids={"p5", "p13"})
 
     # pass rows promoted stopgap -> native
     assert int((inj["result_source"] == "native").sum()) > base_native

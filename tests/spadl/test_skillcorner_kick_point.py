@@ -22,6 +22,7 @@ from silly_kicks.spadl.skillcorner import convert_to_actions
 
 _META = json.loads((Path(__file__).parent.parent / "datasets" / "skillcorner" / "match_metadata.json").read_text())
 _ID = spadlconfig.actiontype_id
+_KEEPERS = {"p0", "p1"}  # the players of the first two rows, where a row names no other
 
 
 def _clock(seconds: float) -> str:
@@ -62,7 +63,7 @@ def _pp(rows: list[dict]) -> pd.DataFrame:
 
 
 def _convert(rows: list[dict]) -> pd.DataFrame:
-    actions, _ = convert_to_actions(_pp(rows), _META)
+    actions, _ = convert_to_actions(_pp(rows), _META, goalkeeper_ids=_KEEPERS)
     return actions
 
 
@@ -77,7 +78,7 @@ def test_a_missing_end_column_raises(column):
     # The breaking input change of native event timing: the row is the action at the possession END.
     events = _pp([{"ts": 10.0, "te": 11.0, "xs": 30.0, "ys": 2.0}]).drop(columns=[column])
     with pytest.raises(ValueError, match=rf"missing column\(s\) \['{column}'\]"):
-        convert_to_actions(events, _META)
+        convert_to_actions(events, _META, goalkeeper_ids=_KEEPERS)
 
 
 def test_native_row_at_possession_end():
@@ -148,7 +149,7 @@ def test_missing_time_end_is_nan_not_time_start():
         {"ts": 13.0, "te": 14.0, "xs": 15.0, "ys": 0.0, "xe": 16.0, "ye": 0.0, "end_type": "possession_loss"},
     ]
     with pytest.warns(UserWarning, match=r"\b1\b.*time_end"):
-        actions, _ = convert_to_actions(_pp(rows), _META)
+        actions, _ = convert_to_actions(_pp(rows), _META, goalkeeper_ids=_KEEPERS)
     row = _native(actions, "0_0")
     assert np.isnan(row["time_seconds"])
     assert (row["start_x"], row["start_y"]) == pytest.approx((56.5, 36.0))
@@ -164,7 +165,7 @@ def test_nan_end_row_keeps_its_reception_order():
         {"ts": 16.0, "te": 17.0, "xs": 30.0, "ys": 6.0, "end_type": "possession_loss", "player": "p3"},
     ]
     with pytest.warns(UserWarning, match="time_end"):
-        actions, _ = convert_to_actions(_pp(rows), _META)
+        actions, _ = convert_to_actions(_pp(rows), _META, goalkeeper_ids=_KEEPERS)
     assert (_native(actions, "0_0")["end_x"], _native(actions, "0_0")["end_y"]) == pytest.approx((70.5, 40.0))
 
 

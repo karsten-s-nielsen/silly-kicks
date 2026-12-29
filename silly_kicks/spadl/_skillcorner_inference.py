@@ -23,7 +23,7 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id, ids_equal
+from silly_kicks.id_compat import canonical_id, ids_equal, ids_isin
 
 from . import config as spadlconfig
 from ._goals import goal_mask
@@ -388,8 +388,8 @@ def infer_goals(
     return end, table
 
 
-def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
-    """Infer keeper saves from shot -> opponent-possession sequences.
+def infer_keeper_saves(pp: pd.DataFrame, goalkeeper_ids: frozenset[int | str]) -> pd.DataFrame:
+    """Infer a save where a keeper of the other team has the next possession after a shot, with nothing between.
 
     Parameters
     ----------
@@ -398,6 +398,8 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
         Required columns: ``period``, ``time_seconds``, ``team_id``,
         ``player_id``, ``end_type``, ``x_start``, ``y_start``.
         Optional: ``game_interruption_after``.
+    goalkeeper_ids : frozenset of int or str
+        The keepers of the match.
 
     Returns
     -------
@@ -406,9 +408,8 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
 
     Notes
     -----
-    Keeper save is attributed to whoever starts the next possession, which is
-    typically an outfield player (e.g. CB taking the goal kick), NOT the actual
-    GK. This is a data limitation -- SkillCorner does not tag saves natively.
+    SkillCorner names no save, and no field says that a keeper touched the shot. A save that goes out for a corner is
+    not in the rows. The time from the shot to the next possession has no limit.
     """
     rows: list[dict] = []
     end_types = pp["end_type"].to_numpy()
@@ -417,19 +418,13 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
     gia = (
         pp["game_interruption_after"].to_numpy() if "game_interruption_after" in pp.columns else np.full(len(pp), None)
     )
+    of_a_keeper = ids_isin(pp["player_id"], goalkeeper_ids).to_numpy()
 
     for i in range(len(pp) - 1):
-        if end_types[i] != "shot":
+        # After an interruption (a goal, a miss, a corner, a foul, a throw-in) the next possession is not the save.
+        if end_types[i] != "shot" or not pd.isna(gia[i]):
             continue
-        # Only infer save for on-target shots: gi_after is NaN (plausible save)
-        # or corner_for (deflected behind goal line by GK/defender).
-        # Skip: goal_for (scored), goal_kick_against (missed wide/over bar),
-        # free_kick_against (foul), throw_in_* (unusual -- not a save).
-        if gia[i] == "goal_for":
-            continue
-        if not (pd.isna(gia[i]) or gia[i] == "corner_for"):
-            continue
-        if team_ids[i] == team_ids[i + 1]:
+        if not of_a_keeper[i + 1] or periods[i] != periods[i + 1] or team_ids[i] == team_ids[i + 1]:
             continue
 
         next_row = pp.iloc[i + 1]
@@ -445,7 +440,7 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
                 "end_y": float(next_row["y_start"]),
                 "type_id": spadlconfig.actiontype_id["keeper_save"],
                 "result_id": spadlconfig.result_id["success"],
-                "bodypart_id": spadlconfig.bodypart_id["foot"],
+                "bodypart_id": spadlconfig.bodypart_id["other"],
                 "action_provenance": "derived",
             }
         )

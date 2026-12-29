@@ -696,7 +696,7 @@ class TestFramesKwargNanSafety:
 
 
 # --- a keeper action of an outfield player ---------------------------------------------------------
-# Gradient Sports and SkillCorner actions hold a keeper_save of a player who is not the keeper.
+# The actions of a caller can hold one: those of Gradient Sports and SkillCorner did up to 4.165.0.
 
 _KEEPER, _OUTFIELD = 999, 205
 
