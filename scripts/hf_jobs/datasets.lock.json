@@ -1,6 +1,6 @@
 {
   "corners": {
-    "generation": "60abc1a34f56117f",
+    "generation": "9547eedd116d4b17",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -129,9 +129,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-25T17:31:29+00:00",
+    "recorded_at": "2026-12-29T10:49:13+00:00",
     "repo": "karstenskyt/hf-refit-corners",
-    "revision": "2496ec0f914cec1e4d8e2793fc56cc6ef36c04f0",
+    "revision": "4ee4f0e3b8cbfaba0a05f649629d6797bf572a2e",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",
@@ -6801,7 +6801,7 @@
     "units_sha256": "5c662c4da0f11cb08f467819b55ff105e457913b122ece5535b64a296b8deff7"
   },
   "tc3": {
-    "generation": "d9866da1cc8e630a",
+    "generation": "770ea08a8abb82ae",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -7138,9 +7138,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-28T15:00:15+00:00",
+    "recorded_at": "2026-12-29T10:47:32+00:00",
     "repo": "karstenskyt/hf-refit-tc3",
-    "revision": "d1a15e4927df80a10cebbf37cbb92f55c78a5af2",
+    "revision": "556d0e524588c2ffbe7b471953589165eea65a89",
     "units": [
       {
         "game": "10502",
@@ -8058,9 +8058,9 @@
       "gradientsports": "str"
     },
     "public_ids": null,
-    "recorded_at": "2026-12-28T14:58:53+00:00",
+    "recorded_at": "2026-12-29T10:46:25+00:00",
     "repo": "karstenskyt/hf-refit-xcross-probe",
-    "revision": "192298018fa69a1c464b3c6d426aa53fce5ee5da",
+    "revision": "f3f738ef9e61b9de7559a8e148bebb00b792d835",
     "units": [
       {
         "game": "gradientsports-10502",
@@ -8075,7 +8075,7 @@
     ]
   },
   "xshot115": {
-    "generation": "4cbfeeade1a79c3d",
+    "generation": "1224730d2cd14a6b",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -8163,9 +8163,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-28T14:59:12+00:00",
+    "recorded_at": "2026-12-29T10:46:40+00:00",
     "repo": "karstenskyt/hf-refit-xshot115",
-    "revision": "351228da1e850c0f67660959132a94a2c7dc5006",
+    "revision": "471f6d49290061e697b9ed41a9e8fd6ed5facf03",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",
@@ -8745,7 +8745,7 @@
     ]
   },
   "xshot17": {
-    "generation": "f9f0b330d903b243",
+    "generation": "f6b04fc6ba794ff9",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -8833,9 +8833,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-28T14:58:58+00:00",
+    "recorded_at": "2026-12-29T10:46:29+00:00",
     "repo": "karstenskyt/hf-refit-xshot17",
-    "revision": "1f26aaf0a02dc463d22666fcbe6dfb49e1902bc9",
+    "revision": "872658a6125ffa16569449dc7e7866d420428332",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",
