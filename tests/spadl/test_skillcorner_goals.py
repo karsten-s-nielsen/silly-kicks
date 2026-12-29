@@ -9,7 +9,7 @@ from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, match_goal_counts, owngoal_mask
 from silly_kicks.spadl.skillcorner import convert_to_actions
 from silly_kicks.spadl.utils import add_restart_coordinates
-from tests.spadl.test_restart_kicks import _AWAY, _HOME, _META, _frames, _possession
+from tests.spadl.test_restart_kicks import _AWAY, _HOME, _KEEPERS, _META, _frames, _possession
 
 _NAME = dict(enumerate(spadlconfig.actiontypes))
 _TAKER = 10 * _HOME
@@ -33,7 +33,7 @@ def _attack(*, after=None, before=None, end_type="pass", home_score=0):
 
 def _goals(possessions, match):
     """The goals as ``[type, team, has a player, has a time]``, the count for each team, and all the types in order."""
-    actions, _ = convert_to_actions(pd.DataFrame(possessions), match)
+    actions, _ = convert_to_actions(pd.DataFrame(possessions), match, goalkeeper_ids=_KEEPERS)
     counts = {str(team): goals for team, goals in match_goal_counts(actions).items() if goals}
     rows = actions[goal_mask(actions) | (actions["result_id"] == spadlconfig.result_id["owngoal"])]
     kind = rows["type_id"].map(_NAME)
@@ -84,7 +84,7 @@ def test_a_goal_with_no_shot_is_a_row_with_no_place_and_no_time(trace):
     goals, counts, kinds = _goals(possessions, _match(1, 0))
     assert goals == [["shot", str(_HOME), True, False]]
     assert counts == {str(_HOME): 1} and kinds == (["pass", "shot", "pass"] if trace else ["pass", "pass", "shot"])
-    actions, _ = convert_to_actions(pd.DataFrame(possessions), _match(1, 0))
+    actions, _ = convert_to_actions(pd.DataFrame(possessions), _match(1, 0), goalkeeper_ids=_KEEPERS)
     places = add_restart_coordinates(actions).loc[actions["time_seconds"].isna()]
     assert places[["start_x", "start_y", "end_x", "end_y"]].isna().all(axis=None)
     assert places[["enriched_end_x", "enriched_end_y"]].isna().all(axis=None)  # not the place of the kick-off
@@ -128,7 +128,7 @@ def test_the_goal_of_a_free_kick_is_an_own_goal_when_no_player_of_the_team_has_a
     possessions = _attack(after="free_kick_for", before="goal_against")
     goals, counts, _ = _goals(possessions, _match(1, 0, _AWAY, goals=0))
     assert goals == [["bad_touch", str(_AWAY), True, False]] and counts == {str(_HOME): 1}
-    actions, _ = convert_to_actions(pd.DataFrame(possessions), _match(1, 0, _AWAY, goals=0))
+    actions, _ = convert_to_actions(pd.DataFrame(possessions), _match(1, 0, _AWAY, goals=0), goalkeeper_ids=_KEEPERS)
     assert actions.loc[owngoal_mask(actions), ["start_x", "start_y", "end_x", "end_y"]].isna().all(axis=None)
 
 
@@ -153,7 +153,8 @@ def test_a_goal_stands_before_the_kick_that_the_ball_shows(after, first):
     """The ball rests at the flag until 18 s, and the possession of the corner starts at 20 s."""
     attack, corner = _possession(0, 100, _HOME, after=after), _possession(200, 230, _HOME, before="corner_for")
     possessions = pd.DataFrame([attack | {"team_score": 0}, corner | {"team_score": 1}]).assign(opponent_team_score=0)
-    actions, _ = convert_to_actions(possessions, _match(1, 0), frames=_frames({(150, 180): (104.6, 0.4)}))
+    frames = _frames({(150, 180): (104.6, 0.4)})
+    actions, _ = convert_to_actions(possessions, _match(1, 0), goalkeeper_ids=_KEEPERS, frames=frames)
     assert actions["type_id"].map(_NAME).tolist() == ["pass", *first, "shot", "corner_crossed", "pass"]
     assert actions["time_source"].tolist()[-2] == "kick" and actions["time_seconds"].isna().tolist()[-3]
 
@@ -230,7 +231,7 @@ _ATTACK, _PENALTY = _row(800, score=1), _row(800, score=1, after="penalty_for")
 )
 def test_where_a_goal_stands_and_whose_it_is(possessions, match, expected):
     """``GOAL`` has the place and the time of its shot, and ``goal`` has none. The number is the player."""
-    actions, _ = convert_to_actions(pd.DataFrame(possessions), match)
+    actions, _ = convert_to_actions(pd.DataFrame(possessions), match, goalkeeper_ids=_KEEPERS)
     goals = {"shot": "goal", "bad_touch": "own goal", "shot_penalty": "penalty goal"}
     found = actions["type_id"].map(_NAME)
     scored = goal_mask(actions) | owngoal_mask(actions)

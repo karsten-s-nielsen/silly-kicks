@@ -5,6 +5,60 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — a keeper save belongs to a keeper
+
+### Changed (behaviour notice)
+
+> **Pressing on Gradient Sports has other values.** `ppda` goes down and `defensive_intensity` goes up, on the sample for
+> each of the 20 teams (the largest moves are 11.33 to 9.07 and 6.30 to 7.52). A blocked or deflected ball of an outfield
+> player is an `interception` now, and the library had none on Gradient Sports. **A value from before cannot stand beside a
+> new one.** Make stored team metrics again.
+>
+> **Two converters need `goalkeeper_ids`.** `gradientsports.convert_to_actions` and `skillcorner.convert_to_actions` give an
+> error without it. Give the ids of the goalkeepers of both teams. If none of them is a player of the events, you get one
+> warning and no save. `bridge.to_actions` takes the ids from the table `players`, so its callers change nothing.
+>
+> **Gradient Sports needs two new columns:** `keeper_player_id` (`possessionEvents.keeperPlayerId`) and `initial_body_type`
+> (`initialTouch.initialBodyType`). `keeper_touch_type` is no longer asked for.
+>
+> **Convert stored actions of Gradient Sports and SkillCorner again,** and fit a stored `VAEP` object again that was fit on
+> them.
+
+The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 SkillCorner (SC). They are exploratory.
+
+| Provider | Action | Before | Now | Rows |
+|---|---|---|---|---:|
+| GS | a rebound of an outfield player | `keeper_save`, `fail` | `interception`; `success` where the own team has the next event (128), else `fail` (236) | 364 |
+| GS | a receipt of the keeper directly after a saved shot that names this keeper | no action | `keeper_save`, `success` | 20 |
+| GS | another receipt of a keeper with the hands, directly after a cross event of the other team | no action | `keeper_claim`, `success` | 16 |
+| GS | each other receipt of a keeper with the hands | no action | `keeper_pick_up`, `success` | 73 |
+| GS | a rebound of a keeper directly after a saved shot | `keeper_save`, `fail` | `keeper_save`, `success` | 33 |
+| GS | a pass whose next action is one of these | `pass` | `cross` | 7 |
+| GS | an action before one of these | | another end | 65 |
+| GS | a save with no known code for the body part | `foot` | `other` | 36 |
+| SC | an inferred save of an outfield player, after a corner, or in the next period | `keeper_save` | no action | 163 |
+| SC | a derived dribble beside such a save | `dribble` | no action | 13 |
+| SC | a derived dribble beside such a save | `dribble` | another time | 1 |
+| SC | an inferred save of a keeper | `foot` | `other` | 39 |
+
+- **The label `save_from_shot` is true on GS for the first time:** 53 rows. On SC it is true at 39 rows, and before at 202.
+- **"With the hands" rests on a reading.** GS gives the first touch the codes `CA` and `TWOHANDS`. No source that was read says
+  what they mean. On the sample only keepers have them.
+- **Two actions of GS can have one `original_event_id`,** because one game event can hold several possession events.
+  `is_synthetic` does not mark them.
+- **A rebound of GS with a card keeps its own result.** The card stands on the row of the foul alone. The sample has none.
+- **Not each derived dribble of SC goes with its save.** Without the save the converter looks at the action before
+  it and the one after it. If both are of one team and inside the limits for a dribble, the dribble stays. The spec of this
+  change said that all go, 37 on the sample. That did not hold (ADR-154).
+- **Many team metrics of SC have other values.** On the sample `ppda` stays. `defensive_intensity` has another value for 41 of
+  60 (the largest move is 5.19 to 5.23), `pass_tempo` for 35 (21.74 to 21.88) and `time_to_recovery_s` for 34 (31.29 to 31.37).
+  16 other metrics have other values too, `post_regain_forward_first_pct` the most with 23 of 60. Their size is not measured.
+- **The own goal of GS that fails its check of the place** becomes a save of a keeper, or an `interception` of another player.
+
+### Added
+
+- ADR-154: who a save belongs to, and what the providers do not say.
+
 ## [4.165.0] — 2026-12-28 — a value that rests on an estimated player stays, with a mark (PR-S231)
 
 ### Changed (behaviour notice)

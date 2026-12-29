@@ -5,13 +5,14 @@ SPADL format.
 
 """
 
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Iterable
 
 import numpy as np
 import pandas as pd  # type: ignore
 
 from silly_kicks._missing import float_values, numeric_key
-from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal
+from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal, ids_isin
 
 from . import config as spadlconfig
 from .utils import _SET_PIECE_RESTART_TYPE_NAMES
@@ -169,6 +170,30 @@ _CROSSED_IDS = (
     spadlconfig.actiontype_id["corner_crossed"],
     spadlconfig.actiontype_id["freekick_crossed"],
 )
+
+
+def _known_goalkeepers(
+    goalkeeper_ids: Iterable[int | str] | None, players: pd.Series, *, provider: str
+) -> frozenset[int | str]:
+    """The keepers of the match as a set. ``players`` are the players of its events.
+
+    ``None`` and one text in the place of a set raise. If no given keeper is a player of the events, the caller of the
+    converter gets one warning.
+    """
+    if goalkeeper_ids is None or isinstance(goalkeeper_ids, str):
+        raise ValueError(
+            f"{provider} convert_to_actions: goalkeeper_ids must hold the ids of the goalkeepers of the match, "
+            f"got {goalkeeper_ids!r}."
+        )
+    keepers = frozenset(goalkeeper_ids)
+    if not ids_isin(players, keepers).any():
+        warnings.warn(
+            f"{provider}: none of the {len(keepers)} ids in goalkeeper_ids is a player of the events, so no action is "
+            "a save, a claim or a pick-up of a keeper.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return keepers
 
 
 def _native_cross_flag(type_id: pd.Series) -> "pd.arrays.BooleanArray":

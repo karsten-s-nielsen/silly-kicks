@@ -31,18 +31,20 @@ from silly_kicks.vaep.labels import scores
 DEFAULT_MATCH_ID = 10502
 
 
-def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFrame, dict]:
+def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFrame, dict, set[int]]:
     """Load and flatten one Gradient Sports (PFF) match's event data into the
     :data:`silly_kicks.spadl.gradientsports.EXPECTED_INPUT_COLUMNS` shape.
 
     Returns
     -------
-    (events_df, metadata)
+    (events_df, metadata, goalkeeper_ids)
         events_df : pd.DataFrame
             Flat DataFrame matching ``gradientsports.EXPECTED_INPUT_COLUMNS``.
         metadata : dict
             Match metadata extracted from ``Metadata/<match_id>.json``
             (used to populate ``home_team_id`` and ``home_team_start_left``).
+        goalkeeper_ids : set of int
+            The goalkeepers of both teams, from ``Rosters/<match_id>.json``.
     """
     with (gs_dir / "Event Data" / f"{match_id}.json").open("r", encoding="utf-8") as f:
         events_json = json.load(f)
@@ -53,6 +55,7 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
     with (gs_dir / "Rosters" / f"{match_id}.json").open("r", encoding="utf-8") as f:
         roster_json = json.load(f)
     pid_to_team = {int(r["player"]["id"]): int(r["team"]["id"]) for r in roster_json}
+    goalkeeper_ids = {int(r["player"]["id"]) for r in roster_json if r["positionGroupType"] == "GK"}
 
     rows = []
     for ev in events_json:
@@ -86,6 +89,7 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
                 "ball_x": ball.get("x"),
                 "ball_y": ball.get("y"),
                 "body_type": pe.get("bodyType"),
+                "initial_body_type": (ev.get("initialTouch") or {}).get("initialBodyType"),
                 "ball_height_type": pe.get("ballHeightType"),
                 "pass_outcome_type": pe.get("passOutcomeType"),
                 "pass_type": pe.get("passType"),
@@ -99,6 +103,7 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
                 "shot_initial_height_type": pe.get("shotInitialHeightType"),
                 "save_height_type": pe.get("saveHeightType"),
                 "save_rebound_type": pe.get("saveReboundType"),
+                "keeper_player_id": pe.get("keeperPlayerId"),
                 "carry_type": pe.get("carryType"),
                 "ball_carry_outcome": pe.get("ballCarryOutcome"),
                 "carry_intent": pe.get("carryIntent"),
@@ -112,7 +117,6 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
                 "tackle_attempt_type": pe.get("tackleAttemptType"),
                 "clearance_outcome_type": pe.get("clearanceOutcomeType"),
                 "rebound_outcome_type": pe.get("reboundOutcomeType"),
-                "keeper_touch_type": pe.get("keeperTouchType"),
                 "touch_outcome_type": pe.get("touchOutcomeType"),
                 "touch_type": pe.get("touchType"),
                 "foul_type": f0.get("foulType"),
@@ -127,6 +131,7 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
     for col in (
         "possession_event_id",
         "player_id",
+        "keeper_player_id",
         "carry_defender_player_id",
         "challenger_player_id",
         "challenger_team_id",
@@ -135,7 +140,7 @@ def load_gradientsports_events(gs_dir: Path, match_id: int) -> tuple[pd.DataFram
     ):
         df[col] = df[col].astype("Int64")
 
-    return df, metadata
+    return df, metadata, goalkeeper_ids
 
 
 def main():
@@ -145,7 +150,7 @@ def main():
     args = parser.parse_args()
 
     print(f"Loading match {args.match_id} from {args.gs_dir}...")
-    events, metadata = load_gradientsports_events(args.gs_dir, args.match_id)
+    events, metadata, goalkeeper_ids = load_gradientsports_events(args.gs_dir, args.match_id)
     print(f"  Loaded {len(events)} events.")
 
     home_team_id = int(metadata["homeTeam"]["id"])
@@ -159,6 +164,7 @@ def main():
         home_team_id=home_team_id,
         home_team_start_left=home_team_start_left,
         home_team_start_left_extratime=home_team_start_left_extratime,
+        goalkeeper_ids=goalkeeper_ids,
         preserve_native=["sequence"],
     )
     print(f"  Converted to {report.total_actions} SPADL actions.")
@@ -181,8 +187,9 @@ def main():
     # differently: PFF at every stoppage, the heuristic at changes of team possession. So neither number reaches
     # 1.0 on clean data. Recall = the share of PFF's sequence starts the heuristic also marks; precision = the share
     # of heuristic boundaries that are also sequence starts (one sequence often holds several possessions).
-    # Reference, all 64 WC2022 matches: recall 0.80-0.91 (median 0.86), precision 0.46-0.64 (median 0.58). A match
-    # far below these ranges points to a conversion or input problem.
+    # Reference, all 64 WC2022 matches: recall 0.80-0.91 (median 0.86), precision 0.46-0.64 (median 0.58). These
+    # are of the actions before ADR-154 (keeper saves). With the actions since then, the 10 matches of a sample stay
+    # inside both ranges. A match far below them points to a conversion or input problem.
     with_possessions = add_possessions(actions)
     known = with_possessions["sequence"].notna()
     bm = boundary_metrics(

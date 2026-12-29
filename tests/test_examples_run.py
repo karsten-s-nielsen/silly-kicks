@@ -24,7 +24,8 @@ _GS_FIXTURE = _ROOT / "tests" / "datasets" / "gradientsports" / "synthetic_match
 
 
 def _gradientsports_layout(tmp: Path) -> list[str]:
-    """``Event Data`` / ``Metadata`` / ``Rosters`` for the synthetic match 99999 (teams 100 and 200, players 1-22)."""
+    """``Event Data`` / ``Metadata`` / ``Rosters`` for the synthetic match 99999 (teams 100 and 200, players 1-22,
+    keepers 1 and 12)."""
     for sub in ("Event Data", "Metadata", "Rosters"):
         (tmp / sub).mkdir()
     shutil.copy(_GS_FIXTURE, tmp / "Event Data" / "99999.json")
@@ -38,7 +39,14 @@ def _gradientsports_layout(tmp: Path) -> list[str]:
         }
     ]
     (tmp / "Metadata" / "99999.json").write_text(json.dumps(meta), encoding="utf-8")
-    roster = [{"player": {"id": p}, "team": {"id": 100 if p <= 11 else 200}} for p in range(1, 23)]
+    roster = [
+        {
+            "player": {"id": p},
+            "team": {"id": 100 if p <= 11 else 200},
+            "positionGroupType": "GK" if p in (1, 12) else "CM",
+        }
+        for p in range(1, 23)
+    ]
     (tmp / "Rosters" / "99999.json").write_text(json.dumps(roster), encoding="utf-8")
     return [str(tmp), "--match-id", "99999"]
 

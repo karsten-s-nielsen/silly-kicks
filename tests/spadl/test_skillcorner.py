@@ -11,6 +11,7 @@ from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.schema import KLOPPY_SPADL_COLUMNS, SKILLCORNER_SPADL_COLUMNS, ConversionReport
 
 _FIXTURE_DIR = Path(__file__).parent.parent / "datasets" / "skillcorner"
+_KEEPERS = {"p5", "p13", "p15"}  # the players of the possessions after the shots with no goal of the two files
 
 
 class TestSkillcornerSchema:
@@ -197,8 +198,8 @@ def test_preserve_native_gives_the_same_actions():
     from silly_kicks.spadl import skillcorner
 
     events, metadata = _load_basic_fixture()
-    plain, _ = skillcorner.convert_to_actions(events, metadata)
-    kept, _ = skillcorner.convert_to_actions(events, metadata, preserve_native=True)
+    plain, _ = skillcorner.convert_to_actions(events, metadata, goalkeeper_ids=_KEEPERS)
+    kept, _ = skillcorner.convert_to_actions(events, metadata, goalkeeper_ids=_KEEPERS, preserve_native=True)
     assert plain["original_event_id"].notna().any()
     pd.testing.assert_frame_equal(kept, plain)
 
@@ -210,7 +211,7 @@ def test_block_columns_all_na_basic_and_derived():
     from silly_kicks.spadl.skillcorner import convert_to_actions
 
     for events, meta in (_load_basic_fixture(), _load_derived_fixture()):
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         # cross_native too: SkillCorner has no native cross label (ADR-133).
         for col in ("shot_blocked", "cross_blocked", "cross_native"):
             assert str(actions[col].dtype) == "boolean"
@@ -227,7 +228,7 @@ class TestConvertToActionsContract:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        result = convert_to_actions(events, meta)
+        result = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         assert isinstance(result, tuple)
         assert len(result) == 2
         assert isinstance(result[0], pd.DataFrame)
@@ -237,7 +238,7 @@ class TestConvertToActionsContract:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         expected_cols = set(SKILLCORNER_SPADL_COLUMNS.keys())
         assert set(actions.columns) == expected_cols
 
@@ -245,7 +246,7 @@ class TestConvertToActionsContract:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         for col, expected_dtype in SKILLCORNER_SPADL_COLUMNS.items():
             assert str(actions[col].dtype) == expected_dtype, (
                 f"Column {col}: expected {expected_dtype}, got {actions[col].dtype}"
@@ -255,7 +256,7 @@ class TestConvertToActionsContract:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         valid = {"native", "derived"}
         assert set(actions["action_provenance"].unique()) <= valid
 
@@ -263,7 +264,7 @@ class TestConvertToActionsContract:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        _, report = convert_to_actions(events, meta)
+        _, report = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         assert report.provider == "skillcorner"
 
 
@@ -274,7 +275,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "pass" in named["type_name"].values
 
@@ -282,7 +283,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "shot" in named["type_name"].values
 
@@ -290,7 +291,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
         goal_shots = shots[shots["result_id"] == spadlconfig.result_id["success"]]
         assert len(goal_shots) >= 1
@@ -299,7 +300,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "clearance" in named["type_name"].values
 
@@ -307,7 +308,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "goalkick" in named["type_name"].values
 
@@ -315,7 +316,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "throw_in" in named["type_name"].values
 
@@ -323,7 +324,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "foul" in named["type_name"].values
 
@@ -333,7 +334,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         crosses = named[named["type_name"] == "cross"]
         assert ((crosses["start_y"] < 13.84) | (crosses["start_y"] > 54.16)).all()
@@ -342,7 +343,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
         assert "non_action" in named["type_name"].values
 
@@ -350,7 +351,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         head_actions = actions[actions["bodypart_id"] == spadlconfig.bodypart_id["head"]]
         assert len(head_actions) >= 1
 
@@ -358,7 +359,7 @@ class TestActionDispatch:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         other_actions = actions[actions["bodypart_id"] == spadlconfig.bodypart_id["other"]]
         assert len(other_actions) >= 1
 
@@ -370,7 +371,7 @@ class TestEndCoordinates:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         # Row 1 is a pass with targeted_x_reception=15.0 vs x_end=8.0
         passes = actions[actions["type_id"] == spadlconfig.actiontype_id["pass"]]
         first_pass = passes.iloc[0]
@@ -384,7 +385,7 @@ class TestEndCoordinates:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_basic_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         row = actions[actions["original_event_id"] == "8_1"].iloc[0]  # no targeted_x_reception
         assert (row["start_x"], row["start_y"]) == pytest.approx((18.0 + 52.5, 12.0 + 34.0))
         # the next possession is 8_2, received at x_start=40, y_start=-30 (and kicked at 42, -28)
@@ -399,7 +400,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         tackles = actions[actions["type_id"] == spadlconfig.actiontype_id["tackle"]]
         assert len(tackles) >= 1
 
@@ -408,7 +409,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         tackles = actions[actions["type_id"] == spadlconfig.actiontype_id["tackle"]]
         assert len(tackles) >= 2
 
@@ -417,7 +418,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         interceptions = actions[actions["type_id"] == spadlconfig.actiontype_id["interception"]]
         assert len(interceptions) >= 1
 
@@ -426,7 +427,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         ks = actions[actions["type_id"] == spadlconfig.actiontype_id["keeper_save"]]
         assert len(ks) >= 1
         assert (ks["action_provenance"] == "derived").all()
@@ -436,7 +437,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         named = actions.merge(spadlconfig.actiontypes_df(), how="left")
 
         derived = named[named["action_provenance"] == "derived"]
@@ -453,7 +454,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         derived = actions[actions["action_provenance"] == "derived"]
         assert len(derived) >= 3
 
@@ -461,7 +462,7 @@ class TestDerivedActions:
         from silly_kicks.spadl.skillcorner import convert_to_actions
 
         events, meta = _load_derived_fixture()
-        actions, _ = convert_to_actions(events, meta)
+        actions, _ = convert_to_actions(events, meta, goalkeeper_ids=_KEEPERS)
         dribbles = actions[actions["type_id"] == spadlconfig.actiontype_id["dribble"]]
         if len(dribbles) > 0:
             assert (dribbles["action_provenance"] == "derived").all()

@@ -5,8 +5,8 @@ Converts SkillCorner ``dynamic_events.csv`` DataFrames to SPADL actions.
 SkillCorner events are possession-centric: the primary event type is
 ``player_possession`` (one row per possession phase). Defensive actions
 (interceptions, tackles) are derived from the ``start_type`` column and
-cross-referenced with ``on_ball_engagement`` rows. Keeper saves are
-inferred from shot-to-GK possession sequences.
+cross-referenced with ``on_ball_engagement`` rows. A save is inferred
+where a keeper has the next possession after a shot, with nothing between.
 
 Coordinate system: attacking-direction-normalized centered meters
 (origin at center spot, positive x toward the goal being attacked).
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
@@ -35,6 +36,7 @@ from .base import (
     _DERIVE_END_TYPE_IDS,
     _add_dribbles,
     _derive_end_coordinates,
+    _known_goalkeepers,
     _run_ordered,
     classify_deliveries,
     sort_actions_chronologically,
@@ -245,6 +247,7 @@ def convert_to_actions(
     events: pd.DataFrame,
     match_metadata: dict,
     *,
+    goalkeeper_ids: Iterable[int | str],
     preserve_native: bool = False,
     frames: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, ConversionReport]:
@@ -260,6 +263,9 @@ def convert_to_actions(
         ``pitch_width``, ``home_team`` (with ``id`` sub-key). With ``away_team``, ``home_team_score`` and
         ``away_team_score`` the actions hold each goal of the result that a score or a marker of ``events`` shows;
         ``goal`` and ``own_goal`` of ``players`` name the scorers.
+    goalkeeper_ids : iterable of int or str
+        The ids of the goalkeepers of the match, of both teams. An inferred save belongs to one of them.
+        The converter warns if no given keeper is a player of ``events``, and there is then no save.
     preserve_native : bool, default False
         Adds nothing: the output always has ``original_event_id`` (the SC ``event_id``).
     frames : pd.DataFrame or None, default None
@@ -290,7 +296,8 @@ def convert_to_actions(
     A native row (pass, shot, clearance, set-piece delivery, foul, loss) sits at the kick: ``time_end`` and
     ``x_end``/``y_end``. Start-type interceptions/recoveries and keeper saves stay at the possession start.
     A possession with no period stays, last in its game, with ``period_id`` ``<NA>`` (ADR-141, Part 3); the
-    interception derived from its ``start_type`` keeps the same missing period and pairs with no engagement.
+    interception derived from its ``start_type`` keeps the same missing period and pairs with no engagement. A derived
+    interception has the ``original_event_id`` of its possession, so two actions can have one id.
     Each corner, free kick, goal kick, throw-in and penalty is a row of its own, from the restart markers: the files
     name no taker and no time for it (ADR-146). ``time_source`` says what the time of a row is: ``"event"``,
     ``"derived"`` (a dribble), ``"kick"`` (a restart that the detected ball shows), ``"kick_estimated"`` (a corner, a
@@ -313,7 +320,8 @@ def convert_to_actions(
         events = pd.read_csv("dynamic_events.csv", low_memory=False)
         with open("match.json") as f:
             meta = json.load(f)
-        actions, report = skillcorner.convert_to_actions(events, meta)
+        keepers = {p["id"] for p in meta["players"] if p["player_role"]["acronym"] == "GK"}
+        actions, report = skillcorner.convert_to_actions(events, meta, goalkeeper_ids=keepers)
         assert not report.has_unrecognized
 
     See NOTICE for full bibliographic citations.
@@ -329,6 +337,7 @@ def convert_to_actions(
         )
 
     pp = _possessions(events)
+    keepers = _known_goalkeepers(goalkeeper_ids, pp["player_id"], provider="skillcorner")
 
     # OBE rows for tackle enrichment
     obe = events[events["event_type"] == "on_ball_engagement"].copy()
@@ -569,7 +578,7 @@ def convert_to_actions(
         if "game_interruption_after" in pp.columns:
             keeper_saves_pp["game_interruption_after"] = pp["game_interruption_after"].values
 
-        ks = infer_keeper_saves(keeper_saves_pp)
+        ks = infer_keeper_saves(keeper_saves_pp, keepers)
         if len(ks) > 0:
             ks_sx, ks_sy = _transform_coords(
                 pd.Series(ks["start_x"].values, dtype="float64"),

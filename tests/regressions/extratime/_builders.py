@@ -92,6 +92,7 @@ def run_converter(case: str, *, et: bool, flag):
             home_team_id=_GS_EVENT_HOME,
             home_team_start_left=True,
             home_team_start_left_extratime=flag,
+            goalkeeper_ids={1},
         )
         return out
     raise ValueError(f"unknown case {case!r}")

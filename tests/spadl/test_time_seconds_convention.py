@@ -97,7 +97,11 @@ def test_gradientsports_time_seconds_is_period_relative():
         _row(2, 2, 3042.68 + 120.0, clock=2820.0),
     ]
     actions, _ = gradientsports.convert_to_actions(
-        _frame(rows), home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True
+        _frame(rows),
+        home_team_id=100,
+        home_team_start_left=True,
+        home_team_start_left_extratime=True,
+        goalkeeper_ids={1},
     )
     p1 = actions.loc[actions["period_id"] == 1, "time_seconds"].iloc[0]
     p2 = actions.loc[actions["period_id"] == 2, "time_seconds"].iloc[0]

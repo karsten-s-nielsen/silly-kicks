@@ -68,16 +68,24 @@ The output schema is :data:`silly_kicks.spadl.GRADIENTSPORTS_SPADL_COLUMNS`
 
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
+from silly_kicks.id_compat import ids_differ, ids_equal, ids_isin
 from silly_kicks.tracking import direction
 
 from . import config as spadlconfig
 from ._goals import SHOOTOUT_PERIOD
-from .base import _derive_end_coordinates, _native_cross_flag, classify_deliveries, sort_actions_chronologically
+from .base import (
+    _derive_end_coordinates,
+    _known_goalkeepers,
+    _native_cross_flag,
+    classify_deliveries,
+    sort_actions_chronologically,
+)
 from .orientation import PER_PERIOD_ABSOLUTE, to_spadl_ltr, validate_input_convention
 from .schema import GRADIENTSPORTS_SPADL_COLUMNS, ConversionReport
 from .utils import _blocked_flag, _finalize_output, _validate_input_columns, _validate_preserve_native
@@ -111,6 +119,7 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
         "ball_y",
         # Body part / pass / cross qualifiers
         "body_type",
+        "initial_body_type",  # of the first touch
         "ball_height_type",
         "pass_outcome_type",
         "pass_type",
@@ -125,6 +134,7 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
         "shot_initial_height_type",
         "save_height_type",
         "save_rebound_type",
+        "keeper_player_id",  # the keeper whom a shot names
         # Carry / dribble qualifiers
         "carry_type",
         "ball_carry_outcome",
@@ -142,7 +152,6 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
         # Clearance / rebound / GK / touch qualifiers
         "clearance_outcome_type",
         "rebound_outcome_type",
-        "keeper_touch_type",
         "touch_outcome_type",
         "touch_type",
         # Foul (one event row has at most one fouls[0] entry; flatten)
@@ -174,13 +183,21 @@ def _dispatch_bodypart(body_type: pd.Series) -> np.ndarray:
     return name_series.map(spadlconfig.bodypart_id).astype("int64").to_numpy()
 
 
+#: The codes of a first touch with the hands. The provider's list of the codes was not found: on a sample of ten matches
+#: keepers alone have them.
+_HANDS = ("CA", "TWOHANDS")
+
+#: The order of the events within one time (ADR-065).
+_TIEBREAK = ("start_time", "possession_event_id", "event_id")
+
+
 def _dispatch_actiontype_resultid(events: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     """Vectorized dispatch from
     ``(game_event_type, possession_event_type, set_piece_type)`` to
     ``(type_id, result_id)`` per row.
 
     type_id defaults to ``non_action``; result_id defaults to ``fail``.
-    Refinement passes (RE → keeper_pick_up) follow.
+    A rebound and a receipt get the names of :func:`_touch_actions`.
     """
     ge = events["game_event_type"].fillna("").to_numpy()
     pe = events["possession_event_type"].fillna("").to_numpy()
@@ -209,7 +226,6 @@ def _dispatch_actiontype_resultid(events: pd.DataFrame) -> tuple[np.ndarray, np.
         (ge == "OTB") & (pe == "CL"),
         (ge == "OTB") & (pe == "BC"),
         (ge == "OTB") & (pe == "CH"),
-        (ge == "OTB") & (pe == "RE"),
         (ge == "OTB") & (pe == "TC"),
     ]
     type_choices = [
@@ -227,20 +243,17 @@ def _dispatch_actiontype_resultid(events: pd.DataFrame) -> tuple[np.ndarray, np.
         at_ids["clearance"],
         at_ids["dribble"],
         at_ids["tackle"],
-        at_ids["keeper_save"],  # default for RE; refined for keeper_pick_up below
         at_ids["bad_touch"],
     ]
     type_id_arr = np.select(type_conds, type_choices, default=at_ids["non_action"]).astype("int64")
 
-    # Refinement: RE rows with catch-class keeper_touch_type → keeper_pick_up.
-    keeper_touch = events["keeper_touch_type"].fillna("").to_numpy()
-    catch_class: set[str] = {"C"}
-    is_catch = (pe == "RE") & np.isin(keeper_touch, list(catch_class))
-    type_id_arr = np.where(is_catch, at_ids["keeper_pick_up"], type_id_arr).astype("int64")
+    touch_type, touch_result = events["__touch_type__"].to_numpy(), events["__touch_result__"].to_numpy()
+    is_touch = touch_type != ""
+    type_id_arr[is_touch] = [at_ids[name] for name in touch_type[is_touch]]
 
     # Component 1 (ADR-0NN): RE + shotOutcome "G" is an OWN GOAL -> bad_touch + owngoal. Provisional
     # here; the post-LTR geometry tripwire in convert_to_actions validates/reverts. Priority over the
-    # RE -> keeper_save/keeper_pick_up handling. Scorer (gameEvents.playerId = rebounderPlayerId) and
+    # type of the rebound. Scorer (gameEvents.playerId = rebounderPlayerId) and
     # conceding team are kept unchanged (ADR-001); the owngoal RESULT carries credit-the-opponent.
     is_owngoal = (pe == "RE") & (shot_outcome == "G")
     type_id_arr = np.where(is_owngoal, at_ids["bad_touch"], type_id_arr).astype("int64")
@@ -288,6 +301,10 @@ def _dispatch_actiontype_resultid(events: pd.DataFrame) -> tuple[np.ndarray, np.
         rs_ids["success"],
     ]
     result_id_arr = np.select(result_conds, result_choices, default=rs_ids["fail"]).astype("int64")
+
+    # A card on the event of a rebound or of a receipt belongs to the row of the foul.
+    keeps_its_own = is_touch & ~is_owngoal
+    result_id_arr[keeps_its_own] = [rs_ids[name] for name in touch_result[keeps_its_own]]
 
     return type_id_arr, result_id_arr
 
@@ -405,6 +422,48 @@ def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
     return anchors
 
 
+def _touch_actions(
+    events: pd.DataFrame, voided: np.ndarray, goalkeeper_ids: frozenset[int | str]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The SPADL type and result, by name, of each rebound (``RE``) and of each receipt (``IT``) that is an action of a
+    keeper; ``""`` on each other row.
+
+    A receipt of a keeper is a save where the possession event before it is a saved shot that names this keeper.
+    Another receipt with the hands is a claim after a cross event of the other team, and a pick-up else. A rebound of
+    a keeper is a save, with ``success`` after a saved shot. A rebound of another player is an interception, with
+    ``success`` where the next event is a possession event of the own team. A neighbour is of the same period, and a
+    voided event is none.
+    """
+    rows = events.assign(__row__=np.arange(len(events)))[~voided]
+    rows = sort_actions_chronologically(rows, by=("game_id", "period_id", "event_time"), tiebreak=_TIEBREAK)
+    in_play = rows["game_event_type"].fillna("") == "OTB"
+    kind = rows["possession_event_type"].fillna("")
+    rows["__team__"] = pd.Series(_resolve_team_ids(rows[kind != ""]), index=rows.index[kind != ""])
+    period = ["game_id", "period_id"]
+    after = rows.groupby(period)["__team__"].shift(-1)
+    of_before = ["possession_event_type", "shot_outcome_type", "keeper_player_id", "__team__"]
+    before = rows[kind != ""].groupby(period)[of_before].shift().reindex(rows.index)
+    saved = (before["possession_event_type"].fillna("") == "SH") & (before["shot_outcome_type"].fillna("") == "S")
+    crossed = before["possession_event_type"].fillna("") == "CR"
+    keeper = ids_isin(rows["player_id"], goalkeeper_ids)
+
+    rebound, receipt = in_play & (kind == "RE"), in_play & (kind == "IT") & keeper
+    hands = receipt & rows["initial_body_type"].isin(_HANDS)
+    rules = [
+        (receipt & saved & ids_equal(before["keeper_player_id"], rows["player_id"]), "keeper_save", "success"),
+        (hands & crossed & ids_differ(before["__team__"], rows["__team__"]), "keeper_claim", "success"),
+        (hands, "keeper_pick_up", "success"),
+        (rebound & keeper & saved, "keeper_save", "success"),
+        (rebound & keeper, "keeper_save", "fail"),
+        (rebound & ids_equal(rows["__team__"], after), "interception", "success"),
+        (rebound, "interception", "fail"),
+    ]
+    types, results = np.full(len(events), "", dtype=object), np.full(len(events), "", dtype=object)
+    for rule, type_name, result_name in reversed(rules):  # the first rule that holds decides
+        types[rows.loc[rule, "__row__"]], results[rows.loc[rule, "__row__"]] = type_name, result_name
+    return types, results
+
+
 def _event_clock_time_seconds(events: pd.DataFrame, anchors: dict[int, float]) -> np.ndarray:
     """``event_time - anchor[period]`` for the converted rows: period-relative (ADR-017; ADR-133).
 
@@ -441,6 +500,8 @@ def convert_to_actions(
     home_team_start_left: bool,
     home_team_start_left_extratime: bool | None = None,
     preserve_native: list[str] | None = None,
+    *,
+    goalkeeper_ids: Iterable[int | str],
 ) -> tuple[pd.DataFrame, ConversionReport]:
     """Convert a flattened Gradient Sports events DataFrame to SPADL actions.
 
@@ -462,6 +523,9 @@ def convert_to_actions(
         ``None``.
     preserve_native : list[str] or None, default None
         Optional input columns to passthrough into the output unchanged.
+    goalkeeper_ids : iterable of int or str
+        The ids of the goalkeepers of the match, of both teams. A save, a claim and a pick-up belong to one of them.
+        The converter warns if no given keeper is a player of ``events``, and no action is then of a keeper.
 
     Returns
     -------
@@ -483,22 +547,26 @@ def convert_to_actions(
     Notes
     -----
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
-    Gradient Sports' own label (``CR``) is kept in ``cross_native``.
+    Gradient Sports' own label (``CR``) is kept in ``cross_native``. Two actions can have one ``original_event_id``:
+    it is the game event, which can hold several possession events.
 
     Examples
     --------
     Convert a single match's events to SPADL::
 
         from silly_kicks.spadl import gradientsports
+        keepers = {r["player"]["id"] for r in roster if r["positionGroupType"] == "GK"}
         actions, report = gradientsports.convert_to_actions(
             events,
             home_team_id=366,             # Netherlands in WC 2022 NED-USA
             home_team_start_left=True,    # from match metadata
+            goalkeeper_ids=keepers,
         )
         assert not report.has_unrecognized
     """
     _validate_input_columns(events, set(EXPECTED_INPUT_COLUMNS), provider="gradientsports")
     _validate_preserve_native(events, preserve_native, provider="gradientsports", schema=GRADIENTSPORTS_SPADL_COLUMNS)
+    keepers = _known_goalkeepers(goalkeeper_ids, events["player_id"], provider="gradientsports")
 
     total_events_input = len(events)
 
@@ -563,7 +631,8 @@ def convert_to_actions(
         "G",
     }
     # Excluded (game_event_type, possession_event_type) pairs:
-    # - ("OTB", "IT"): ball-receipt (analog of StatsBomb "Ball Receipt*").
+    # - ("OTB", "IT"): ball-receipt (analog of StatsBomb "Ball Receipt*"), but for the receipts that
+    #                  _touch_actions makes an action of a keeper.
     # - ("OTB", ""):   initialNonEvent markers — OTB rows with empty PE
     #                  carry initialNonEvent=true and have no SPADL semantics.
     excluded_pair_keys = {("OTB", "IT"), ("OTB", "")}
@@ -577,11 +646,6 @@ def convert_to_actions(
     excluded_counts: Counter = Counter()
     for ge_t in ge_arr_full[is_excluded_ge]:
         excluded_counts[str(ge_t)] += 1
-    for ge_, pe_ in excluded_pair_keys:
-        n = int(((ge_arr_full == ge_) & (pe_arr_full == pe_)).sum())
-        if n > 0:
-            excluded_counts[f"{ge_}+{pe_}"] = n
-
     # Component 4 (ADR-0NN): exclude voided ("annulled") events — possessionEvents.nonEvent == True
     # (play called back for a foul/advantage/offside; disallowed goals). Optional column: when absent,
     # an OBSERVABLE no-op (warn + omit the report key) so an under-equipped caller is not silently left
@@ -607,6 +671,7 @@ def convert_to_actions(
         excluded_counts["nonEvent"] = int((is_nonevent & ~is_excluded).sum())
         is_excluded = is_excluded | is_nonevent
     else:
+        is_nonevent = np.zeros(len(events), dtype=bool)
         warnings.warn(
             "gradientsports: 'nonEvent' column not supplied — voided events (annulled plays, "
             "including disallowed goals) are NOT excluded. Map possessionEvents.nonEvent into the "
@@ -615,6 +680,14 @@ def convert_to_actions(
             stacklevel=2,
         )
         # excluded_counts intentionally has NO 'nonEvent' key here: "not checked" != "0 voided".
+
+    touch_type, touch_result = _touch_actions(events, is_nonevent, keepers)
+    events = events.assign(__touch_type__=touch_type, __touch_result__=touch_result)
+    is_excluded &= touch_type == ""
+    for ge_, pe_ in excluded_pair_keys:
+        n = int((is_excluded & (ge_arr_full == ge_) & (pe_arr_full == pe_)).sum())
+        if n > 0:
+            excluded_counts[f"{ge_}+{pe_}"] = n
 
     events = events.loc[~is_excluded].reset_index(drop=True)
 
@@ -658,7 +731,7 @@ def convert_to_actions(
     # content (ADR-065).
     events = events.copy()
     events["time_seconds"] = _event_clock_time_seconds(events, period_anchors)
-    events = sort_actions_chronologically(events, tiebreak=("start_time", "possession_event_id", "event_id"))
+    events = sort_actions_chronologically(events, tiebreak=_TIEBREAK)
 
     # ------------------------------------------------------------------
     # Dispatch (type_id, result_id, bodypart_id)
@@ -713,8 +786,8 @@ def convert_to_actions(
             "tackle_loser_player_id": pd.array([pd.NA] * len(events), dtype="Int64"),
             "tackle_loser_team_id": pd.array([pd.NA] * len(events), dtype="Int64"),
             # Provenance (ADR-018): True on converter-INJECTED rows (synthesized fouls + cross-goal
-            # shots) that share their parent's original_event_id. Real 1:1 rows are False. Lets
-            # consumers avoid collapsing/dropping a synthesized row when de-duping on original_event_id.
+            # shots) that share their parent's original_event_id. A row of the provider is False, also
+            # where two of them share one id (a game event can hold several possession events).
             "is_synthetic": np.zeros(len(events), dtype=bool),
             # Block-detection flags (TF-51 prereq): True/False on shot / open-play-cross rows where
             # GS encodes a block ("B" outcome), pd.NA elsewhere. Synthesized rows are reset to pd.NA
@@ -722,6 +795,8 @@ def convert_to_actions(
             "shot_blocked": _blocked_flag(_n_ev, applicable=(_pe == "SH"), blocked=(_shot_outcome == "B")),
             "cross_blocked": _blocked_flag(_n_ev, applicable=_open_play_cross, blocked=(_cross_outcome == "B")),
             "cross_native": _blocked_flag(_n_ev),
+            "__touch_type__": events["__touch_type__"].array,
+            "__touch_result__": events["__touch_result__"].array,
         }
     )
 
@@ -904,22 +979,30 @@ def convert_to_actions(
     # Component 1 own-goal geometry tripwire (post-LTR). SPADL-LTR puts the acting team attacking
     # toward high-x, so a true own goal's ball sits in its OWN half (start_x < field_length/2). An
     # RE+G owngoal in the attacking half is a likely rebound-GOAL or feed anomaly -> WARN + revert to
-    # the default RE handling (keeper_save/fail). Converts the n=3 rule into a self-policing one
+    # the rebound of its player (_touch_actions). Converts the n=3 rule into a self-policing one
     # (the owner-gated e2e validates the inequality on the 3 real WC2022 own goals). See ADR-0NN.
     # ------------------------------------------------------------------
     _og = (actions["result_id"] == spadlconfig.result_id["owngoal"]).to_numpy()
     if _og.any():
         _bad = _og & (actions["start_x"].to_numpy() >= spadlconfig.field_length / 2.0)
         if _bad.any():
+            _type, _result = actions.loc[_bad, "__touch_type__"], actions.loc[_bad, "__touch_result__"]
             warnings.warn(
                 f"gradientsports: {int(_bad.sum())} RE+G own-goal(s) with the ball in the acting "
-                "team's attacking half (start_x >= field_length/2) — reverting to keeper_save/fail "
+                "team's attacking half (start_x >= field_length/2) — reverting to "
+                f"{', '.join(sorted(set(_type + '/' + _result)))} "
                 "(likely a rebound-goal or feed anomaly, not an own goal).",
                 UserWarning,
                 stacklevel=2,
             )
-            actions.loc[_bad, "type_id"] = spadlconfig.actiontype_id["keeper_save"]
-            actions.loc[_bad, "result_id"] = spadlconfig.result_id["fail"]
+            actions.loc[_bad, "type_id"] = _type.map(spadlconfig.actiontype_id)
+            actions.loc[_bad, "result_id"] = _result.map(spadlconfig.result_id)
+
+    # ``foot`` says that _dispatch_bodypart does not know the code. A keeper action then has ``other``, as the DFL, the
+    # Metrica and the StatsBomb converter give it.
+    of_a_keeper = [i for name, i in spadlconfig.actiontype_id.items() if name.startswith("keeper_")]
+    no_code = actions["type_id"].isin(of_a_keeper) & (actions["bodypart_id"] == spadlconfig.bodypart_id["foot"])
+    actions.loc[no_code, "bodypart_id"] = spadlconfig.bodypart_id["other"]
 
     # ------------------------------------------------------------------
     # Clip coordinates to SPADL pitch bounds [0, 105] x [0, 68].

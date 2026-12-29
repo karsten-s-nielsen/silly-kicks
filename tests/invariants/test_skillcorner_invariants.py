@@ -20,7 +20,7 @@ def actions():
     events = pd.read_csv(_FIXTURE_DIR / "basic_possessions.csv")
     with open(_FIXTURE_DIR / "match_metadata.json") as f:
         meta = json.load(f)
-    actions, _ = convert_to_actions(events, meta)
+    actions, _ = convert_to_actions(events, meta, goalkeeper_ids={"p5", "p13"})
     return actions
 
 

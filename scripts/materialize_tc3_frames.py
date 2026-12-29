@@ -58,7 +58,8 @@ _KEY_COLUMNS = ("game_id", "period_id", "frame_id", "player_id", "x", "y", "team
 # tc3-frames-3: TF-65 dense-grid preprocess adds accel_x/accel_y/accel + pos_var/vel_var/accel_var
 # and moves vx/vy/x_smoothed (shape + content change -> a new generation).
 # tc3-frames-4: the stoppage columns (ADR-130).
-_SHARD_SCHEMA_VERSION = "tc3-frames-5"  # the exact filter weights (ADR-153), and `kinematics_removed`
+# tc3-frames-5: the exact filter weights (ADR-153), and `kinematics_removed`.
+_SHARD_SCHEMA_VERSION = "tc3-frames-6"  # the keeper actions of Gradient Sports and SkillCorner (ADR-154)
 
 
 def _checksum(df: pd.DataFrame) -> str:
