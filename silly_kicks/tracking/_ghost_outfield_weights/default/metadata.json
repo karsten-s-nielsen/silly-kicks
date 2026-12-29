@@ -24,11 +24,11 @@
   "n_estimators": 500,
   "max_depth": 8,
   "sklearn_version": "1.9.0",
-  "training_commit": "d004c73ab384937c211870667b226baf1addc065",
+  "training_commit": "2458e9dd96d85b36509b726894580813fba06777",
   "training_platform": null,
   "corpus_provenance": {
     "n_games": 179,
-    "n_rows": 2526143,
+    "n_rows": 2526124,
     "variant": "default"
   },
   "serve_estimator": "boosted_mean",
@@ -41,14 +41,14 @@
     "version": "outfield-chirality-1",
     "frame_sha256": "aa21057f7aad69edf97d501dd978e48d2cf494089ce54f64b7c0d68d7a705cab",
     "outputs": [
-      40.3577083968,
-      18.615522967,
-      38.7175903608,
-      30.0680772521,
-      38.7050552497,
-      39.9829723989,
-      39.9713889469,
-      52.4201202971
+      39.1493556832,
+      17.9523112893,
+      37.6680088324,
+      29.942400382,
+      37.632805044,
+      39.3010641067,
+      38.9966645111,
+      51.9072474148
     ]
   },
   "feature_contract": {

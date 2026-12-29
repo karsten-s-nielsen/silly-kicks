@@ -36,7 +36,7 @@
     "skillcorner": 895,
     "statsbomb": 327
   },
-  "run_commit": "de6f6d7310f011d4e4f07ad0cd68aa8c01f371af",
+  "run_commit": "2458e9dd96d85b36509b726894580813fba06777",
   "run_tree_dirty": false,
   "verdicts": {
     "gradientsports": {
@@ -180,8 +180,8 @@
               "verdict": "too few"
             }
           },
-          "n_keeper_matches": 0,
-          "n_readings": 0,
+          "n_keeper_matches": 16,
+          "n_readings": 16,
           "transfer": {
             "season_to_season": {
               "n": 0,
@@ -693,8 +693,8 @@
               "verdict": "too few"
             }
           },
-          "n_keeper_matches": 0,
-          "n_readings": 0,
+          "n_keeper_matches": 12,
+          "n_readings": 12,
           "transfer": {
             "season_to_season": {
               "n": 0,
@@ -2092,120 +2092,120 @@
         "gk_change_depth_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.0340217186554659,
-              "likeness_in_a_unit": 0.07695307861676014,
-              "n": 1355,
+              "icc": -0.033361548321918795,
+              "likeness_in_a_unit": 0.08356549050017185,
+              "n": 1410,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 535,
-              "null_p95": -0.010775349881385248,
-              "p": 0.9920079920079921,
+              "n_units": 547,
+              "null_p95": -0.01160496745286112,
+              "p": 0.993006993006993,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.0849492825687105,
-              "likeness_in_a_unit": 0.16937854114080997,
-              "n": 3323,
-              "n_groups": 63,
-              "n_units": 1278,
-              "null_p95": 0.010324801616269821,
+              "icc": 0.08919654046186413,
+              "likeness_in_a_unit": 0.19376821441568418,
+              "n": 3454,
+              "n_groups": 64,
+              "n_units": 1310,
+              "null_p95": 0.010518006445687235,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1454,
-          "n_readings": 3817,
+          "n_keeper_matches": 1485,
+          "n_readings": 3959,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.000999000999000999,
-              "rank_corr": 0.6837944664031621,
-              "sign_agreement": 0.7272727272727273,
+              "p": 0.002997002997002997,
+              "rank_corr": 0.6149068322981367,
+              "sign_agreement": 0.6363636363636364,
               "verdict": "shown"
             },
             "split_half": {
-              "n_teams": 62,
-              "r": 0.20696797767298827
+              "n_teams": 63,
+              "r": 0.21574317089938524
             }
           }
         },
         "gk_change_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.020614562018054415,
-              "likeness_in_a_unit": 0.019629339712926817,
-              "n": 1355,
+              "icc": -0.019250504892485976,
+              "likeness_in_a_unit": 0.03024729276920935,
+              "n": 1410,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 535,
-              "null_p95": -0.008613609266397497,
-              "p": 0.45754245754245754,
+              "n_units": 547,
+              "null_p95": -0.007099917898182873,
+              "p": 0.44755244755244755,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.01641532227658043,
-              "likeness_in_a_unit": 0.044104163141760265,
-              "n": 3323,
-              "n_groups": 63,
-              "n_units": 1278,
-              "null_p95": 0.010640712418916854,
-              "p": 0.007992007992007992,
-              "verdict": "open"
+              "icc": 0.023534429507517142,
+              "likeness_in_a_unit": 0.05265435056914355,
+              "n": 3454,
+              "n_groups": 64,
+              "n_units": 1310,
+              "null_p95": 0.010699983722688758,
+              "p": 0.002997002997002997,
+              "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1454,
-          "n_readings": 3817,
+          "n_keeper_matches": 1485,
+          "n_readings": 3959,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.31368631368631367,
-              "rank_corr": 0.1078486730660644,
+              "p": 0.15184815184815184,
+              "rank_corr": 0.23546019198193116,
               "sign_agreement": 0.5909090909090909,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 62,
-              "r": 0.05555139943852131
+              "n_teams": 63,
+              "r": 0.057222476579745024
             }
           }
         },
         "gk_displacement_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.029906573849528804,
-              "likeness_in_a_unit": 0.05637990426114974,
-              "n": 1355,
+              "icc": -0.02951318684359649,
+              "likeness_in_a_unit": 0.056933749918543615,
+              "n": 1410,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 535,
-              "null_p95": -0.01011977607423448,
+              "n_units": 547,
+              "null_p95": -0.010385662899926698,
               "p": 0.9460539460539461,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.0038319161599995274,
-              "likeness_in_a_unit": 0.1091537011793338,
-              "n": 3323,
-              "n_groups": 63,
-              "n_units": 1278,
-              "null_p95": 0.011155298963839875,
-              "p": 0.23476523476523475,
+              "icc": 0.0037883189944246205,
+              "likeness_in_a_unit": 0.1384960673459997,
+              "n": 3454,
+              "n_groups": 64,
+              "n_units": 1310,
+              "null_p95": 0.009845735889066475,
+              "p": 0.22077922077922077,
               "verdict": "not shown"
             }
           },
-          "n_keeper_matches": 1454,
-          "n_readings": 3817,
+          "n_keeper_matches": 1485,
+          "n_readings": 3959,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.04495504495504495,
-              "rank_corr": 0.34500282326369286,
-              "sign_agreement": 0.5454545454545454,
-              "verdict": "open"
+              "p": 0.13186813186813187,
+              "rank_corr": 0.23207227555053642,
+              "sign_agreement": 0.6363636363636364,
+              "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 62,
-              "r": -0.16322585150892135
+              "n_teams": 63,
+              "r": -0.15232240469458197
             }
           }
         },
@@ -2250,160 +2250,160 @@
         "gk_setup_depth_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": 0.008323355516351022,
-              "likeness_in_a_unit": 0.1498184116810476,
-              "n": 1615,
+              "icc": 0.002174069374292861,
+              "likeness_in_a_unit": 0.1605184601651211,
+              "n": 1695,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 588,
-              "null_p95": -0.009732823277014153,
-              "p": 0.001998001998001998,
+              "n_units": 603,
+              "null_p95": -0.009704611839449742,
+              "p": 0.002997002997002997,
               "verdict": "shown"
             },
             "keeper_one_way": {
-              "icc": 0.1271699564361586,
-              "likeness_in_a_unit": 0.30804223601853603,
-              "n": 3822,
-              "n_groups": 68,
-              "n_units": 1353,
-              "null_p95": 0.009220253252150796,
+              "icc": 0.12571890093683713,
+              "likeness_in_a_unit": 0.31214921494779146,
+              "n": 4016,
+              "n_groups": 69,
+              "n_units": 1389,
+              "null_p95": 0.010753814357432147,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1515,
-          "n_readings": 4325,
+          "n_keeper_matches": 1549,
+          "n_readings": 4524,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.003996003996003996,
-              "rank_corr": 0.5448898927159798,
-              "sign_agreement": 0.6818181818181818,
+              "p": 0.002997002997002997,
+              "rank_corr": 0.5708639186900057,
+              "sign_agreement": 0.7272727272727273,
               "verdict": "shown"
             },
             "split_half": {
-              "n_teams": 67,
-              "r": 0.35711425561281734
+              "n_teams": 68,
+              "r": 0.36002982789158405
             }
           }
         },
         "gk_setup_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": 0.0023113053484227937,
-              "likeness_in_a_unit": 0.09500025148408958,
-              "n": 1615,
+              "icc": 0.0014468213464574903,
+              "likeness_in_a_unit": 0.08128745214496534,
+              "n": 1695,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 588,
-              "null_p95": -0.01046325006724948,
-              "p": 0.002997002997002997,
+              "n_units": 603,
+              "null_p95": -0.009279076909462084,
+              "p": 0.001998001998001998,
               "verdict": "shown"
             },
             "keeper_one_way": {
-              "icc": 0.05987394153010068,
-              "likeness_in_a_unit": 0.0895410392693119,
-              "n": 3822,
-              "n_groups": 68,
-              "n_units": 1353,
-              "null_p95": 0.010460612119660425,
+              "icc": 0.06003525955999998,
+              "likeness_in_a_unit": 0.09654179733836775,
+              "n": 4016,
+              "n_groups": 69,
+              "n_units": 1389,
+              "null_p95": 0.011155690208515052,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1515,
-          "n_readings": 4325,
+          "n_keeper_matches": 1549,
+          "n_readings": 4524,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.7122877122877123,
-              "rank_corr": -0.1101072840203275,
-              "sign_agreement": 0.5454545454545454,
+              "p": 0.8891108891108891,
+              "rank_corr": -0.25352907961603616,
+              "sign_agreement": 0.45454545454545453,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 67,
-              "r": 0.3567474411052549
+              "n_teams": 68,
+              "r": 0.4324832373771683
             }
           }
         },
         "gk_setup_n_attackers_within_2m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.026350025617736902,
-              "likeness_in_a_unit": 0.11817850724153936,
-              "n": 1615,
+              "icc": -0.024966698748899462,
+              "likeness_in_a_unit": 0.11226262368727374,
+              "n": 1695,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 588,
-              "null_p95": -0.012106071448653222,
-              "p": 0.7212787212787213,
+              "n_units": 603,
+              "null_p95": -0.0121877445614465,
+              "p": 0.6623376623376623,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.006695698865382123,
-              "likeness_in_a_unit": 0.1804481794658045,
-              "n": 3822,
-              "n_groups": 68,
-              "n_units": 1353,
-              "null_p95": 0.011071677177111107,
-              "p": 0.12787212787212787,
+              "icc": 0.00632634088384907,
+              "likeness_in_a_unit": 0.16590059856895123,
+              "n": 4016,
+              "n_groups": 69,
+              "n_units": 1389,
+              "null_p95": 0.010644096361376755,
+              "p": 0.13486513486513488,
               "verdict": "not shown"
             }
           },
-          "n_keeper_matches": 1515,
-          "n_readings": 4325,
+          "n_keeper_matches": 1549,
+          "n_readings": 4524,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.9310689310689311,
-              "rank_corr": -0.3190287972896669,
+              "p": 0.8131868131868132,
+              "rank_corr": -0.18012422360248448,
               "sign_agreement": 0.45454545454545453,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 67,
-              "r": 0.011951284517080052
+              "n_teams": 68,
+              "r": -0.025554810215312945
             }
           }
         },
         "gk_setup_nearest_attacker_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.01955906892705174,
-              "likeness_in_a_unit": 0.10662468672399868,
-              "n": 1614,
+              "icc": -0.019154542236270868,
+              "likeness_in_a_unit": 0.07256780419480742,
+              "n": 1693,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 588,
-              "null_p95": -0.01070144946382509,
-              "p": 0.2907092907092907,
+              "n_units": 603,
+              "null_p95": -0.011387647383546926,
+              "p": 0.2917082917082917,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.01356027627566513,
-              "likeness_in_a_unit": 0.13782367868881856,
-              "n": 3821,
-              "n_groups": 68,
-              "n_units": 1353,
-              "null_p95": 0.011402816659689546,
-              "p": 0.03396603396603397,
+              "icc": 0.01562971739033318,
+              "likeness_in_a_unit": 0.11638759349961443,
+              "n": 4014,
+              "n_groups": 69,
+              "n_units": 1389,
+              "null_p95": 0.010920828623217284,
+              "p": 0.015984015984015984,
               "verdict": "open"
             }
           },
-          "n_keeper_matches": 1515,
-          "n_readings": 4324,
+          "n_keeper_matches": 1549,
+          "n_readings": 4522,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.5764235764235764,
-              "rank_corr": -0.06380575945793338,
-              "sign_agreement": 0.5909090909090909,
+              "p": 0.35364635364635366,
+              "rank_corr": 0.06832298136645965,
+              "sign_agreement": 0.6818181818181818,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 67,
-              "r": 0.26260919694044266
+              "n_teams": 68,
+              "r": 0.2422059314681956
             }
           }
         },
@@ -2450,40 +2450,40 @@
         "gk_touch_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.024329036151551714,
-              "likeness_in_a_unit": 0.05115334871066426,
-              "n": 2149,
+              "icc": -0.02093463896257849,
+              "likeness_in_a_unit": 0.07928450060442226,
+              "n": 2511,
               "n_groups": 35,
               "n_team_seasons": 23,
-              "n_units": 664,
-              "null_p95": -0.009830206281052153,
-              "p": 0.9010989010989011,
+              "n_units": 695,
+              "null_p95": -0.009978202472712808,
+              "p": 0.6293706293706294,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.014357458135446052,
-              "likeness_in_a_unit": 0.08515498131536202,
-              "n": 4726,
-              "n_groups": 71,
-              "n_units": 1462,
-              "null_p95": 0.009386908644798764,
-              "p": 0.008991008991008992,
+              "icc": 0.017410691176247238,
+              "likeness_in_a_unit": 0.07847754353502466,
+              "n": 5496,
+              "n_groups": 72,
+              "n_units": 1520,
+              "null_p95": 0.010286026485666224,
+              "p": 0.006993006993006993,
               "verdict": "open"
             }
           },
-          "n_keeper_matches": 1615,
-          "n_readings": 5230,
+          "n_keeper_matches": 1673,
+          "n_readings": 6050,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.5374625374625375,
-              "rank_corr": -0.017504234895539244,
+              "p": 0.4595404595404595,
+              "rank_corr": 0.018633540372670808,
               "sign_agreement": 0.4090909090909091,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 70,
-              "r": 0.0035049264697163247
+              "n_teams": 71,
+              "r": 0.06568583595603557
             }
           }
         },
@@ -2570,41 +2570,41 @@
         "n_corners": 8551,
         "responsiveness": {
           "gk_change_depth_m": {
-            "mean": -0.16077263477219944,
-            "n": 3828,
-            "n_matches": 864,
-            "t_vs_0": -6.130581583670659
+            "mean": -0.16001121364522172,
+            "n": 3970,
+            "n_matches": 872,
+            "t_vs_0": -6.515312471608793
           },
           "gk_change_lateral_m": {
-            "mean": 0.2297272283579987,
-            "n": 3828,
-            "n_matches": 864,
-            "t_vs_0": 8.489432540976726
+            "mean": 0.23531914814293234,
+            "n": 3970,
+            "n_matches": 872,
+            "t_vs_0": 8.804651623608567
           },
           "gk_setup_lateral_m": {
-            "mean": -0.006972626349595759,
-            "n": 4339,
-            "n_matches": 880,
-            "t_vs_0": -1.3585229206569132
+            "mean": -0.006319848594816838,
+            "n": 4538,
+            "n_matches": 883,
+            "t_vs_0": -1.0518539281350694
           },
           "move_to_the_first_touch_m": {
-            "mean": -0.4880217310654111,
-            "n": 3609,
-            "n_matches": 859,
-            "p": 1.120882545282727e-71,
-            "t_vs_0": -19.668163461609243,
+            "mean": -0.49457953529986437,
+            "n": 3741,
+            "n_matches": 867,
+            "p": 6.175704343690823e-73,
+            "t_vs_0": -19.862476643083493,
             "verdict": "shown"
           },
           "move_with_the_touches_at_the_keeper_m": {
-            "mean": -0.6035342848283464,
-            "n": 3828,
-            "n_matches": 864,
-            "t_vs_0": -21.658028046393596
+            "mean": -0.6122507760688285,
+            "n": 3970,
+            "n_matches": 872,
+            "t_vs_0": -22.156647366377133
           },
           "side_of_the_first_touch": {
-            "n": 3609,
-            "rank_corr": 0.6506080903407173,
-            "sign_agreement": 0.857578276530895
+            "n": 3741,
+            "rank_corr": 0.6509847992233899,
+            "sign_agreement": 0.8569901095963646
           }
         }
       },
@@ -2616,120 +2616,120 @@
         "gk_change_depth_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.021183823510996038,
-              "likeness_in_a_unit": 0.07988455535595246,
-              "n": 1300,
+              "icc": -0.023520704169241843,
+              "likeness_in_a_unit": 0.07988109855880468,
+              "n": 1352,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 530,
-              "null_p95": -0.012943369034359756,
-              "p": 0.2937062937062937,
+              "n_units": 542,
+              "null_p95": -0.012955051677368249,
+              "p": 0.46353646353646355,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.16356893378690127,
-              "likeness_in_a_unit": 0.18166976538001353,
-              "n": 3158,
-              "n_groups": 62,
-              "n_units": 1256,
-              "null_p95": 0.01117622293892239,
+              "icc": 0.1639871885140049,
+              "likeness_in_a_unit": 0.1769953024251392,
+              "n": 3280,
+              "n_groups": 63,
+              "n_units": 1285,
+              "null_p95": 0.010863905639624614,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1435,
-          "n_readings": 3645,
+          "n_keeper_matches": 1463,
+          "n_readings": 3777,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.001998001998001998,
-              "rank_corr": 0.5787690570299266,
+              "p": 0.003996003996003996,
+              "rank_corr": 0.5798983625070583,
               "sign_agreement": 0.6363636363636364,
               "verdict": "shown"
             },
             "split_half": {
-              "n_teams": 61,
-              "r": 0.21818178999173027
+              "n_teams": 62,
+              "r": 0.21637136523652814
             }
           }
         },
         "gk_change_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.019756829925313857,
-              "likeness_in_a_unit": 0.02036480622542137,
-              "n": 1300,
+              "icc": -0.017466250490958766,
+              "likeness_in_a_unit": 0.030207217491539783,
+              "n": 1352,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 530,
-              "null_p95": -0.00955415854485461,
-              "p": 0.4015984015984016,
+              "n_units": 542,
+              "null_p95": -0.008331872939565728,
+              "p": 0.3206793206793207,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.016592724229648248,
-              "likeness_in_a_unit": 0.04182510171451033,
-              "n": 3158,
-              "n_groups": 62,
-              "n_units": 1256,
-              "null_p95": 0.011170062198853338,
-              "p": 0.008991008991008992,
-              "verdict": "open"
+              "icc": 0.02351647696387132,
+              "likeness_in_a_unit": 0.042684738098397346,
+              "n": 3280,
+              "n_groups": 63,
+              "n_units": 1285,
+              "null_p95": 0.010698119101732035,
+              "p": 0.003996003996003996,
+              "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1435,
-          "n_readings": 3645,
+          "n_keeper_matches": 1463,
+          "n_readings": 3777,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.23876123876123875,
-              "rank_corr": 0.1575381140598532,
+              "p": 0.13986013986013987,
+              "rank_corr": 0.2433653303218521,
               "sign_agreement": 0.6363636363636364,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 61,
-              "r": 0.018604165896059677
+              "n_teams": 62,
+              "r": 0.025157697755575078
             }
           }
         },
         "gk_displacement_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.02380550534375447,
-              "likeness_in_a_unit": 0.022556745330118762,
-              "n": 1300,
+              "icc": -0.023615948823822196,
+              "likeness_in_a_unit": 0.031066331867936035,
+              "n": 1352,
               "n_groups": 31,
               "n_team_seasons": 20,
-              "n_units": 530,
-              "null_p95": -0.00934391344306544,
-              "p": 0.5444555444555444,
+              "n_units": 542,
+              "null_p95": -0.010192929570818094,
+              "p": 0.5894105894105894,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.009384264365457173,
-              "likeness_in_a_unit": 0.07392367691064623,
-              "n": 3158,
-              "n_groups": 62,
-              "n_units": 1256,
-              "null_p95": 0.01035492897425919,
-              "p": 0.06693306693306693,
-              "verdict": "not shown"
+              "icc": 0.011638245043227696,
+              "likeness_in_a_unit": 0.07264397263126975,
+              "n": 3280,
+              "n_groups": 63,
+              "n_units": 1285,
+              "null_p95": 0.011049345837199192,
+              "p": 0.04395604395604396,
+              "verdict": "open"
             }
           },
-          "n_keeper_matches": 1435,
-          "n_readings": 3645,
+          "n_keeper_matches": 1463,
+          "n_readings": 3777,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.012987012987012988,
-              "rank_corr": 0.5053642010163749,
-              "sign_agreement": 0.5909090909090909,
+              "p": 0.00999000999000999,
+              "rank_corr": 0.5437605872388482,
+              "sign_agreement": 0.6818181818181818,
               "verdict": "open"
             },
             "split_half": {
-              "n_teams": 61,
-              "r": 0.10027560079041442
+              "n_teams": 62,
+              "r": 0.1176970157454552
             }
           }
         },
@@ -2774,160 +2774,160 @@
         "gk_setup_depth_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": 0.019496071283448286,
-              "likeness_in_a_unit": 0.25747723766695074,
-              "n": 1514,
+              "icc": 0.015953181283454014,
+              "likeness_in_a_unit": 0.26510271000766417,
+              "n": 1586,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 575,
-              "null_p95": -0.012336900621475824,
+              "n_units": 590,
+              "null_p95": -0.011269967011993115,
               "p": 0.000999000999000999,
               "verdict": "shown"
             },
             "keeper_one_way": {
-              "icc": 0.2616349099320574,
-              "likeness_in_a_unit": 0.38390949443059064,
-              "n": 3579,
-              "n_groups": 66,
-              "n_units": 1317,
-              "null_p95": 0.011357508756731556,
+              "icc": 0.25761232899771486,
+              "likeness_in_a_unit": 0.3847582584992122,
+              "n": 3740,
+              "n_groups": 67,
+              "n_units": 1351,
+              "null_p95": 0.010368546267717637,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1484,
-          "n_readings": 4078,
+          "n_keeper_matches": 1517,
+          "n_readings": 4254,
           "transfer": {
             "season_to_season": {
               "n": 22,
               "p": 0.000999000999000999,
-              "rank_corr": 0.6747600225861097,
+              "rank_corr": 0.6883116883116884,
               "sign_agreement": 0.7727272727272727,
               "verdict": "shown"
             },
             "split_half": {
-              "n_teams": 65,
-              "r": 0.5985434270110083
+              "n_teams": 66,
+              "r": 0.5973459804519755
             }
           }
         },
         "gk_setup_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.0007183418447399127,
-              "likeness_in_a_unit": 0.18361006957968035,
-              "n": 1514,
+              "icc": -6.526079982030522e-05,
+              "likeness_in_a_unit": 0.1665946397897996,
+              "n": 1586,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 575,
-              "null_p95": -0.009086970728274822,
-              "p": 0.005994005994005994,
+              "n_units": 590,
+              "null_p95": -0.008212996090418674,
+              "p": 0.008991008991008992,
               "verdict": "open"
             },
             "keeper_one_way": {
-              "icc": 0.06815969800945439,
-              "likeness_in_a_unit": 0.25767701538131654,
-              "n": 3579,
-              "n_groups": 66,
-              "n_units": 1317,
-              "null_p95": 0.011352878534056886,
+              "icc": 0.07045625666096192,
+              "likeness_in_a_unit": 0.25482864985578974,
+              "n": 3740,
+              "n_groups": 67,
+              "n_units": 1351,
+              "null_p95": 0.01154051924216466,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 1484,
-          "n_readings": 4078,
+          "n_keeper_matches": 1517,
+          "n_readings": 4254,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.6203796203796204,
-              "rank_corr": -0.06380575945793338,
+              "p": 0.5444555444555444,
+              "rank_corr": -0.007340485601355168,
               "sign_agreement": 0.5454545454545454,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 65,
-              "r": 0.4343749129846181
+              "n_teams": 66,
+              "r": 0.4435285344851542
             }
           }
         },
         "gk_setup_n_attackers_within_2m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.026555738268337348,
-              "likeness_in_a_unit": 0.13621816407663417,
-              "n": 1514,
+              "icc": -0.025974953611000298,
+              "likeness_in_a_unit": 0.13692452982654124,
+              "n": 1586,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 575,
-              "null_p95": -0.011950701829232972,
-              "p": 0.7042957042957043,
+              "n_units": 590,
+              "null_p95": -0.01141454154103792,
+              "p": 0.6883116883116883,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.007183387418427151,
-              "likeness_in_a_unit": 0.1920000822807071,
-              "n": 3579,
-              "n_groups": 66,
-              "n_units": 1317,
-              "null_p95": 0.012283222110914696,
-              "p": 0.12187812187812187,
+              "icc": 0.006801277215586949,
+              "likeness_in_a_unit": 0.18363590498179164,
+              "n": 3740,
+              "n_groups": 67,
+              "n_units": 1351,
+              "null_p95": 0.01152513075545108,
+              "p": 0.12787212787212787,
               "verdict": "not shown"
             }
           },
-          "n_keeper_matches": 1484,
-          "n_readings": 4078,
+          "n_keeper_matches": 1517,
+          "n_readings": 4254,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.8911088911088911,
-              "rank_corr": -0.2739339278961613,
+              "p": 0.8201798201798202,
+              "rank_corr": -0.19141727837380013,
               "sign_agreement": 0.5,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 65,
-              "r": 0.0024046075986143773
+              "n_teams": 66,
+              "r": -0.0331450804366673
             }
           }
         },
         "gk_setup_nearest_attacker_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.025204221570821767,
-              "likeness_in_a_unit": 0.10278112029219491,
-              "n": 1513,
+              "icc": -0.02414257710293176,
+              "likeness_in_a_unit": 0.07317707240649972,
+              "n": 1584,
               "n_groups": 33,
               "n_team_seasons": 21,
-              "n_units": 575,
-              "null_p95": -0.012400089182326282,
-              "p": 0.6503496503496503,
+              "n_units": 590,
+              "null_p95": -0.01093505005642605,
+              "p": 0.5664335664335665,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.01199774226059751,
-              "likeness_in_a_unit": 0.1536247245014041,
-              "n": 3578,
-              "n_groups": 66,
-              "n_units": 1317,
-              "null_p95": 0.010710218682475691,
-              "p": 0.03396603396603397,
+              "icc": 0.014794685576047266,
+              "likeness_in_a_unit": 0.13366468055586156,
+              "n": 3738,
+              "n_groups": 67,
+              "n_units": 1351,
+              "null_p95": 0.01182620394180721,
+              "p": 0.023976023976023976,
               "verdict": "open"
             }
           },
-          "n_keeper_matches": 1484,
-          "n_readings": 4077,
+          "n_keeper_matches": 1517,
+          "n_readings": 4252,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.33266733266733267,
-              "rank_corr": 0.08752117447769624,
+              "p": 0.25674325674325676,
+              "rank_corr": 0.13382269904009036,
               "sign_agreement": 0.5,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 65,
-              "r": 0.2916267192688299
+              "n_teams": 66,
+              "r": 0.27977970983613054
             }
           }
         },
@@ -2974,40 +2974,40 @@
         "gk_touch_lateral_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.022625790701924,
-              "likeness_in_a_unit": 0.047237220180068464,
-              "n": 1846,
+              "icc": -0.017255838447741926,
+              "likeness_in_a_unit": 0.07586340150354945,
+              "n": 2095,
               "n_groups": 35,
               "n_team_seasons": 23,
-              "n_units": 639,
-              "null_p95": -0.009915689599091296,
-              "p": 0.6363636363636364,
+              "n_units": 671,
+              "null_p95": -0.010447790918111346,
+              "p": 0.2807192807192807,
               "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.012803844799053526,
-              "likeness_in_a_unit": 0.0869350901683887,
-              "n": 4093,
-              "n_groups": 69,
-              "n_units": 1398,
-              "null_p95": 0.009425989254116182,
-              "p": 0.024975024975024976,
+              "icc": 0.015535809344789172,
+              "likeness_in_a_unit": 0.07482626455310756,
+              "n": 4648,
+              "n_groups": 70,
+              "n_units": 1464,
+              "null_p95": 0.009592793473703719,
+              "p": 0.004995004995004995,
               "verdict": "open"
             }
           },
-          "n_keeper_matches": 1557,
-          "n_readings": 4576,
+          "n_keeper_matches": 1622,
+          "n_readings": 5166,
           "transfer": {
             "season_to_season": {
               "n": 22,
-              "p": 0.3066933066933067,
-              "rank_corr": 0.10671936758893281,
-              "sign_agreement": 0.36363636363636365,
+              "p": 0.35064935064935066,
+              "rank_corr": 0.08865047995482779,
+              "sign_agreement": 0.5,
               "verdict": "not shown"
             },
             "split_half": {
-              "n_teams": 68,
-              "r": 0.04382662641735959
+              "n_teams": 69,
+              "r": 0.09445754173996165
             }
           }
         },
@@ -3091,44 +3091,44 @@
             }
           }
         },
-        "n_corners": 6562,
+        "n_corners": 6542,
         "responsiveness": {
           "gk_change_depth_m": {
-            "mean": -0.2704066174985949,
-            "n": 3656,
-            "n_matches": 861,
-            "t_vs_0": -15.186504842795271
+            "mean": -0.27025538570714236,
+            "n": 3788,
+            "n_matches": 867,
+            "t_vs_0": -15.436920602523232
           },
           "gk_change_lateral_m": {
-            "mean": 0.2442672117012074,
-            "n": 3656,
-            "n_matches": 861,
-            "t_vs_0": 8.907925195994267
+            "mean": 0.24975240620791345,
+            "n": 3788,
+            "n_matches": 867,
+            "t_vs_0": 9.203844517531667
           },
           "gk_setup_lateral_m": {
-            "mean": -0.016697950276906553,
-            "n": 4091,
-            "n_matches": 874,
-            "t_vs_0": -1.8939733413888094
+            "mean": -0.01786455472235884,
+            "n": 4267,
+            "n_matches": 877,
+            "t_vs_0": -1.7756324137660628
           },
           "move_to_the_first_touch_m": {
-            "mean": -0.4462969156732843,
-            "n": 3485,
-            "n_matches": 857,
-            "p": 3.787924539623454e-66,
-            "t_vs_0": -18.726556432819574,
+            "mean": -0.4520520916386417,
+            "n": 3610,
+            "n_matches": 863,
+            "p": 3.311570686856636e-70,
+            "t_vs_0": -19.409707177100277,
             "verdict": "shown"
           },
           "move_with_the_touches_at_the_keeper_m": {
-            "mean": -0.5152173035404191,
-            "n": 3656,
-            "n_matches": 861,
-            "t_vs_0": -20.95805634963355
+            "mean": -0.5202550681905346,
+            "n": 3788,
+            "n_matches": 867,
+            "t_vs_0": -21.69865275699887
           },
           "side_of_the_first_touch": {
-            "n": 3485,
-            "rank_corr": 0.6647417595099396,
-            "sign_agreement": 0.8614060258249642
+            "n": 3610,
+            "rank_corr": 0.6643535360271907,
+            "sign_agreement": 0.8603878116343491
           }
         }
       },
@@ -3136,29 +3136,29 @@
         "gk_setup_depth_m": {
           "discrimination": {
             "keeper_net_of_team": {
-              "icc": -0.0013223891403879293,
-              "likeness_in_a_unit": 0.04901214747227153,
-              "n": 604,
+              "icc": -0.009922543184779817,
+              "likeness_in_a_unit": 0.08088040363574096,
+              "n": 645,
               "n_groups": 15,
               "n_team_seasons": 8,
-              "n_units": 228,
-              "null_p95": -0.0050896449505457905,
-              "p": 0.03896103896103896,
-              "verdict": "shown"
+              "n_units": 237,
+              "null_p95": -0.007637595267853989,
+              "p": 0.07792207792207792,
+              "verdict": "not shown"
             },
             "keeper_one_way": {
-              "icc": 0.16839201767161321,
-              "likeness_in_a_unit": 0.29222705528025933,
-              "n": 2073,
-              "n_groups": 56,
-              "n_units": 741,
-              "null_p95": 0.018181105052952645,
+              "icc": 0.16964788856730748,
+              "likeness_in_a_unit": 0.2988069048998857,
+              "n": 2200,
+              "n_groups": 57,
+              "n_units": 765,
+              "null_p95": 0.018401068135788252,
               "p": 0.000999000999000999,
               "verdict": "shown"
             }
           },
-          "n_keeper_matches": 894,
-          "n_readings": 2555,
+          "n_keeper_matches": 916,
+          "n_readings": 2686,
           "transfer": {
             "season_to_season": {
               "n": 2,
@@ -3168,8 +3168,8 @@
               "verdict": "too few"
             },
             "split_half": {
-              "n_teams": 55,
-              "r": 0.31853669037414084
+              "n_teams": 56,
+              "r": 0.35077059698244006
             }
           }
         },

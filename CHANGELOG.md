@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — a keeper save belongs to a keeper
+## [4.166.0] — 2026-12-29 — a keeper save belongs to a keeper (PR-S232)
 
 ### Changed (behaviour notice)
 
@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >
 > **Convert stored actions of Gradient Sports and SkillCorner again,** and fit a stored `VAEP` object again that was fit on
 > them.
+>
+> **Compute the stored values of 5 models again.** The two goalkeeper ghosts `sweeper` and `sweeper_position_only`, both
+> outfield ghosts and the keeper retention of Gradient Sports give other values ("The models" below). The xT-GK v2 values of
+> Gradient Sports read that retention, so compute the stored ones again too.
 
 The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 SkillCorner (SC). They are exploratory.
 
@@ -62,6 +66,42 @@ The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 Skill
   of a keeper or of an outfield player is missing there (`score_or_phase_unknown`). In the training rows from 108 matches
   this shows at one corner, for 5.71 s.
 
+### The models
+
+- **The 5 models whose training rows change are fit again** (`training_commit` `2458e9d`; the campaign `keeper_save_refit`
+  below). Each fit passes its limits. **Stored values of these models are stale.** The files of the other models in the
+  package stay the same.
+- **The held-out scores:**
+
+  | Model | Training rows | 4.165.0 | 4.166.0 |
+  |---|---:|---|---|
+  | `ghost_gk` `sweeper` | 1,527,192 | 1.327 m | 1.329 m |
+  | `ghost_gk` `sweeper_position_only` | 1,529,443 | 1.370 m | 1.371 m |
+  | `ghost_outfield` `default` | 2,526,124 | 5.709 m | 5.707 m |
+  | `ghost_outfield` `position_only` | 2,528,602 | 5.774 m | 5.773 m |
+  | `gk_retention` `default` | 3,480 | AUC 0.787, ECE 0.030 | AUC 0.788, ECE 0.029 |
+
+- **How far a served value moves (exploratory).** The table is of the 47 matches of the standing sample (10 Gradient
+  Sports, 7 DFL, 30 SkillCorner), with the inputs that this release builds. It gives the step from the model of 4.165.0
+  to the new one. The count reads the first frame of each 5 seconds: each keeper or each modelled defender. For the
+  retention it reads each training row of the 10 Gradient Sports matches. No limit was set for the step, so it is a fact
+  and not a verdict.
+
+  | Model | Median | 95th percentile | Largest | Counted |
+  |---|---|---|---|---|
+  | `ghost_gk` `sweeper` | 0.20 m | 0.68 m | 4.73 m | 82,582 places |
+  | `ghost_gk` `sweeper_position_only` | 0.18 m | 0.65 m | 7.57 m | 82,672 places |
+  | `ghost_outfield` `default` | 0.48 m | 1.28 m | 6.21 m | 104,000 places |
+  | `ghost_outfield` `position_only` | 0.43 m | 1.22 m | 5.52 m | 104,076 places |
+  | `gk_retention` `default` | 0.0025 | 0.0074 | 0.0150 | 522 rows |
+
+  A few changed rows give a step of this size: `ghost_gk` `sweeper` has 10 rows fewer of 1,527,202 and no other changed
+  row, and its places move by 0.20 m (median). In 4.165.0 the step of this model was 0.19 m.
+- **Four Hub models that the library pins have new files,** and this release reads them at the commits of its map (ADR-149):
+  the two `sweeper` ghosts and the two outfield ghosts. 4.160.0 to 4.165.0 read the commits of their own map, so nothing
+  changes there. 4.159.0 and older read `main`, so they get the new weights at the next download. 4.158.0 to 4.165.0 load
+  the new files with no warning.
+
 ### Added
 
 - ADR-154: who a save belongs to, and what the providers do not say.
@@ -87,11 +127,16 @@ The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 Skill
   corner. The next action with a time is 5.71 s later, so the phase of play is unknown for 5.71 s more. A row with an
   unknown phase is not learned from. The training rows of the other models that read one of the five data sets are equal.
 - **The rows of the memo on the keeper at corners change** (`docs/research/corner_gk_construct_validity/`). In `corners`
-  1,051 of 11,640 rows have another value, all on SkillCorner. The rows before are those of 4.161.0, so this count holds the
-  changes of the releases since then too. In `tc3` 17 of 572 rows have another value, all on Gradient Sports. The rows
+  1,051 of 11,640 rows have another value, all on SkillCorner. The rows before are those of 4.161.0, so this count holds
+  the changes of the releases since then too. In `tc3` 17 of 572 rows have another value, all on Gradient Sports. The rows
   before are those of 4.165.0, so these 17 come from this change alone. The owner decided on 2026-12-29 that the memo runs
-  again on the new sets, with the limits of its first run, by the same job of the campaign `xg_fit`. The numbers in its
-  README are still those of the first run.
+  again on the new sets, with the limits of its first run, by the same job of the campaign `xg_fit`. **The second run
+  changes 5 of the 299 words of the memo.** The depth of the keeper at the kick still separates the keepers of one team in
+  one season, with all readings (p = 0.003) and without the marked places (p < 0.001). Without the Premier League 2024/25
+  this is not shown any more (p = 0.078, and before 0.039). That is the season of the owner's earlier analysis, so the
+  memo does not show the claim outside it. The second run has 199 more depths, each at a kick that only the provider's
+  estimate of the ball shows. The action rows have these kicks since 4.164.0, so ADR-154 is not the reason, and how exact
+  they are is not measured on SkillCorner. The README has both runs side by side.
 
 ## [4.165.0] — 2026-12-28 — a value that rests on an estimated player stays, with a mark (PR-S231)
 

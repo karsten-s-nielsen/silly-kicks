@@ -7,8 +7,19 @@ P(retain | GK distribution) for xT-GK v2 (ADR-036 Part 3). Logistic, pure-numpy 
 - Left out because an action has no time: 0 distributions with no time of their own, 0 with an open label
 - 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)
 - **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
-- Out-of-fold (GroupKFold by match): **AUC 0.787**, **ECE 0.030**, reliability slope 1.01
+- Out-of-fold (GroupKFold by match): **AUC 0.788**, **ECE 0.029**, reliability slope 1.01
 - Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**
+
+## What changed in 4.166.0
+
+The model was fit again, because 18 of the 3,480 rows changed, in 15 of the 64 matches (ADR-154). The keeper actions that
+4.166.0 adds stand after some distributions now. 11 distributions have another end, and 12 have the label "lost" in place of
+"kept" (2,033 rows are "kept", before 2,045). **Stored retention probabilities and stored xT-GK v2 values of Gradient Sports
+are stale.**
+
+On the 522 training rows of 10 matches, the step from the model of 4.165.0 moves a probability by
+0.0025 (median), 0.0074 (95th percentile) and 0.0150 (largest). The mean goes from 0.561 to 0.558.
+No limit was set for this step, so it is a fact and not a verdict (exploratory).
 
 ## What changed in 4.165.0
 

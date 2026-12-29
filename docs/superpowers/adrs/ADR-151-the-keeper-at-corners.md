@@ -157,3 +157,20 @@ On the standing sample 37 of 87 corners of Gradient Sports and 89 of 275 of Skil
 at the first touch.
 
 The validity check of the amendment of 2026-12-25 read seen keepers alone, and so does its script.
+
+## Amendment (2026-12-29): the second run of the validity check
+
+The check ran again on new data sets, made with the code of ADR-154. The first `corners` set was of 4.161.0, so the two runs
+differ by each change of the library since then, and not by ADR-154 alone. The questions, the matches and the limits are
+those of the first run, and its result was known. The amendment of 2026-12-25 has the numbers of the first run.
+
+**On SkillCorner the depth at the kick still separates the keepers of one team in one season, with all readings, the main
+one** (p = 0.003), and without the marked places (p < 0.001). **Without the Premier League 2024/25 this is not shown:** p = 0.078
+on 15 keepers, and the first run had p = 0.039.
+That is the season of the owner's earlier analysis, so the memo does not show the claim
+outside it.
+
+SkillCorner has 199 more depths at the kick, and no old depth has another value. **Each of the 199 is at a kick that only the
+provider's estimate of the ball shows.** The action rows have these kicks since 4.164.0 (ADR-146, the amendment of
+2026-12-26), so ADR-154 is not the reason. How exact they are is not measured on SkillCorner. Four more words of other
+SkillCorner columns changed. The memo has both runs side by side, with the readings of each column.

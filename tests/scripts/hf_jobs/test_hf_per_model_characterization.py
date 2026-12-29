@@ -13,10 +13,11 @@ a fixed toy input, so the move must keep it:
 - the rows of each mirror card.
 
 The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
-scorer value alone: the two ghosts have the values of the 4.165.0 fit, the keeper retention has that of the 4.160.0 fit,
-and expected success and pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of
-the training rows with an estimated keeper since 4.160.0, and the rows of both ghosts hold the rows left out because an
-action has no time since 4.164.0. Each test was shown to fail against a mutant of the line that it pins.
+scorer value alone: ghost_gk has the value of the 4.165.0 fit, the outfield ghost and the keeper retention have those of
+the 4.166.0 fit, and expected success and pass completion have those of the 4.161.0 fit.
+The rows of the ghost_gk cards hold the count of the training rows with an estimated keeper since 4.160.0, and the rows
+of both ghosts hold the rows left out because an action has no time since 4.164.0. Each test was shown to fail against a
+mutant of the line that it pins.
 """
 
 from __future__ import annotations
@@ -37,8 +38,8 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 #: The scorer's paired output on ``synthetic_bundle`` with the committed model as both operands.
 _SCORER: dict[str, dict[str, float]] = {
     "ghost_gk": {"committed_cv_mae_euclidean": 29.7042261638605, "fresh_cv_mae_euclidean": 29.7042261638605},
-    "ghost_outfield": {"committed_cv_mae": 3.2895552076026258, "fresh_cv_mae": 3.2895552076026258},
-    "gk_retention": {"committed_ece": 0.02883464092441468, "fresh_ece": 0.02883464092441468},
+    "ghost_outfield": {"committed_cv_mae": 3.5423619507012374, "fresh_cv_mae": 3.5423619507012374},
+    "gk_retention": {"committed_ece": 0.028306469225197195, "fresh_ece": 0.028306469225197195},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.2967759347108141, "fresh_ece": 0.2967759347108141},
     "receiver_model": {"committed_top1": 0.0, "fresh_top1": 0.0},
