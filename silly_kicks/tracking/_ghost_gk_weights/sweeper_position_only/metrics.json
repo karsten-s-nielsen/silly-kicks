@@ -1,7 +1,7 @@
 {
   "n_games": 179,
-  "n_samples": 1529453,
-  "n_unseen_training_rows": 1197133,
+  "n_samples": 1529443,
+  "n_unseen_training_rows": 1197123,
   "n_providers": 3,
   "providers": [
     "gradientsports",
@@ -16,32 +16,32 @@
     "beta": 0.0,
     "gamma": 0.25
   },
-  "training_commit": "d004c73ab384937c211870667b226baf1addc065",
-  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
+  "training_commit": "2458e9dd96d85b36509b726894580813fba06777",
+  "run_commit": "2458e9dd96d85b36509b726894580813fba06777",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit d004c73ab384937c211870667b226baf1addc065 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit 2458e9dd96d85b36509b726894580813fba06777 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "hyperparameters": {
     "n_estimators": 500,
     "max_depth": 8
   },
-  "cv_mae_x_mean": 0.179631057272085,
-  "cv_mae_x_std": 0.007992313110390144,
-  "cv_mae_y_mean": 1.317249513759389,
-  "cv_mae_y_std": 0.04159270670387521,
-  "cv_mae_euclidean_mean": 1.3702201320491263,
-  "cv_mae_euclidean_std": 0.04160340253654941,
+  "cv_mae_x_mean": 0.18018886306425042,
+  "cv_mae_x_std": 0.007770023639503486,
+  "cv_mae_y_mean": 1.3182578234545088,
+  "cv_mae_y_std": 0.04224721563175656,
+  "cv_mae_euclidean_mean": 1.3713651835248624,
+  "cv_mae_euclidean_std": 0.042869526317789876,
   "per_provider_mae_euclidean": {
-    "gradientsports": 1.4238040220512218,
-    "skillcorner": 1.2037111319343137,
-    "sportec": 1.7106069649228932
+    "gradientsports": 1.4243012021621488,
+    "skillcorner": 1.2048633334113237,
+    "sportec": 1.7113463947427356
   },
   "grid_x_max": 52.5,
-  "high_sweeper_stratum_mae_mean": 1.9046704127516985,
+  "high_sweeper_stratum_mae_mean": 1.9198111238801439,
   "per_provider_high_sweeper_coverage": {
     "gradientsports": 0.0,
-    "skillcorner": 0.0354303200470981,
+    "skillcorner": 0.03543070207975709,
     "sportec": 0.11484550252201087
   },
   "acceptance": {
@@ -50,14 +50,14 @@
     "cross_fold_std_lt_05m": true,
     "artifact_size_lt_15mb": true
   },
-  "artifact_size_bytes": 2334698,
+  "artifact_size_bytes": 2336909,
   "detection_selection_bias": {
     "keeper_depth_detected_mean": 5.151738983571978,
-    "keeper_depth_undetected_mean": 16.1397723573822,
+    "keeper_depth_undetected_mean": 16.13979542745701,
     "ball_to_keeper_dist_detected_mean": 22.801242371681525,
-    "ball_to_keeper_dist_undetected_mean": 47.93769362719546,
+    "ball_to_keeper_dist_undetected_mean": 47.9377548887009,
     "n_detected": 255199,
-    "n_undetected": 1197133,
+    "n_undetected": 1197123,
     "n_games_counters_unrecorded": 0,
     "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
   },
@@ -75,15 +75,15 @@
     "ball": "learned"
   },
   "n_actions_by_time_source": {
-    "derived": 45082,
+    "derived": 45022,
     "elastic": 7922,
-    "event": 131701,
+    "event": 131061,
     "kick": 1937,
     "kick_estimated": 390,
     "reception": 6052
   },
   "n_extract_rows_left_out": {
-    "phase": 25289,
+    "phase": 25299,
     "score": 2475
   }
 }
