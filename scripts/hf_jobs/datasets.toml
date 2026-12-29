@@ -6,6 +6,15 @@
 # The private data of the runs is in the karstenskyt namespace (limit 1 TB); the org has 100 GB (owner 2026-11-24).
 # A mounted dataset declares `read_concurrency` (the job-wide whole-file read cap; see tc3).
 
+[datasets.tracking]
+repo = "karstenskyt/hf-refit-tracking"
+kind = "flat_tc3"
+raw = "restricted"
+provenance = "extended"
+access = "mount"
+read_concurrency = 4  # the tc3 measurement (same mount type)
+description = "every tracking match that a fit reads"
+
 [datasets.tc3]
 repo = "karstenskyt/hf-refit-tc3"
 kind = "flat_tc3"

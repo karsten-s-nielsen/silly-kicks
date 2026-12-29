@@ -85,6 +85,7 @@ def test_fields_required(tmp_path, monkeypatch):
 
 def test_committed_declarations_carry_the_spec_values():
     want = {
+        "tracking": ("restricted", "extended"),
         "tc3": ("restricted", "extended"),
         "xshot17": ("redistributable", "public"),
         "xshot115": ("restricted", "extended"),

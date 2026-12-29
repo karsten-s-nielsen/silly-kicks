@@ -181,9 +181,10 @@ def run_parallel(
     checks RAM backpressure; the sole/first worker always launches (waiting frees
     nothing, and sizing already proved one fits). A worker that exits non-zero with
     un-done items is relaunched with only the remaining items (shards persist ->
-    resume), up to ``max_relaunch``. ``reconcile`` runs ONCE after every worker
-    finishes (spec 4 Completion) -- workers themselves must not write the combined
-    artifact.
+    resume), up to ``max_relaunch``. After that the call raises and ends the other
+    workers too: their finished items stay, and a new start goes on from them.
+    ``reconcile`` runs ONCE after every worker finishes (spec 4 Completion) -- workers
+    themselves must not write the combined artifact.
 
     RAM is read via ``available_ram_bytes()`` (Linux ``/proc/meminfo`` + dynamic
     backpressure). ``mem_available_bytes``, when given, is a FIXED budget used instead --
@@ -216,30 +217,35 @@ def run_parallel(
         # argv is the operator's own --driver template + an internal subset file, not untrusted input.
         running[w] = subprocess.Popen(argv, env=env, preexec_fn=preexec)  # noqa: S603  (preexec None off-POSIX)
 
-    while todo or running:
-        while todo and len(running) < n and (not running or should_launch(_ram(), peak_rss_bytes, margin)):
-            w, items = todo.pop(0)
-            rem = _remaining(items)
-            if rem:
-                _launch(w, rem)
-        time.sleep(poll_interval)
-        for w, proc in list(running.items()):
-            if proc.poll() is None:
-                continue
-            rc = proc.returncode
-            del running[w]
-            items = list(subsets[w])
-            # Relaunch ONLY a FAILED worker that still has un-done items (the driver resumes from its
-            # shards). A clean exit (rc == 0) is never relaunched -- gating on `_remaining` alone would
-            # spin forever whenever the done-marker is imprecise for a driver.
-            if rc != 0 and _remaining(items):
-                attempts[w] += 1
-                relaunched += 1
-                if attempts[w] > max_relaunch:
-                    raise RuntimeError(f"worker {w} failed {attempts[w]}x (rc={rc})")
-                todo.append((w, items))
-            elif rc != 0:
-                raise RuntimeError(f"worker {w} exited {rc} with no un-done items left to retry")
+    try:
+        while todo or running:
+            while todo and len(running) < n and (not running or should_launch(_ram(), peak_rss_bytes, margin)):
+                w, items = todo.pop(0)
+                rem = _remaining(items)
+                if rem:
+                    _launch(w, rem)
+            time.sleep(poll_interval)
+            for w, proc in list(running.items()):
+                if proc.poll() is None:
+                    continue
+                rc = proc.returncode
+                del running[w]
+                items = list(subsets[w])
+                # Relaunch ONLY a FAILED worker that still has un-done items (the driver resumes from its
+                # shards). A clean exit (rc == 0) is never relaunched -- gating on `_remaining` alone would
+                # spin forever whenever the done-marker is imprecise for a driver.
+                if rc != 0 and _remaining(items):
+                    attempts[w] += 1
+                    relaunched += 1
+                    if attempts[w] > max_relaunch:
+                        raise RuntimeError(f"worker {w} failed {attempts[w]}x (rc={rc})")
+                    todo.append((w, items))
+                elif rc != 0:
+                    raise RuntimeError(f"worker {w} exited {rc} with no un-done items left to retry")
+    finally:  # a run that fails leaves no worker behind
+        for proc in running.values():
+            proc.kill()
+            proc.wait()
 
     if reconcile is not None:
         reconcile(shard_root)  # ONE reduce over the full shard_root after all workers finish

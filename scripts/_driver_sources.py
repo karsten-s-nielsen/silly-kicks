@@ -22,6 +22,7 @@ import dataclasses
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -83,6 +84,15 @@ def dataset_dir(data_root, dataset: str | None) -> Path:
     root = Path(data_root)
     return root / dataset if dataset else root
 
+
+def stems_sha256(stems: Iterable[str]) -> str:
+    """The hash of a list of matches (``<provider>__<match>``): one value for one set of matches, in any order."""
+    return hashlib.sha256(json.dumps(sorted(stems)).encode()).hexdigest()
+
+
+#: The record of the keeper inputs of a staged tree (``stage_corner_gk_inputs``): the commit, the state of the tree and
+#: the hash of the list of matches.
+CORNER_GK_RECORD = "corner_gk_manifest.json"
 
 #: Dataset-level files every unit of a staged dataset may read (an ItemStage's declared files are its
 #: unit refs' ``files`` plus these; `datasets.stage_files`).

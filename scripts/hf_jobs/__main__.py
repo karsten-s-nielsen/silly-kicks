@@ -20,6 +20,35 @@ def _record(rest: list[str]) -> int:
     return 0
 
 
+def _upload(rest: list[str]) -> int:
+    """`datasets upload <name> --from DIR`: a staged folder into its private store, in one commit (owner-gated)."""
+    import argparse
+    import json
+    import pathlib
+
+    from huggingface_hub import HfApi
+
+    from scripts.hf_jobs import stage
+    from scripts.hf_jobs.hub_client import HUB_TIMEOUT
+
+    ap = argparse.ArgumentParser(prog="python -m scripts.hf_jobs datasets upload")
+    ap.add_argument("name")
+    ap.add_argument("--from", dest="folder", type=pathlib.Path, required=True, help="the staged folder")
+    ap.add_argument(
+        "--i-have-owner-approval",
+        dest="approved",
+        action="append",
+        default=[],
+        metavar="REPO",
+        help="the repository that the owner approved; without it the command prints what goes in and out, and stops",
+    )
+    a = ap.parse_args(rest[1:])
+    HUB_TIMEOUT["read"] = 900.0  # the client sends the one commit of all files once, and it does not ask again
+    got = stage.upload_store(a.name, a.folder, approved=a.approved, api=HfApi())
+    print(json.dumps(got | ({"files": len(got["files"])} if "files" in got else {}), indent=2))
+    return 1 if got.get("unequal") else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] not in ("campaign", "datasets", "scaffold"):
@@ -33,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         from scripts.hf_jobs.driver import main as run  # the minimal driver is the controller (ADR-128)
     elif cmd == "datasets" and rest[:1] == ["record"]:
         run = _record  # ADR-132: the launcher injects the corpus policy; datasets.py stays taxonomy-blind
+    elif cmd == "datasets" and rest[:1] == ["upload"]:
+        run = _upload
     elif cmd == "datasets":
         from scripts.hf_jobs.datasets import main as run
     else:
