@@ -57,10 +57,41 @@ The counts are from a sample of 40 matches: 10 Gradient Sports (GS) and 30 Skill
   60 (the largest move is 5.19 to 5.23), `pass_tempo` for 35 (21.74 to 21.88) and `time_to_recovery_s` for 34 (31.29 to 31.37).
   16 other metrics have other values too, `post_regain_forward_first_pct` the most with 23 of 60. Their size is not measured.
 - **The own goal of GS that fails its check of the place** becomes a save of a keeper, or an `interception` of another player.
+- **A set piece of SC with no time can have a wider range.** The next action with a time gives its latest possible time. If
+  that was a removed save, the action after the save gives it now. So the phase of play is unknown for longer, and the ghost
+  of a keeper or of an outfield player is missing there (`score_or_phase_unknown`). In the training rows from 108 matches
+  this shows at one corner, for 5.71 s.
 
 ### Added
 
 - ADR-154: who a save belongs to, and what the providers do not say.
+
+### Changed (scripts only)
+
+- **The stored data sets `tc3`, `xshot115`, `xshot17`, `xcross_probe` and `corners` are made again with the code of this
+  change** (`scripts/hf_jobs/datasets.lock.json`). The matches are the same. `corners` had the actions and frames of
+  4.161.0, so it gets the changes of the releases since then too. Its 1,223 files that rest on no action are copies, as the
+  script of 4.163.0 made them: `seasons.json` and the tables in `_corner_gk/`. The five data sets are private.
+- **The training rows of 5 models change.** The campaign `keeper_save_refit`
+  (`scripts/hf_jobs/campaigns/keeper_save_refit.toml`) holds their fits:
+
+  | Model | Training rows before | Now | What changes |
+  |---|---:|---:|---|
+  | `gk_retention` `default` | 3,480 | 3,480 | 18 rows in 15 of 64 Gradient Sports matches, 12 of them with another label |
+  | `ghost_gk` `sweeper` | 1,527,202 | 1,527,192 | 10 rows go, in one SkillCorner match |
+  | `ghost_gk` `sweeper_position_only` | 1,529,453 | 1,529,443 | 10 rows go, in the same match |
+  | `ghost_outfield` `default` | 2,526,143 | 2,526,124 | 19 rows go, in the same match |
+  | `ghost_outfield` `position_only` | 2,528,621 | 2,528,602 | 19 rows go, in the same match |
+
+  In that match a removed save stood directly after a corner with no time, and it gave the latest possible time of that
+  corner. The next action with a time is 5.71 s later, so the phase of play is unknown for 5.71 s more. A row with an
+  unknown phase is not learned from. The training rows of the other models that read one of the five data sets are equal.
+- **The rows of the memo on the keeper at corners change** (`docs/research/corner_gk_construct_validity/`). In `corners`
+  1,051 of 11,640 rows have another value, all on SkillCorner. The rows before are those of 4.161.0, so this count holds the
+  changes of the releases since then too. In `tc3` 17 of 572 rows have another value, all on Gradient Sports. The rows
+  before are those of 4.165.0, so these 17 come from this change alone. The owner decided on 2026-12-29 that the memo runs
+  again on the new sets, with the limits of its first run, and the campaign holds that run too. The numbers in its README are
+  still those of the first run.
 
 ## [4.165.0] — 2026-12-28 — a value that rests on an estimated player stays, with a mark (PR-S231)
 

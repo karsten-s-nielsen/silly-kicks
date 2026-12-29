@@ -328,6 +328,8 @@ By code no other shipped model has a row that changes. The models with rows of G
 With 4.3 A or B, 7 passes of GS become crosses on the sample, because the delivery rule reads the next action. The cross attempt model learns from crosses, and it has rows of SC and of the DFL alone. On SC no action changes its type.
 The other shipped models have rows of StatsBomb alone. The expected success is one of them, and it is the one shipped model that reads the body part. So the change to `other` asks for no fit.
 
+> **Correction, 2026-12-29 (from the comparison of section 8).** The sentence "By code no other shipped model has a row that changes" does not hold for four kinds. The ghost keeper `sweeper` and `sweeper_position_only` lose 10 training rows, and the ghost outfield `default` and `position_only` lose 19, each in one SkillCorner match. A save that 4.4 takes away stood directly after a corner with no time, and it gave the latest possible time of that corner. The next action with a time is 5.71 s later. So the phase of play is unknown for 5.71 s more, and the trainers leave such rows out. By the rule of this section these four ask for a fit too. "No fit by the sample" in the row of part 4 in section 13 is true for the sample alone.
+
 Two limits: no trainer ran for this answer, and the larger variants on the Hub were not opened. A model that a user fitted on actions of GS or SC is not seen. A VAEP model reads each type, so that user fits it again.
 
 ## 8. The staged data sets: a question for the owner
