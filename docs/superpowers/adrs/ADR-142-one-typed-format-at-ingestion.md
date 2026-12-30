@@ -6,6 +6,7 @@
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner): the format (decisions of 2026-12-10 and 2026-12-12, below), the width, the id rule, and the Gradient Sports adapter (2026-12-13 03:23 EST). The rules that the owner did not decide himself are rulings of the supervisor of the cycle, named as such below. |
 | **Amends** | ADR-019 for each table that this ADR adds (below); ADR-035 for the Gradient Sports tracking adapter (Decision point 9) |
+| **Amended by** | ADR-155 (2026-12-30): the event id of `bridge.to_actions` is text for each provider, and a calculation of a strict package reads the id form of these tables alone |
 
 ## Context
 

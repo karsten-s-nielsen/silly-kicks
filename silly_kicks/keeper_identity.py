@@ -643,6 +643,11 @@ def _keeper_covering(rows: Sequence[tuple[float, float, object]], t: float) -> o
     return pd.NA
 
 
+def _holds_text(ids: pd.Series) -> bool:
+    """True where the column holds text ids: a real id then goes in as text, so the column keeps one form (ADR-155)."""
+    return pd.api.types.infer_dtype(ids, skipna=True) == "string"
+
+
 def apply_keeper_identities_to_frames(
     frames: pd.DataFrame,
     keeper_map: KeeperIdentityMap,
@@ -656,9 +661,9 @@ def apply_keeper_identities_to_frames(
     ``is_goalkeeper`` row so the match succeeds. Callers apply it only where the frame ids are NOT
     already real (the roster/SB360 path).
 
-    Returns a COPY with the bridged ``player_id``; a row is left UNCHANGED where the map has no entry
-    for its ``(game, period, team)`` or the resolved ``gk_id`` is NA. PURE -- ``frames`` is never
-    mutated. Identifier keys route through ``id_compat`` (ADR-019); the ``is_goalkeeper`` / ``is_ball``
+    Returns a COPY with the bridged ``player_id`` (as text in a column of text); a row is left UNCHANGED
+    where the map has no entry for its ``(game, period, team)`` or the resolved ``gk_id`` is NA. PURE -- ``frames``
+    is never mutated. Identifier keys route through ``id_compat`` (ADR-019); the ``is_goalkeeper`` / ``is_ball``
     masks use ``astype("boolean").fillna(False)`` to avoid the string-qualifier ``astype(bool)`` trap.
 
     Examples
@@ -700,6 +705,7 @@ def apply_keeper_identities_to_frames(
     }
 
     new_pid = out["player_id"].copy()
+    text = _holds_text(new_pid)
     game_col = out["game_id"].to_numpy()
     period_col = out["period_id"].to_numpy()
     team_col = out["team_id"].to_numpy()
@@ -712,10 +718,10 @@ def apply_keeper_identities_to_frames(
         if pd.isna(gk_id):
             continue  # a counted-but-unresolved keeper (gk_id is NA) -> leave as-is
         try:
-            new_pid.iat[pos] = gk_id
+            new_pid.iat[pos] = canonical_id(gk_id) if text else gk_id
         except (TypeError, ValueError):
             # A roster gk_id whose dtype the player_id column cannot hold (e.g. a str id into an Int64
-            # column -- NOT the live SB360 path, where ids are ints). Promote to object so ANY id type
+            # column -- NOT the live SB360 path, where ids are text). Promote to object so ANY id type
             # bridges; the downstream `frame.player_id == defending_gk_player_id` match is dtype-safe via
             # id_compat regardless of the stored dtype.
             new_pid = new_pid.astype("object")
@@ -748,7 +754,7 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     Returns
     -------
     pd.DataFrame
-        A copy of ``frames`` with the real ``player_id`` stamped on each ``is_actor`` row.
+        A copy of ``frames`` with the real ``player_id`` stamped on each ``is_actor`` row (as text in a column of text).
 
     Examples
     --------
@@ -768,6 +774,7 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     action_key = actions["original_event_id" if by_event else "action_id"]
     by_action = {canonical_id(a): pid for a, pid in zip(action_key, actions["player_id"], strict=True) if pd.notna(a)}
     new_pid = out["player_id"].copy()
+    text = _holds_text(new_pid)
     frame_ids = out["original_event_id" if by_event else "frame_id"].to_numpy()
     for i in np.flatnonzero(is_actor):
         pos = int(i)
@@ -775,7 +782,7 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
         if pid is None or pd.isna(pid):
             continue  # no matching action, or an NA real id -> leave the synthetic id
         try:
-            new_pid.iat[pos] = pid
+            new_pid.iat[pos] = canonical_id(pid) if text else pid
         except (TypeError, ValueError):
             # A real id whose dtype the player_id column cannot hold (e.g. a str id into an int
             # column) -- promote to object so ANY id type bridges (id_compat keeps matches dtype-safe).

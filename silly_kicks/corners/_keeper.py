@@ -28,9 +28,9 @@ from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values, whole_micros
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import detected_mask, detection_aware_provider
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import CORNER_GK_COLUMNS, CORNER_GK_COVERAGE_COLUMNS
 from ._config import CornerKeeperParams
@@ -91,9 +91,9 @@ def _interventions(corners: pd.DataFrame, actions: pd.DataFrame) -> pd.Series:
     acts = actions[actions["type_id"].isin(_INTERVENTIONS)]
     acts = pd.DataFrame(
         {
-            "game": canonical_id_series(acts["game_id"]).to_numpy(),
+            "game": acts["game_id"].to_numpy(),
             "period": float_values(acts["period_id"]),
-            "team": canonical_id_series(acts["team_id"]).to_numpy(),
+            "team": acts["team_id"].to_numpy(),
             "at": whole_micros(float_values(acts["time_seconds"])),
             "action_id": acts["action_id"].to_numpy(),
             "kind": acts["type_id"].map(_INTERVENTIONS).to_numpy(),
@@ -102,15 +102,15 @@ def _interventions(corners: pd.DataFrame, actions: pd.DataFrame) -> pd.Series:
     own = pd.DataFrame(
         {
             "row": np.arange(len(corners)),
-            "game": canonical_id_series(corners["game_id"]).to_numpy(),
+            "game": corners["game_id"].to_numpy(),
             "period": float_values(corners["period_id"]),
-            "own": canonical_id_series(corners["attacking_team_id"].astype(object)).to_numpy(),
+            "own": corners["attacking_team_id"].to_numpy(),
             "t0": whole_micros(float_values(corners["t_kick"])),
             "t1": whole_micros(float_values(corners.get("t_outcome", empty))),
         }
     )
-    pairs = own.merge(acts.dropna(), on=["game", "period"])
-    pairs = pairs[pairs["at"].between(pairs["t0"], pairs["t1"]) & pairs["own"].notna() & pairs["own"].ne(pairs["team"])]
+    pairs = own.dropna(subset=["own"]).merge(acts.dropna(), on=["game", "period"])
+    pairs = pairs[pairs["at"].between(pairs["t0"], pairs["t1"]) & (pairs["own"] != pairs["team"])]
     first = pairs.sort_values(["at", "action_id"], kind="stable").drop_duplicates("row").set_index("row")["kind"]
     names = (
         corners.get("source_provider", empty).isin(_NAMES_INTERVENTIONS).to_numpy() & own.notna().all(axis=1).to_numpy()
@@ -152,14 +152,13 @@ def add_corner_gk(
         from silly_kicks.corners import add_corner_gk
         keeper = add_corner_gk(corners, frames)
     """
+    require_typed_ids("add_corner_gk", corners, frames, actions)
     out = corners.reset_index(drop=True)
     if "game_id" in frames.columns and len(out):  # a corner reads the frames of its own game
-        game, by_game = canonical_id_series(out["game_id"]), group_rows(frames, "game_id")
-        if game.nunique(dropna=False) > 1 or len(by_game.positions(game.iat[0])) < len(frames):
-            parts = [
-                add_corner_gk(own, by_game.get(name), actions=actions, params=params)
-                for name, own in out.groupby(game, sort=False, dropna=False)
-            ]
+        game, by_game = out["game_id"], group_rows(frames, "game_id")
+        of_game = out.groupby(game, sort=False, dropna=False, observed=True)  # one group for all marks of no game
+        if of_game.ngroups > 1 or len(by_game.positions(game.iat[0])) < len(frames):
+            parts = [add_corner_gk(own, by_game.get(name), actions=actions, params=params) for name, own in of_game]
             return pd.concat(parts).sort_index().set_axis(corners.index).astype(CORNER_GK_COLUMNS)
     empty = pd.Series(np.nan, index=out.index)
     touch = out.get("first_contact_time", empty).fillna(out.get("t_kick_latest", empty))
@@ -204,8 +203,8 @@ def add_corner_gk(
         {
             "period_id": float_values(players["period_id"]),
             "time": float_values(players["time_seconds"]),
-            "team": canonical_id_series(players["team_id"].astype(object)),
-            "player": canonical_id_series(players["player_id"].astype(object)),
+            "team": players["team_id"].astype(object),
+            "player": players["player_id"].astype(object),
             "keeper": _flag(players["is_goalkeeper"]).to_numpy(),
             "x": float_values(players["x"]),
             "y": float_values(players["y"]),
@@ -247,7 +246,7 @@ def add_corner_gk(
                 if sides.iat[i] == "right":
                     y, touch_y = _WIDTH - y, _WIDTH - touch_y
                 shown = shown.assign(x=x, y=y)
-                reading = _reading(shown, canonical_id(teams.iat[i]), params, provider == "gradientsports")
+                reading = _reading(shown, teams.iat[i], params, provider == "gradientsports")
                 if "depth_m" in reading:
                     gk_x, gk_y = _LENGTH - reading["depth_m"], reading["lateral_m"] + _WIDTH / 2
                     reading["to_contact_m"] = np.hypot(gk_x - touch_x, gk_y - touch_y)
@@ -259,7 +258,7 @@ def add_corner_gk(
             a = int(np.searchsorted(frame_times, whole_micros(t - params.detected_before_s), side="left"))
             b = int(np.searchsorted(frame_times, whole_micros(t + params.detected_after_s), side="right"))
             shown = rows.iloc[of_period[first[a] : first[b]]]
-            keeper = shown[shown["keeper"] & (shown["team"] != canonical_id(teams.iat[i]))]
+            keeper = shown[shown["keeper"] & (shown["team"] != teams.iat[i])]
             if keeper["player"].nunique() == 1:
                 # a frame with no player row shows no keeper, so it counts: a window with no gap holds this number of
                 # frames or one more. The window ends where the period ends
@@ -301,22 +300,21 @@ def compute_corner_gk_coverage(keeper: pd.DataFrame, *, min_fraction: float = 0.
         from silly_kicks.corners import compute_corner_gk_coverage
         coverage = compute_corner_gk_coverage(keeper)
     """
+    require_typed_ids("compute_corner_gk_coverage", keeper)
     shown = float_values(keeper["gk_detected_fraction"])
     read = np.isfinite(shown)
     rows = pd.DataFrame(
         {
             "game_id": keeper["game_id"].to_numpy(),
-            "game": canonical_id_series(keeper["game_id"]).to_numpy(),  # a game spelled two ways is one game (ADR-019)
             "shown": shown,
             "enough": np.where(read, shown >= min_fraction, np.nan),
         }
     )
-    of_match = rows.groupby("game", sort=False, dropna=False)
+    of_match = rows.groupby("game_id", sort=False, dropna=False)
     out = of_match.agg(
-        game_id=("game_id", "first"),
         n_corners=("shown", "size"),
         n_corners_with_fraction=("shown", "count"),
         gk_detected_fraction_median=("shown", "median"),
         gk_detected_corner_share=("enough", "mean"),
     )
-    return out.reset_index(drop=True)[list(CORNER_GK_COVERAGE_COLUMNS)].astype(CORNER_GK_COVERAGE_COLUMNS)
+    return out.reset_index()[list(CORNER_GK_COVERAGE_COLUMNS)].astype(CORNER_GK_COVERAGE_COLUMNS)

@@ -146,7 +146,7 @@ def _pictures(*times, team="tA"):
             "frame_id": range(n),
             "period_id": [1] * n,
             "time_seconds": times,
-            "player_id": range(n),
+            "player_id": [str(i) for i in range(n)],
             "team_id": [team] * n,
         }
     )

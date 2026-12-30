@@ -5,6 +5,7 @@
 | **Date** | 2026-06-06 |
 | **Status** | Accepted (silly-kicks 4.15.0) |
 | **Deciders** | Karsten Nielsen (maintainer), silly-kicks part-deux review sessions |
+| **Amended by** | ADR-155 (2026-12-30): a strict package reads the one text form of an id and refuses another. `corners` is the first. This contract holds for each other package until it moves |
 
 (ADR-015 is reserved by TF-17 PR-C. ADR-016 = ghost-GK served estimator; 017 = time-base contract;
 018 = own-goal VAEP labels. This ADR is 019.)

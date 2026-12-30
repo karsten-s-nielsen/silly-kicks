@@ -49,6 +49,7 @@ from silly_kicks.tracking.schema import (
     KLOPPY_TRACKING_FRAMES_COLUMNS,
     SPEED_SOURCE_UNAVAILABLE,
 )
+from silly_kicks.typed_ids import to_typed_ids
 
 _LOG = logging.getLogger(__name__)
 _DFL_KIND = dict(EVENT_ATTRIBUTE_PATHS)
@@ -762,7 +763,7 @@ def _with_typed_ids(
             raise ValueError(f"to_actions: {column} holds {kind} ids with no typed id: {unknown[:5]}")
         typed_ids = values.astype(object).map(typed[kind]).to_numpy(dtype=object)
         actions[column] = pd.Series(typed_ids, index=actions.index, dtype=object)  # an array is `str` on pandas 3
-    return actions
+    return to_typed_ids(actions)  # the event id of Gradient Sports and Wyscout is a number of the converter
 
 
 def _typed_id_map(kind: str, texts: Sequence[str | None]) -> dict[int, str]:

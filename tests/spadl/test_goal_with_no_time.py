@@ -17,6 +17,7 @@ import pytest
 
 from silly_kicks.spadl import config as C
 from silly_kicks.spadl._goals import match_goal_counts
+from silly_kicks.typed_ids import to_typed_ids
 
 _T, _R = C.actiontype_id, C.result_id
 _PENALTY = 3  # the action id of the goal with no time
@@ -173,8 +174,8 @@ def _stoppage_spans():
 def _corner_window():
     from silly_kicks.corners import compute_corner_chance_quality
 
-    corners = pd.DataFrame({"game_id": 7, "corner_id": [0, 1], "period_id": 1, "t_kick": 999.0})
-    counts = compute_corner_chance_quality(corners.assign(t_outcome=[1100.0, 1030.0]), _rows())
+    corners = pd.DataFrame({"game_id": "7", "corner_id": [0, 1], "period_id": 1, "t_kick": 999.0})
+    counts = compute_corner_chance_quality(corners.assign(t_outcome=[1100.0, 1030.0]), to_typed_ids(_rows()))
     assert counts["n_goals"].fillna(-1).tolist() == [1, -1]
 
 

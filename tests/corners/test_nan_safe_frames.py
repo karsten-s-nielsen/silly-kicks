@@ -1,5 +1,5 @@
 """Regression: corner enrichers tolerate the tracking-frame ball row, whose player_id / team_id are
-``<NA>`` by construction (ADR-058); both use the NA-safe ``id_compat`` helpers (ADR-019), never a raw ``==``.
+``<NA>`` by construction (ADR-058); a plain ``==`` of text ids is False there, in an object or a category column.
 
 Two distinct cases:
 - ``add_corner_windows`` (``_windows._team_of``) is the REAL crash: the raw ``==`` fed a numpy

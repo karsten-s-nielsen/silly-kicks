@@ -19,11 +19,11 @@ from silly_kicks._flags import _flag
 from silly_kicks._frame_convention import one_direction_by_period
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values, missing_rows, whole_micros
-from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import detected_mask, detection_aware_provider
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
 from silly_kicks.tracking._warnings import OrientationUnresolvedWarning
+from silly_kicks.typed_ids import require_typed_ids, to_typed_ids
 
 from ._columns import CORNER_ENCODING_MARKS, CORNER_KEYS
 from ._config import RunEncodingParams
@@ -46,7 +46,7 @@ class FrameSnapshots:
     missing-value reader (ADR-141): a row with a missing period is in no snapshot; a row with a
     missing time stays in its frame's snapshot but takes no part in the search by time, so a frame whose rows all miss
     their time is never the nearest frame. A row with a missing ``frame_id`` is in no frame, and a nearest row without
-    one gives no snapshot. A team spelled two ways (``7`` and ``"7"``) is one team (ADR-019).
+    one gives no snapshot. Each id is text (:mod:`silly_kicks.typed_ids`), in the frames and as an argument.
 
     :meth:`canonical_pair` gives a team's players at two times in the canonical corner frame. It is the one snapshot
     path of the run encoder and of the two corner scripts. It reads the direction of each (period, team) from the
@@ -64,16 +64,17 @@ class FrameSnapshots:
     >>> from silly_kicks.corners import FrameSnapshots
     >>> frames = pd.DataFrame(
     ...     {"period_id": [1, 1, 1, 1], "frame_id": [1, 1, 2, 2], "time_seconds": [0.0, 0.0, 0.1, 0.1],
-    ...      "team_id": [7, 7, 7, 7], "player_id": [3, 4, 3, 4], "x": [90.0, 95.0, 91.0, 96.0],
+    ...      "team_id": "7", "player_id": ["3", "4", "3", "4"], "x": [90.0, 95.0, 91.0, 96.0],
     ...      "y": [30.0, 34.0, 30.0, 34.0]}
     ... )
-    >>> FrameSnapshots(frames).nearest(1, 0.08, 7)
-       player_id     x     y
-    0          3  91.0  30.0
-    1          4  96.0  34.0
+    >>> FrameSnapshots(frames).nearest(1, 0.08, "7")
+      player_id     x     y
+    0         3  91.0  30.0
+    1         4  96.0  34.0
     """
 
     def __init__(self, frames: pd.DataFrame) -> None:
+        require_typed_ids("FrameSnapshots", frames)
         ball = _flag(frames["is_ball"]).to_numpy() if "is_ball" in frames.columns else np.zeros(len(frames), dtype=bool)
         rows = np.flatnonzero(~ball)
         period, self._time = np.full(len(frames), np.nan), np.full(len(frames), np.nan)
@@ -97,9 +98,10 @@ class FrameSnapshots:
         >>> import pandas as pd
         >>> from silly_kicks.corners import FrameSnapshots
         >>> frames = pd.DataFrame(
-        ...     {"period_id": [1], "frame_id": 1, "time_seconds": 0.0, "team_id": 7, "player_id": 3, "x": 90, "y": 30}
+        ...     {"period_id": [1], "frame_id": 1, "time_seconds": 0.0, "team_id": "7", "player_id": "3",
+        ...      "x": 90, "y": 30}
         ... )
-        >>> FrameSnapshots(frames).nearest(1, None, 7) is None
+        >>> FrameSnapshots(frames).nearest(1, None, "7") is None
         True
         """
         found = self._at(period, t, team_id)
@@ -115,10 +117,10 @@ class FrameSnapshots:
         >>> import pandas as pd
         >>> from silly_kicks.corners import FrameSnapshots
         >>> frames = pd.DataFrame(
-        ...     {"period_id": 1, "frame_id": 1, "time_seconds": 0.0, "team_id": 7, "player_id": [3, 4],
+        ...     {"period_id": 1, "frame_id": 1, "time_seconds": 0.0, "team_id": "7", "player_id": ["3", "4"],
         ...      "x": [90.0, 95.0], "y": 30.0, "source_provider": "skillcorner", "visibility": [True, False]}
         ... )
-        >>> FrameSnapshots(frames).shown(1, 0.5, 7)
+        >>> FrameSnapshots(frames).shown(1, 0.5, "7")
         (0.0, 0.5)
         """
         found = self._at(period, t, team_id)
@@ -128,7 +130,8 @@ class FrameSnapshots:
 
     def _at(self, period: int, t: float, team_id: object) -> tuple[float, pd.DataFrame] | None:
         """The time and the snapshot of ``team_id``'s frame nearest ``t``, with the mark ``detected``; or None."""
-        if canonical_id(team_id) is pd.NA or pd.isna(t):  # every missing spelling of the team or the time
+        require_typed_ids("FrameSnapshots", team_id=team_id)
+        if not isinstance(team_id, str) or pd.isna(t):  # every missing spelling of the team or the time
             return None
         pos = self._groups.positions(period, team_id)
         timed = pos[np.isfinite(self._time[pos])]  # a row with no time takes no part in the search
@@ -153,12 +156,12 @@ class FrameSnapshots:
         >>> import pandas as pd
         >>> from silly_kicks.corners import FrameSnapshots
         >>> frames = pd.DataFrame(
-        ...     {"period_id": [1], "frame_id": [1], "time_seconds": [0.0], "team_id": [7], "player_id": [3],
+        ...     {"period_id": [1], "frame_id": [1], "time_seconds": [0.0], "team_id": ["7"], "player_id": ["3"],
         ...      "x": [15.0], "y": [40.0], "team_attacking_direction": ["rtl"]}
         ... )
-        >>> FrameSnapshots(frames).canonical(1, 7, "left", 0.0)
-           player_id     x     y  detected
-        0          3  90.0  28.0      True
+        >>> FrameSnapshots(frames).canonical(1, "7", "left", 0.0)
+          player_id     x     y  detected
+        0         3  90.0  28.0      True
         """
         found = self._at(period, t, team_id)
         if found is None or abs(whole_micros(found[0]) - whole_micros(t)) > whole_micros(_SNAPSHOT_S):
@@ -194,12 +197,12 @@ class FrameSnapshots:
         >>> import pandas as pd
         >>> from silly_kicks.corners import FrameSnapshots
         >>> frames = pd.DataFrame(
-        ...     {"period_id": [1, 1], "frame_id": [1, 2], "time_seconds": [0.0, 2.0], "team_id": [7, 7],
-        ...      "player_id": [3, 3], "x": [15.0, 5.0], "y": [40.0, 30.0], "team_attacking_direction": ["rtl", "rtl"]}
+        ...     {"period_id": [1, 1], "frame_id": [1, 2], "time_seconds": [0.0, 2.0], "team_id": ["7", "7"],
+        ...      "player_id": ["3", "3"], "x": [15.0, 5.0], "y": [40.0, 30.0], "team_attacking_direction": "rtl"}
         ... )
-        >>> FrameSnapshots(frames).canonical_pair(1, 7, "left", 0.0, 2.0)
-           player_id   x_i   y_i  detected_i    x_t   y_t  detected_t
-        0          3  90.0  28.0        True  100.0  38.0        True
+        >>> FrameSnapshots(frames).canonical_pair(1, "7", "left", 0.0, 2.0)
+          player_id   x_i   y_i  detected_i    x_t   y_t  detected_t
+        0         3  90.0  28.0        True  100.0  38.0        True
         """
         first, second = (self.canonical(period, team_id, side, t) for t in (t_first, t_second))
         if first is None or second is None:
@@ -213,7 +216,7 @@ class FrameSnapshots:
         right, None where the frames do not say (unresolved is its own answer, never a guess)."""
         if self._rtl is None:
             self._rtl = self._read_directions()
-        return self._rtl.get((float(period), canonical_id(team_id)))
+        return self._rtl.get((float(period), team_id))
 
     def _read_directions(self) -> dict[tuple[float, object], bool]:
         """The resolved direction of each (period, team) of the player rows, read once through
@@ -228,14 +231,13 @@ class FrameSnapshots:
         labelled = self._frames[cols].iloc[self._players].drop_duplicates()
         # the caller's row labels can repeat or carry a column's name: they take no part here
         labelled = labelled.reset_index(drop=True).assign(is_ball=False)
-        # one spelling for each period and team, as in the index: two spellings would be two rows of one key
+        # one spelling for each period, as in the index: two spellings would be two rows of one key
         labelled["period_id"] = float_values(labelled["period_id"])
-        labelled["team_id"] = canonical_id_series(labelled["team_id"])
         teams = labelled[["period_id", "team_id"]].drop_duplicates()
         flip = acting_team_attacks_rtl(teams, labelled)
         resolved = flip.notna().to_numpy()
         directions = {
-            (float(p), canonical_id(t)): bool(f)
+            (float(p), t): bool(f)
             for p, t, f, known in zip(teams["period_id"], teams["team_id"], flip, resolved, strict=True)
             if known and np.isfinite(p)
         }
@@ -317,6 +319,7 @@ def compute_corner_run_encoding(
         from silly_kicks.corners import compute_corner_run_encoding
         encoding = compute_corner_run_encoding(windowed_corners, frames, model=run_zone_model)
     """
+    require_typed_ids("compute_corner_run_encoding", corners)  # FrameSnapshots reads the ids of the frames
     run_cols = model.run_column_names()
     cols = [*CORNER_KEYS, *CORNER_ENCODING_MARKS, *run_cols]
     if corners.empty:
@@ -353,4 +356,4 @@ def compute_corner_run_encoding(
         else:
             row.update(dict(zip(run_cols, vec, strict=True)))
         rows.append(row)
-    return pd.DataFrame(rows, columns=cols)
+    return to_typed_ids(pd.DataFrame(rows, columns=cols))

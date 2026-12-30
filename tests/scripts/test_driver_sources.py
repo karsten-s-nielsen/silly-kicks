@@ -8,6 +8,7 @@ import json
 import pathlib
 import sys
 
+import pandas as pd
 import pytest
 
 from scripts import _driver_sources as S
@@ -101,3 +102,11 @@ def test_a_second_tree_never_reuses_the_shards_of_the_first(driver, tmp_path, mo
         with pytest.raises(_StopError):
             mod.main()
     assert tokens[0] != tokens[1] and tokens[0] == tokens[2]
+
+
+def test_a_staged_table_comes_in_the_one_id_form(tmp_path):
+    """A store of an earlier release holds the event id of Gradient Sports as a number."""
+    path = tmp_path / "gradientsports__1.parquet"
+    pd.DataFrame({"game_id": ["1", "1"], "original_event_id": [71, 72], "action_id": [0, 1]}).to_parquet(path)
+    table = S.read_dataset_parquet(path)
+    assert table.to_dict("list") == {"game_id": ["1", "1"], "original_event_id": ["71", "72"], "action_id": [0, 1]}

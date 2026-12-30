@@ -31,7 +31,7 @@ def snapshot_to_tracking_frames(
     ----------
     snapshots : pd.DataFrame
         One row per player per event. Required columns: action_id, team_id,
-        is_goalkeeper, x, y. Optional: player_id (synthetic sequential int
+        is_goalkeeper, x, y. Optional: player_id (synthetic sequential text
         if absent). Coordinates must be in the current SPADL coordinate system.
     actions : pd.DataFrame
         SPADL actions DataFrame. Used to derive game_id, period_id,
@@ -109,9 +109,8 @@ def snapshot_to_tracking_frames(
     )
 
     if not has_player_id:
-        # Synthetic sequential int per frame
-        player = player.copy()
-        player["player_id"] = np.arange(len(player))
+        # Synthetic sequential text ids: the one form of an id (ADR-155)
+        player = player.assign(player_id=np.arange(len(player)).astype(str).astype(object))
 
     player_frames = pd.DataFrame(
         {

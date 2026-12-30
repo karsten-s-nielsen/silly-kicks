@@ -695,18 +695,18 @@ def _owner_eval_classifier(
     ``feature_set`` is threaded to ``prepare`` so the eval frame matches the scored variant's vintage
     (26-feat position_only vs 27-feat faithful); xgboost ``predict_proba`` is strict on feature names.
     ``time_sources``: the marks that the trainer names, so that a score rests on the rows of its fit."""
-    from scripts._parquet_bytes import read_parquet_file
+    from scripts._driver_sources import read_dataset_parquet
     from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _home_for
 
     feats_list, y_list, groups = [], [], []
     for f in shards:
-        frames = read_parquet_file(f)
+        frames = read_dataset_parquet(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         apath = actions_dir / f.name
         if hid is None or not apath.exists():
             continue
-        actions, _ = only_named_times(read_parquet_file(apath), time_sources, provider=f.name.partition("__")[0])
+        actions, _ = only_named_times(read_dataset_parquet(apath), time_sources, provider=f.name.partition("__")[0])
         feats, labels, grp = prepare(frames, _with_type_name(actions), home_team_id=hid, feature_set=feature_set)
         if len(feats) == 0:
             continue

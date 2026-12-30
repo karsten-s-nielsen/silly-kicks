@@ -44,6 +44,7 @@ _NO_CONTAINER = {
     "calibration_metrics",
     "id_compat",
     "reflection",
+    "typed_ids",
 }
 
 

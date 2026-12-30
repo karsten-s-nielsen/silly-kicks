@@ -63,7 +63,7 @@ def _frames(ball, *, periods=(1,), undetected=()):
         for f in range(k * 600, (k + 1) * 600):
             x, y = next((xy for (lo, hi), xy in ball.items() if lo <= f <= hi), (52.5 + 3 * (f % 2), 34.0))
             base = {
-                "game_id": 7,
+                "game_id": "7",
                 "period_id": period,
                 "frame_id": f,
                 "time_seconds": (f % 600) / 10,
@@ -71,8 +71,8 @@ def _frames(ball, *, periods=(1,), undetected=()):
             }
             rows.append({**base, "is_ball": True, "x": x, "y": y, "visibility": f not in undetected})
             for team in (_HOME, _AWAY):
-                player = {"is_ball": False, "x": 50.0, "y": 30.0, "visibility": True, "team_id": team}
-                rows.append({**base, **player, "player_id": 10 * team})
+                player = {"is_ball": False, "x": 50.0, "y": 30.0, "visibility": True, "team_id": str(team)}
+                rows.append({**base, **player, "player_id": str(10 * team)})
     return pd.DataFrame(rows)
 
 
@@ -445,7 +445,7 @@ def test_the_frames_of_another_match_are_refused():
     for frames in (_frames({}).assign(game_id=8), pd.concat([_frames({}), _frames({}).assign(game_id=8)])):
         with pytest.raises(ValueError, match="not those of the match"):
             _actions(_GAP, frames)
-    assert len(_actions(_GAP, _frames({}).assign(game_id="7")))  # the same match, as text
+    assert len(_actions(_GAP, _frames({}).assign(game_id=7)))  # the same match, as a number
 
 
 def test_tokens_do_not_fit_a_table_with_its_own_corner_rows():
@@ -455,7 +455,7 @@ def test_tokens_do_not_fit_a_table_with_its_own_corner_rows():
 
 def test_the_corners_of_the_actions_come_with_a_warning(recwarn):
     """Their time is the end of the first possession, and not each corner has an action."""
-    corner = {"game_id": 7, "period_id": 1, "time_seconds": 23.0, "team_id": _HOME, "start_x": 98.0, "start_y": 6.0}
+    corner = {"game_id": "7", "period_id": 1, "time_seconds": 23.0, "team_id": "1", "start_x": 98.0, "start_y": 6.0}
     actions = pd.DataFrame([{**corner, "type_id": spadlconfig.actiontype_id["corner_short"], "result_id": 1}])
     with pytest.warns(UserWarning, match="silly_kicks.bridge.to_actions"):
         identify_corners(actions, provider="skillcorner")
@@ -663,7 +663,7 @@ def _given():
     return {"provider": "skillcorner", "possessions": to_possession_starts(_tables(_GAP))}
 
 
-@pytest.mark.parametrize("change", ["turned", "two matches", "number ids", "action ids out of order"])
+@pytest.mark.parametrize("change", ["turned", "two matches", "action ids out of order"])
 def test_the_corner_table_does_not_depend_on_the_form_of_its_inputs(change):
     frames = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
     actions, given = _actions(_GAP, frames), _given()
@@ -673,10 +673,8 @@ def test_the_corner_table_does_not_depend_on_the_form_of_its_inputs(change):
         actions = actions.iloc[::-1]
     elif change == "two matches":
         actions = pd.concat([actions, actions.assign(game_id="8")])  # each index label two times
-    elif change == "action ids out of order":  # a table stored before ADR-065
+    else:  # a table stored before ADR-065
         actions = actions.assign(action_id=actions["action_id"].to_numpy()[::-1])
-    else:
-        given |= {"possessions": given["possessions"].assign(game_id=7)}
     got = identify_corners(actions, **given)
     pd.testing.assert_frame_equal(got[got["game_id"].astype(str) == "7"][names], expected)
     assert expected["t_kick_earliest"].tolist() == [10.0] and expected["t_kick_latest"].tolist() == [20.0]

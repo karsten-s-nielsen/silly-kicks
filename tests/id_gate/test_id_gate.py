@@ -1,15 +1,15 @@
 """The id gate (ADR-019): every public callable that takes a table runs under the id variants of ``_variants.py``.
 
-Three rules, each a test:
+Five rules, each a test:
 
-1. **Enrolment.** Each entry of the population (``_population.py``) is a provider-module callable, a record, an entry
-   of ``not_yet_exercised.txt``, or it runs and is exercised (``test_entry``). A new public callable that takes a
-   table cannot join the list: the list has a ceiling.
+1. **Enrolment.** Each entry of the population (``_population.py``) runs and is exercised (``test_entry``), is derived
+   (a provider-module callable, a record), or stands on ``not_yet_exercised.txt``, which takes no new name.
 2. **No new red case.** A (function, variant) case that is not equal fails unless it is on ``still_red.txt``
    (``test_entry``), or unless the callable's contract explains it (:func:`by_contract`).
-3. **The lists only shrink.** A listed case that is equal now fails; a listed function that left the population, is
-   derived, or runs now fails; a name on ``NON_TABLE_NAMES`` that no unannotated public parameter uses fails; a list
-   above its ceiling fails.
+3. **The lists only shrink.** Red: a listed case that is equal now; a listed function that left the population, is
+   derived or runs now; a ``NON_TABLE_NAMES`` name that no unannotated public parameter uses; a list above its ceiling.
+4. **Nothing hidden.** A part of a result that the gate cannot read fails (``test_entry``).
+5. **A strict package refuses** each case of ``REFUSED`` (ADR-155): an equal answer fails (``test_entry``).
 
 The positive controls and the plants below show that the gate catches what it is for (ADR-051/056).
 """
@@ -31,10 +31,12 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 59
+STILL_RED_CEILING = 58
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
 NOT_YET_CEILING = 141
+#: What a strict package refuses: an id spelled two ways, and a dtype whose compare gives ``pd.NA`` (ADR-155).
+REFUSED = ("2-game", "2-team", "2-player", "pdna-game", "pdna-team", "pdna-player")
 NON_TABLE_NAMES_CEILING = 68
 #: The entries that take minutes run in the ``slow`` job (ADR-023).
 SLOW = frozenset(
@@ -79,18 +81,21 @@ def by_contract(key: str, variant: str, outcome: str) -> str | None:
     own = key == "silly_kicks.bridge.on_pitch_view"
     if own and variant == "txt" and outcome.startswith("R:ValueError@bridge.py:") and _raised_in(key, outcome):
         return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
+    if P.is_strict(key) and variant in REFUSED and outcome.startswith("R:TypeError@typed_ids.py:"):
+        return "a strict package refuses each form but text (ADR-155)"
     if variant == "txt" and outcome == "D" and key in TXT_BY_DESIGN:
         return TXT_BY_DESIGN[key]
     return None
 
 
 def case_violations(key: str, cases: dict[str, str], still_red: dict[tuple[str, str], str]) -> list[str]:
-    """Rules 2 and 3 for one entry's cases."""
+    """Rules 2 and 3 for one entry's cases, and that a strict package refuses each case of ``REFUSED``."""
     red = {v for v, o in cases.items() if o != "=" and by_contract(key, v, o) is None}
     listed = {v for k, v in still_red if k == key}
     out = [f"rule 2: a new red case {key} / {v}: {cases[v]}" for v in sorted(red - listed)]
     out += [f"rule 3: {key} / {v} is equal now: remove it from still_red.txt" for v in sorted(listed - red)]
-    return out
+    taken = [v for v in REFUSED if P.is_strict(key) and cases.get(v) == "="]
+    return out + [f"rule 5: {key} / {v} is equal, and a strict package must refuse it" for v in taken]
 
 
 def list_violations(
@@ -346,6 +351,17 @@ def test_rule_3_catches_a_stale_entry_a_stale_name_and_a_raised_ceiling() -> Non
         "rule 2: a new red case k / 2-game: D",
         "rule 3: k / str is equal now: remove it from still_red.txt",
     ]
+
+
+STRICT = [e.key for e in RUNS if P.is_strict(e.key)]
+
+
+@pytest.mark.parametrize("key", STRICT)
+def test_the_gate_sees_a_strict_function_that_lost_its_check(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    refused = {v for v, o in V.run_entry(BY_KEY[key], only=REFUSED).cases.items() if by_contract(key, v, o)}
+    monkeypatch.setattr(importlib.import_module(BY_KEY[key].module), "require_typed_ids", lambda *_, **__: None)
+    cases = V.run_entry(BY_KEY[key], only=REFUSED).cases
+    assert refused == set(cases) and len(case_violations(key, cases, {})) == len(refused) > 0, cases
 
 
 def test_a_module_that_does_not_import_fails_loud(monkeypatch: pytest.MonkeyPatch) -> None:
