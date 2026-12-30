@@ -63,12 +63,12 @@ def require_typed_ids(where: str, *tables: pd.DataFrame | None, **ids: object) -
     >>> require_typed_ids("f", pd.DataFrame({"game_id": [7]}))  # doctest: +ELLIPSIS
     Traceback (most recent call last):
         ...
-    TypeError: f: game_id is not in the one text form of an id. Give the table to ...to_typed_ids first.
+    TypeError: f: game_id is not in the one text form of an id. Give each table to ...to_typed_ids first.
     """
     for table in [t for t in tables if t is not None]:
         for column in _to_do(table):
             raise TypeError(
-                f"{where}: {column} is not in the one text form of an id. Give the table to "
+                f"{where}: {column} is not in the one text form of an id. Give each table to "
                 "silly_kicks.typed_ids.to_typed_ids first."
             )
     for name, value in ids.items():

@@ -156,7 +156,7 @@ def test_the_adapter_makes_the_form_that_the_check_asks_for(ids, expected):
 - [ ] **Step 3:** Implement the module. An id column is a column whose name ends with one of `TEXT_ID_ENDINGS`. A column is in the form if each value is a `str` or missing, and its dtype is `object` or the default text dtype of pandas 3. That holds for a column with no id and for a table with no rows too: `float64` and a time dtype are not in the form. `NaT` in an `object` column is not either. One question gives all of that: `infer_dtype(ids, skipna=True)` is `"string"`, or `"empty"` for an `object` column with no id. The nullable `string` is not in the form either, because it compares to `pd.NA`. For a category the categories are read. The adapter takes the text from `canonical_id_series` and gives `nan` for a missing id. A category stays a category, and a column in the form stays as it is. Both functions have an example that the doctest runs. The two messages, exact:
 
 ```text
-{where}: {column} is not in the one text form of an id. Give the table to silly_kicks.typed_ids.to_typed_ids first.
+{where}: {column} is not in the one text form of an id. Give each table to silly_kicks.typed_ids.to_typed_ids first.
 {where}: {name} is not text. Give the text that silly_kicks.typed_ids.to_typed_ids makes of the id.
 ```
 
