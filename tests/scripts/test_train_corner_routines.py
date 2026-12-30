@@ -290,7 +290,7 @@ def test_places_with_no_run_feed_the_zones_and_not_the_routines(tmp_path):
 @pytest.mark.parametrize(("first", "starts"), [(98.2, 2), (98.3, 0)])
 def test_a_corner_with_no_start_frame_keeps_its_end_places(first, starts):
     """The kick is at 100 s, so the start is at 98 s and the end at 102 s. The fit reads each of the two by itself."""
-    corner = {"game_id": 7, "action_id": 0, "period_id": 1, "time_seconds": 100.0, "team_id": "A", "player_id": "k"}
+    corner = {"game_id": "7", "action_id": 0, "period_id": 1, "time_seconds": 100.0, "team_id": "A", "player_id": "k"}
     corner |= {
         "start_x": 105.0,
         "start_y": 68.0,
@@ -301,7 +301,7 @@ def test_a_corner_with_no_start_frame_keeps_its_end_places(first, starts):
     actions = pd.DataFrame([corner | {"original_event_id": "e", "action_provenance": "native", "time_source": "kick"}])
     frame = pd.DataFrame({"player_id": ["a", "b", pd.NA], "team_id": ["A", "A", None], "x": [95.0, 97.0, 104.0]})
     frame = frame.assign(
-        y=[30.0, 38.0, 66.0], z=0.0, is_ball=[False, False, True], visibility=True, game_id=7, period_id=1
+        y=[30.0, 38.0, 66.0], z=0.0, is_ball=[False, False, True], visibility=True, game_id="7", period_id=1
     )
     frame = frame.assign(
         is_goalkeeper=False, team_attacking_direction="ltr", source_provider="skillcorner", frame_rate=10.0

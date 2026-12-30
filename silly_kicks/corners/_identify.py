@@ -21,10 +21,10 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_columns, float_values, measured_times, numeric_key
-from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._skillcorner_inference import TO_TOUCH_S
 from silly_kicks.spadl.utils import _chronological_order
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import CORNER_IDENTIFY_COLUMNS
 
@@ -72,7 +72,8 @@ def identify_corners(
 
     Parameters
     ----------
-    actions: SPADL actions (one or more games).
+    actions: SPADL actions (one or more games). Each id is text, as ``silly_kicks.bridge.to_actions`` gives it; give a
+        table with another form to :func:`silly_kicks.typed_ids.to_typed_ids` first, and ``gi`` and ``possessions`` too.
     provider: the source provider; sets ``corner_source`` and whether ``gi`` refinement applies.
     gi: optional SkillCorner first-possession tokens with columns ``game_id``, ``period_id``,
         ``time_seconds`` (aligned to the corner action time), ``game_interruption_before``, ``start_type``. Only for
@@ -111,6 +112,7 @@ def identify_corners(
     missing = [c for c in _REQUIRED if c not in actions.columns]
     if missing:
         raise KeyError(f"identify_corners: actions is missing required column(s) {missing}.")
+    require_typed_ids("identify_corners", actions, gi, possessions)
 
     # SkillCorner's own corner rows; DFL actions carry the mark too, and it changes nothing for them (ADR-147)
     own_rows = provider == "skillcorner" and "time_source" in actions.columns
@@ -167,8 +169,6 @@ def identify_corners(
     for column, name in _OPTIONAL.items():
         if column in c.columns:
             out[name] = c[column].to_numpy()
-    if "original_event_id" in out.columns:
-        out["original_event_id"] = canonical_id_series(out["original_event_id"])
     out["source_provider"] = provider
     if own_rows:
         out["t_kick_earliest"], out["t_kick_latest"] = c["t_kick_earliest"].to_numpy(), c["t_kick_latest"].to_numpy()
@@ -183,8 +183,7 @@ def identify_corners(
 def _by_event(table: pd.DataFrame, c: pd.DataFrame) -> pd.DataFrame:
     """The row of ``table`` for the event of each corner of ``c``, on the index of ``c``."""
     key = ["game_id", "original_event_id"]
-    of = table.assign(**{k: canonical_id_series(table[k]) for k in key}).dropna(subset=key).set_index(key)  # ADR-019
-    return of.reindex(pd.MultiIndex.from_arrays([canonical_id_series(c[k]) for k in key])).set_index(c.index)
+    return table.dropna(subset=key).set_index(key).reindex(pd.MultiIndex.from_frame(c[key])).set_index(c.index)
 
 
 def _first_touch(c: pd.DataFrame) -> pd.DataFrame:

@@ -71,7 +71,8 @@ resume/cache/provenance. Full mechanics in `docs/howto/corpus-drivers-runbook.md
 parts:
 
 1. Compute the gate statistics over the FULL corpus (responsiveness / discrimination-vs-null /
-   transfer), routing all ids through `id_compat` (never raw `str()`/`==`).
+   transfer), routing all ids through `id_compat` (never raw `str()`/`==`); a strict package (`corners`)
+   takes tables of `typed_ids.to_typed_ids` (ADR-155).
 2. Make the observed outcome UNREPRESENTABLE where the harness could otherwise answer the research
    question it is meant to authorise — a power/validation harness takes an `InjectionSpec` recipe, not
    an outcome vector (ADR; `docs/context/corpus-drivers.md`). Count an inestimable replicate

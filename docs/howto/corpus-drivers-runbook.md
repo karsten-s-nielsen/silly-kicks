@@ -128,7 +128,9 @@ A driver's result lands as `docs/research/<topic>/README.md` + `metrics.json`, e
    the corpus artifact SUMS worker manifests, write `**partition_keys(res)` into each one and offer
    `--reduce-only` for the combine after a wave -- never a second counting pass over the same `--out`
    (`aggregate_manifests` refuses the overlap; ADR-052 amendment).
-5. Route every id through `id_compat`; add a `tests/scripts/test_*` guard.
+5. Read a staged table with `_driver_sources.read_dataset_parquet`: its ids are text. Give any other table to
+   `typed_ids.to_typed_ids` before a strict package (`corners`) reads it (ADR-155). Route the ids for each other package
+   through `id_compat`. Add a `tests/scripts/test_*` guard.
 
 Full field-level API and the measured failure histories are in `scripts/_driver.py`'s docstring and
 `docs/context/corpus-drivers.md` — read them, do not copy them here.

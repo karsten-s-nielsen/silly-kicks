@@ -7,7 +7,7 @@ a team's distinct routines, and report a descriptive per-routine chance quality.
 (ADR-110); archetype naming and which-routine-beats-which ranking stay consumer-side.
 
 Hexagonal but TRACKING-CONSUMING (unlike the event-only ``shot_stopping``): imports
-``silly_kicks.spadl``, ``silly_kicks.id_compat``, ``silly_kicks.reflection`` and ``silly_kicks.tracking``
+``silly_kicks.spadl``, ``silly_kicks.typed_ids``, ``silly_kicks.reflection`` and ``silly_kicks.tracking``
 (frames + the TF-79 ball-contact primitive). NOTHING in ``silly_kicks`` imports ``corners`` (a leaf;
 pinned by ``tests/corners/test_import_allowlist.py``). Fitted models (``RunZoneModel`` GMM,
 ``CornerRoutineModel`` NMF) are ADR-011 params-only (sklearn at fit, pure-numpy serve).

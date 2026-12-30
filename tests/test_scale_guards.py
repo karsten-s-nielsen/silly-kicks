@@ -1588,7 +1588,7 @@ def _corner_frames(n):
             "frame_id": frame_id,
             "time_seconds": frame_id * 0.1,
             "team_id": np.tile(np.where(pids < 11, "h", "a"), n),
-            "player_id": np.tile(pids, n),
+            "player_id": np.tile(pids.astype(str).astype(object), n),
             "x": np.tile(pids * 4.0, n),
             "y": np.tile(pids * 2.0, n),
             "is_ball": False,
@@ -1625,8 +1625,8 @@ def test_add_corner_gk_is_subquadratic():
 
     def measure(n):
         frames = _corner_frames(n).assign(source_provider="sportec")
-        frames["game_id"], frames["period_id"] = frames["frame_id"] // 6, frames["frame_id"] // 3 % 2 + 1
-        frames["is_goalkeeper"] = frames["player_id"].isin([0, 11])
+        frames["game_id"], frames["period_id"] = (frames["frame_id"] // 6).astype(str), frames["frame_id"] // 3 % 2 + 1
+        frames["is_goalkeeper"] = frames["player_id"].isin(["0", "11"])
         frames["team_attacking_direction"] = np.where(frames["team_id"].eq("h"), "ltr", "rtl")
         at = frames.drop_duplicates("frame_id").iloc[1::3]  # one corner in each period of each game
         corners = at[["game_id", "period_id"]].assign(corner_id=range(len(at)), t_kick=at["time_seconds"])
@@ -1648,9 +1648,9 @@ def test_frame_snapshots_copies_no_frame_table():
     from silly_kicks.corners import FrameSnapshots
 
     frames = _corner_frames(20_000)  # 440,000 player rows, then a ball row per frame and 7 more columns (15)
-    ball = frames.drop_duplicates("frame_id").assign(is_ball=True, team_id=None, player_id=-1)
+    ball = frames.drop_duplicates("frame_id").assign(is_ball=True, team_id=None, player_id=None)
     frames = pd.concat([frames, ball], ignore_index=True).assign(
-        game_id=1, frame_rate=10.0, z=0.0, vx=0.0, vy=0.0, speed=0.0, source_provider="t"
+        game_id="1", frame_rate=10.0, z=0.0, vx=0.0, vy=0.0, speed=0.0, source_provider="t"
     )
     tracemalloc.start()
     FrameSnapshots(frames)

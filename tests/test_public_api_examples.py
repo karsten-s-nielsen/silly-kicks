@@ -269,6 +269,7 @@ _PUBLIC_MODULE_FILES = (
     # public module this release. Documented on promotion rather than deferred: a
     # brand-new public module should not ship already in debt.
     "silly_kicks/id_compat.py",
+    "silly_kicks/typed_ids.py",
     # W1 public backend query (spec 2026-11-08 tracking-batch section 4.1): a new public module, documented on
     # creation (both functions carry runnable doctests).
     "silly_kicks/backends.py",

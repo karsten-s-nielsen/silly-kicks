@@ -365,13 +365,14 @@ def test_a_wyscout_player_with_no_record_keeps_the_text_id(tmp_path):
 
 def _assert_equal_but_the_id_form(actions: pd.DataFrame, expected: pd.DataFrame, *, game_id: str) -> None:
     """Each column exact; the id columns equal as ids (``canonical_id_series``); ``game_id`` is the typed tables'."""
-    ids = [column for column in _ID_KIND if column in expected.columns]
+    ids = [column for column in (*_ID_KIND, "original_event_id") if column in expected.columns]
     pd.testing.assert_frame_equal(actions.drop(columns=ids), expected.drop(columns=ids), check_exact=True)
     assert set(actions["game_id"]) == {game_id}
     for column in ids[1:]:
         given, wanted = canonical_id_series(actions[column]), canonical_id_series(expected[column])
         assert given.isna().equals(wanted.isna()), column
         assert given.dropna().tolist() == wanted.dropna().tolist(), column
+        assert {type(value) for value in actions[column].dropna()} <= {str}, column
 
 
 def test_dfl_actions_equal_the_converter_on_the_providers_own_file():

@@ -16,9 +16,9 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values, time_range
-from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import CC_N_GOALS, CC_N_SHOTS, CC_SOURCE, CC_SUM_XG, CORNER_CHANCE_COLUMNS, CORNER_KEYS
 from ._config import ChanceQualityParams
@@ -51,6 +51,7 @@ def compute_corner_chance_quality(
         from silly_kicks.corners import compute_corner_chance_quality
         quality = compute_corner_chance_quality(windowed_corners, actions, xg_column="xg")
     """
+    require_typed_ids("compute_corner_chance_quality", corners, actions)
     if xg_column is not None and xg_column not in actions.columns:
         raise KeyError(
             f"xg_column {xg_column!r} is not in actions. Inject an xG column (the provider's own, or "
@@ -59,14 +60,14 @@ def compute_corner_chance_quality(
     xg = float_values(actions[xg_column]) if xg_column is not None else None
     is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS).to_numpy()
     is_goal = goal_mask(actions).to_numpy(dtype=bool)
-    # the actions' period and time, read once: a shot counts for a corner of its game and period (ADR-019, ADR-141)
+    # the actions' period and time, read once: a shot counts for a corner of its game and period (ADR-141)
     a_period, (first, last) = float_values(actions["period_id"]), time_range(actions)
 
-    # the game ids, read once: each action and each corner gets the code of its canonical game id; a missing id gets
-    # no code, so it matches no game (ADR-003, ADR-019)
-    a_code, games = pd.factorize(canonical_id_series(actions["game_id"]))
+    # the game ids, read once: each action and each corner gets the code of its game id; a missing id gets no code, so
+    # it matches no game (ADR-003)
+    a_code, games = pd.factorize(actions["game_id"])
     code_of = {g: i for i, g in enumerate(games)}
-    c_code = [code_of.get(g, -2) for g in canonical_id_series(corners["game_id"]).tolist()]
+    c_code = [code_of.get(g, -2) for g in corners["game_id"].tolist()]
 
     sums: list[tuple] = [(CC_N_SHOTS, is_shot, is_shot, pd.NA), (CC_N_GOALS, is_goal, is_goal, pd.NA)]
     if xg is not None:  # with no xG injected the sum is honest-NaN, never a fabricated 0.0
@@ -103,6 +104,7 @@ def aggregate_chance_quality_by_feature(features: pd.DataFrame, chance_quality: 
 
         by_feature = aggregate_chance_quality_by_feature(routine_features, chance_quality)
     """
+    require_typed_ids("aggregate_chance_quality_by_feature", features, chance_quality)
     feat_cols = [c for c in features.columns if c.startswith("routine_feat_")]
     joined = features.merge(chance_quality, on=CORNER_KEYS, how="inner")
     metrics = [CC_N_SHOTS, CC_N_GOALS, CC_SUM_XG]

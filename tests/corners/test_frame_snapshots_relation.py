@@ -2,8 +2,8 @@
 
 This test is the one holder of ``nearest``'s id behaviour: the id gate's entry for ``FrameSnapshots`` compares nothing
 (the class has no public attributes), and the id-scalar registry reads functions and class signatures only, not a
-method. So the id-dtype cases below (the frames' ``team_id`` as int64, ``Int64``, text and ``category``; the argument
-as an int and as its text) are the only check that a team spelled two ways is one team here (ADR-019).
+method. So the cases below (the frames' ``team_id`` in five dtypes; the argument as an int) are the only check that
+``FrameSnapshots`` reads the one text form of an id and refuses another.
 
 Each case fails when ``nearest`` picks another frame or other rows than the scan: the first row of minimal time
 distance among the team's player rows of the period, and every player row of that frame, in row order.
@@ -17,12 +17,11 @@ import pytest
 
 from silly_kicks._flags import _flag
 from silly_kicks.corners import FrameSnapshots
-from silly_kicks.id_compat import ids_match
 
 
 def _scan(frames: pd.DataFrame, period: int, t: float, team) -> pd.DataFrame | None:
     """The brute-force answer: no index, one pass over the rows."""
-    keep = (frames["period_id"] == period).to_numpy() & ids_match(frames["team_id"], team).to_numpy()
+    keep = (frames["period_id"] == period).to_numpy() & (frames["team_id"] == team).to_numpy()
     if "is_ball" in frames.columns:
         keep &= ~_flag(frames["is_ball"]).to_numpy()
     sub = frames[keep]
@@ -38,18 +37,15 @@ def _match() -> pd.DataFrame:
     rows = []
     for period in (1, 2):
         for fid, t in ((1, 1.0), (2, 2.0), (3, 3.5)):
-            for team, players in ((7, (71, 72)), (8, (81,))):
+            for team, players in (("7", (71, 72)), ("8", (81,))):
                 for p in players:
-                    rows.append((period, fid, t, team, p, float(p + fid), float(period), False))
+                    rows.append((period, fid, t, team, str(p), float(p + fid), float(period), False))
             rows.append((period, fid, t, pd.NA, pd.NA, 50.0, 34.0, True))
     cols = ["period_id", "frame_id", "time_seconds", "team_id", "player_id", "x", "y", "is_ball"]
-    f = pd.DataFrame(rows, columns=cols)
-    f["team_id"] = f["team_id"].astype("Int64")
-    f["player_id"] = f["player_id"].astype("Int64")
-    return f
+    return pd.DataFrame(rows, columns=cols)
 
 
-QUERIES = [(1, 1.5, 7), (1, 3.4, 8), (2, 0.0, 7), (2, 9.0, 8), (1, 2.0, 9), (3, 1.0, 7)]
+QUERIES = [(1, 1.5, "7"), (1, 3.4, "8"), (2, 0.0, "7"), (2, 9.0, "8"), (1, 2.0, "9"), (3, 1.0, "7")]
 
 
 def _same(got, want) -> None:
@@ -79,24 +75,22 @@ def test_a_ball_row_is_in_no_snapshot_whatever_it_holds():
     """Fails when a ball row joins a team's snapshot (here it carries team 7) or when the lookup reads a ball row's
     period or time (text there is never read, as on 4.153.0)."""
     frames = _match().astype({"period_id": object, "time_seconds": object})
-    frames.loc[frames["is_ball"].to_numpy(), ["team_id", "period_id", "time_seconds"]] = [7, "x", "t"]
+    frames.loc[frames["is_ball"].to_numpy(), ["team_id", "period_id", "time_seconds"]] = ["7", "x", "t"]
     for query in QUERIES:
         _same(FrameSnapshots(frames).nearest(*query), _scan(frames, *query))
 
 
-@pytest.mark.parametrize("dtype", ["int64", "Int64", "text", "category"])
-@pytest.mark.parametrize("team", [7, "7"], ids=["int-arg", "text-arg"])
-def test_a_team_spelled_two_ways_is_one_team(dtype, team):
-    """The frames' ``team_id`` in four dtypes and the argument as an int and as its text give the scan's rows."""
+@pytest.mark.parametrize("dtype", ["int64", "Int64", "string", "text", "category"])
+def test_the_frames_hold_text_ids(dtype):
+    """Text and a category of text give the scan's rows. Another dtype and a number as the argument are refused."""
     frames = _match()
     frames = frames[~frames["is_ball"]].reset_index(drop=True)
-    ids = frames["team_id"].astype("int64")
-    frames["team_id"] = {
-        "int64": ids,
-        "Int64": ids.astype("Int64"),
-        "text": ids.astype(str),
-        "category": ids.astype(str).astype("category"),
-    }[dtype]
-    want = _scan(frames, 1, 1.5, team)
-    assert want is not None  # the scan through ids_match finds the team in every spelling
-    _same(FrameSnapshots(frames).nearest(1, 1.5, team), want)
+    ids = frames["team_id"]
+    if dtype in ("text", "category"):
+        snapshots = FrameSnapshots(frames.assign(team_id=ids.astype(object if dtype == "text" else dtype)))
+        _same(snapshots.nearest(1, 1.5, "7"), _scan(frames, 1, 1.5, "7"))
+        with pytest.raises(TypeError, match=r"team_id is not text.* silly_kicks\.typed_ids\.to_typed_ids"):
+            snapshots.nearest(1, 1.5, 7)
+    else:
+        with pytest.raises(TypeError, match="team_id is not in the one text form"):
+            FrameSnapshots(frames.assign(team_id=ids.astype(dtype)))

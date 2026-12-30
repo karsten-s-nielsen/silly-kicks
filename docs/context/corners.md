@@ -7,6 +7,10 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 
 ## Pipeline
 
+**Each id is text or missing** (`silly_kicks.typed_ids`), as the bridge gives it, and the package compares ids with a plain
+`==`. A public function refuses a table with another form (`TypeError`). Give such a table to `to_typed_ids` one time,
+before the first call: the actions, the frames, the contacts, `gi` and `possessions`. The ids in each output are text too.
+
 1. `identify_corners(actions, provider=)` — the direct/short/unclear corner table, from the corner rows of the actions
    (ADR-146). `corner_id` is a within-table per-match chronological `int64` grain key. **The keys across tables:** in one
    build of the actions `(game_id, action_id)` names the row of a corner. Across builds

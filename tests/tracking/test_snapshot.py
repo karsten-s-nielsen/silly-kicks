@@ -205,9 +205,9 @@ def test_synthetic_player_id(actions_3, snapshots_2v2_no_pid):
     frames, _links = snapshot_to_tracking_frames(snapshots_2v2_no_pid, actions_3)
     player_rows = frames[~frames["is_ball"]]
     assert len(player_rows) == 4
-    # Synthetic IDs are sequential integers
+    # Synthetic IDs are the text of sequential integers
     pids = player_rows["player_id"].tolist()
-    assert pids == [0, 1, 2, 3]
+    assert pids == ["0", "1", "2", "3"]
 
 
 def test_links_contract(actions_3, snapshots_combined):

@@ -29,7 +29,6 @@ import numpy as np
 import pandas as pd
 
 from scripts._cover_shadow_thresholds import MIN_RECEIVER_MARGIN
-from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _synthetic_feature_frame, top1
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
@@ -616,6 +615,8 @@ def _score_receiver(committed_dir: pathlib.Path, fresh_dir: pathlib.Path, bundle
 
 
 def _owner_eval_receiver(shards, home, actions_dir) -> dict:
+    from scripts._driver_sources import read_dataset_parquet
+
     parts = []
     for f in shards:
         apath = actions_dir / f.name
@@ -623,7 +624,7 @@ def _owner_eval_receiver(shards, home, actions_dir) -> dict:
             continue
         strategy = labeling_strategy_for_provider(f.stem.partition("__")[0])
         rows = extract_candidate_rows(
-            read_parquet_file(apath), read_parquet_file(f), feature_set="public", labeling_strategy=strategy
+            read_dataset_parquet(apath), read_dataset_parquet(f), feature_set="public", labeling_strategy=strategy
         )
         if len(rows):
             parts.append(rows)

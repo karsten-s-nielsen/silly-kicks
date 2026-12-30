@@ -62,7 +62,7 @@ def test_frame_bridge_stamps_real_id_onto_the_synthetic_keeper_row_and_is_pure()
     bridged = apply_keeper_identities_to_frames(frames, m)
     pd.testing.assert_frame_equal(frames, snap)  # pure -- caller's frames untouched
     krow = bridged[(bridged["team_id"] == 20) & bridged["is_goalkeeper"].astype("boolean").fillna(False)]
-    assert (krow["player_id"] == 902).all(), "the synthetic keeper-row id must be bridged to the roster id"
+    assert (krow["player_id"] == "902").all(), "the synthetic keeper-row id must be bridged to the roster id"
 
 
 def test_bridge_unlocks_pre_shot_gk_position_the_R1_deliverable():
@@ -73,20 +73,21 @@ def test_bridge_unlocks_pre_shot_gk_position_the_R1_deliverable():
     m, _ = resolve_keeper_identities(actions, frames, identity="roster", roster={10: 901, 20: 902})
     stamped_actions = add_defending_gk_player_id(actions, m)
 
-    # WITHOUT the bridge: the synthetic keeper id (a small int) != 902 -> NaN.
+    # WITHOUT the bridge: the synthetic keeper id ("2") != 902 -> NaN.
     unbridged = T.add_pre_shot_gk_position(stamped_actions, frames)
     assert unbridged["pre_shot_gk_x"].isna().all(), "control: unbridged SB360 frames yield NaN GK position"
 
-    # WITH the bridge: the keeper row now carries 902, matching the action stamp -> real position.
+    # WITH the bridge: the keeper row now carries "902", matching the action stamp -> real position.
     bridged = T.add_pre_shot_gk_position(stamped_actions, apply_keeper_identities_to_frames(frames, m))
     assert bridged["pre_shot_gk_x"].notna().any(), "bridged frames must yield a REAL GK position (R1)"
 
 
 def test_bridge_tolerates_a_dtype_incompatible_roster_id():
-    """A roster gk_id the frames' player_id column cannot hold (a str id into the Int64 snapshot
-    column) is bridged by promoting to object -- it must NOT raise (defensive; live SB360 ids are ints)."""
+    """A roster gk_id that an ``Int64`` player_id column of the frames cannot hold (a str id) is bridged by promoting
+    to object -- it must NOT raise (defensive; live SB360 ids are text)."""
     actions, frames = _sb360_fixture()
     m, _ = resolve_keeper_identities(actions, frames, identity="roster", roster={10: 901, 20: "GK-902"})
+    frames["player_id"] = frames["player_id"].astype("Int64")
     bridged = apply_keeper_identities_to_frames(frames, m)  # must NOT raise despite a str id into Int64
     krow = bridged[(bridged["team_id"] == 20) & bridged["is_goalkeeper"].astype("boolean").fillna(False)]
     assert (krow["player_id"] == "GK-902").all()
