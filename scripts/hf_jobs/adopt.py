@@ -404,21 +404,17 @@ def expectation_violations(a: mf.Artifact, fresh: pathlib.Path, record: Mapping[
     fresh_a = dataclasses.replace(a, training_commit=commit, corpus=corpus, naming=naming)
     bad += mf.violations(fresh_a, read=_dir_reader(fresh))
     if a.dataset is not None and a.dataset in _declared():
-        pinned = locked(a.dataset)["revision"]
-        read = {
-            (ti or {}).get("dataset", {}).get("revision")
-            for ti in (record.get("token_inputs") or {}).values()
-            if (ti or {}).get("dataset") and (ti or {})["dataset"].get("name") == a.dataset
-        }
+        rec = locked(a.dataset)
+        idents = [(ti or {}).get("dataset") or {} for ti in (record.get("token_inputs") or {}).values()]
+        idents = [i for i in idents if i.get("name") == a.dataset]
+        read, pinned = {i.get("revision") for i in idents}, rec["revision"]
         if read != {pinned}:
             bad.append(f"{a.id}: the job read dataset {a.dataset} at {sorted(map(str, read))}, pinned {pinned}")
-        snap = (locked(a.dataset).get("snapshot") or {}).get("revision")
+        if "of" in rec and {i.get("stems_sha256") for i in idents} != {rec["stems_sha256"]}:
+            bad.append(f"{a.id}: the job read another list of matches of {a.dataset} than the lock holds")
+        snap = (rec.get("snapshot") or {}).get("revision")
         if snap is not None:  # the staged open-data copy the job read (HFU spec 14.7)
-            seen = {
-                (ti or {})["dataset"].get("snapshot")
-                for ti in (record.get("token_inputs") or {}).values()
-                if (ti or {}).get("dataset") and (ti or {})["dataset"].get("name") == a.dataset
-            }
+            seen = {i.get("snapshot") for i in idents}
             if seen != {snap}:
                 bad.append(f"{a.id}: the job read snapshot {sorted(map(str, seen))}, locked {snap}")
     for fname in ("metadata.json", "metrics.json"):
@@ -789,13 +785,18 @@ def verify(
     commit: str,
     *,
     staging: pathlib.Path,
+    mode: str,
     replica: int | None = None,
     run: Callable[..., Any] = subprocess.run,
     workers: int = 4,
 ) -> dict:
     """Steps 2-4 for every retrieved instance; writes ``<staging>/verify.json``. ``ok`` per instance. Up to
     ``workers`` instances at once (HFU spec 17.5): each ``[verify]`` line prints when its instance ends; the report
-    is in instance order."""
+    is in instance order.
+
+    ``mode`` (ADR-130): ``rematerialize`` (the fresh run must reproduce the committed model: the `_integrity` check)
+    or ``refit`` (new data replaces the model on purpose: each arm passes on its own acceptance gates, and the
+    comparison with the committed model is reported, not gated). The report names it, and `adopt` records it."""
     import concurrent.futures
 
     staging = _outside_repo(staging)
@@ -806,7 +807,7 @@ def verify(
     def one(item: tuple[int, Instance]) -> dict | None:
         i, inst = item
         return _verify_one(
-            inst, i, len(insts), commit=commit, staging=staging, man=man, observed=observed, run=run, mode=c.mode
+            inst, i, len(insts), commit=commit, staging=staging, man=man, observed=observed, run=run, mode=mode
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -814,6 +815,7 @@ def verify(
     report: dict[str, Any] = {
         "commit": commit,
         "campaign": c.name,
+        "mode": mode,
         "instances": {inst.id: row for inst, row in zip(insts, rows, strict=True) if row is not None},
     }
     (staging / "verify.json").write_text(
@@ -832,7 +834,7 @@ def _verify_one(
     man: mf.Manifest,
     observed: Mapping[str, Any],
     run: Callable[..., Any],
-    mode: str = "rematerialize",
+    mode: str,
 ) -> dict | None:
     """:func:`verify` for instance ``i`` of ``n``: its report row, or ``None`` when it was not retrieved. Every
     file it writes is this instance's own (the head-to-head, the open-data cache, the integrity verdict)."""
@@ -1035,7 +1037,7 @@ def _copy_tree(src: pathlib.Path, dest: pathlib.Path, root: pathlib.Path) -> lis
     return written
 
 
-def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str) -> dict:
+def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str, mode: str) -> dict:
     from scripts.hf_jobs.identity import artifact_identity
 
     metrics = _read_json(d / "metrics.json") if (d / "metrics.json").is_file() else {}
@@ -1045,6 +1047,7 @@ def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str) -> dict
         "metrics_summary": metrics,
         "env": metrics.get("env") or meta.get("env") or {},
         "campaign": f"{c_name}@{commit[:7]}",
+        "mode": mode,
         "adopted_at": now,
     }
 
@@ -1065,8 +1068,9 @@ def _sibling_cards(man: mf.Manifest, adopted: Iterable[str]) -> set[str]:
     return {a.card for a in man.artifacts.values() if a.card and ({a.mirror_of, a.wheel_sibling} & ids)}
 
 
-def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, commit: str) -> str:
-    lines = [f"### Re-fit weights (campaign {c_name}, commit {commit[:7]}) -- DRAFT for a human edit", ""]
+def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, commit: str, mode: str) -> str:
+    head = f"campaign {c_name}, commit {commit[:7]}, verified as {mode}"
+    lines = [f"### Re-fit weights ({head}) -- DRAFT for a human edit", ""]
     for aid in adopted:
         a = man.artifacts[aid]
         lines.append(
@@ -1098,6 +1102,7 @@ def adopt(
     commit: str,
     *,
     staging: pathlib.Path,
+    replica: int | None = None,
     now: str | None = None,
     run: Callable[..., Any] = subprocess.run,
     git: Callable[[], Mapping[str, Any]] | None = None,
@@ -1106,10 +1111,11 @@ def adopt(
 ) -> dict:
     """Spec 5.7 steps 5-10 over a verified staging dir; never commits. Refuses (writing nothing) on a dirty
     tree (the provenance check, then the root's own ``git status``), a HEAD other than the campaign commit, a
-    ``verify.json`` of another commit, or any instance that did not verify. A failure in the write phase restores
-    the tree (HFU spec 18.3); the local gate runs after it, outside the rollback. Idempotent: a second run over the
-    same staging dir writes nothing -- over an uncommitted adoption it refuses at the root status, over a committed
-    one at the campaign commit (the adoption commit moved HEAD), and the write phase itself is a fixed point."""
+    ``verify.json`` of another commit, with no mode or with other fits than ``c``, or any instance that did not verify.
+    A failure in the write phase restores the tree (HFU spec 18.3); the local gate runs after it, outside the rollback.
+    Idempotent: a second run over the same staging dir writes nothing -- over an uncommitted adoption it refuses at the
+    root status, over a committed one at the campaign commit (the adoption commit moved HEAD), and the write phase
+    itself is a fixed point."""
     from scripts._provenance import git_provenance, require_clean_tree
 
     root = pathlib.Path(root).resolve()
@@ -1127,9 +1133,17 @@ def adopt(
     rep = _read_json(staging / "verify.json")
     if rep.get("commit") != commit:
         raise AdoptionRefusedError(f"verify.json is for commit {rep.get('commit')}, not {commit}")
+    if not rep.get("mode"):  # the trace of the rule that passed the fits (ADR-130)
+        raise AdoptionRefusedError("verify.json names no mode: run verify again, with --mode")
     bad = sorted(k for k, v in rep["instances"].items() if not v.get("ok"))
     if bad:
         raise AdoptionRefusedError(f"instances that did not verify: {bad}")
+    chosen, verified = {i.id for i in instances(c, commit, replica=replica)}, set(rep["instances"])
+    if chosen != verified:
+        raise AdoptionRefusedError(
+            f"--jobs is not what verify.json holds: not verified {sorted(chosen - verified)}, not chosen "
+            f"{sorted(verified - chosen)}. Give adopt the fits (and the --replica) of the last verify"
+        )
     now = now or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
     try:
         adopted, written, draft = _write_phase(c, commit, rep, staging=staging, now=now, run=run, root=root)
@@ -1180,9 +1194,9 @@ def _write_phase(
             a = man.artifacts[aid]
             if a.kind == "wheel":
                 written += _bundle(a, final, root)
-                observed[aid] = _observed_entry(root / a.path, c.name, commit, now)
+                observed[aid] = _observed_entry(root / a.path, c.name, commit, now, rep["mode"])
             else:
-                observed[aid] = _observed_entry(final, c.name, commit, now)
+                observed[aid] = _observed_entry(final, c.name, commit, now, rep["mode"])
             if a.commit_field:  # an artifact that records no commit keeps its entry (HFU spec 18.2)
                 manifest_text = _set_manifest_commit(manifest_text, aid, commit)
             adopted.append(aid)
@@ -1212,7 +1226,7 @@ def _write_phase(
                 dst.write_bytes(v.read_bytes())
                 written.append((VERDICTS / v.name).as_posix())
     draft = staging / "CHANGELOG-draft.md"
-    draft.write_text(_changelog_draft(man, adopted, c.name, commit), encoding="utf-8")
+    draft.write_text(_changelog_draft(man, adopted, c.name, commit, rep["mode"]), encoding="utf-8")
     stray = sorted(p for p in _git_status(run, root) if not _allowed(p, man))
     if stray:
         raise AdoptionRefusedError(f"adopt changed paths outside the allowlist (ADR-037): {stray}")

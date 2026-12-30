@@ -251,6 +251,7 @@ def list_match_refs(
     max_per_provider: int | None = None,
     token: str | None = None,
     base_url: str | None = None,
+    cache_dir: Path | None = None,
 ) -> list[MatchRef]:
     """The matches a pass will ATTEMPT, as references -- each provider's manifest listed ONCE.
 
@@ -259,12 +260,23 @@ def list_match_refs(
     its exclusion, and skip it on resume without loading it. Selection is ``_wanted_for_provider``, the
     rule the stream wrappers and ``select_match_ids`` share, so a fingerprint and an extraction cannot
     drift.
+
+    With a ``cache_dir`` the whole list of each provider stays beside its raw files. A later run with no network reads
+    it there: ``$SILLY_KICKS_PINING_MANIFEST_DIR`` names the same folder.
     """
     tok = _resolve_token(token)
     base = base_url or _base_url()
+    keep = cache_dir if not os.environ.get(PINING_MANIFEST_ENV, "").strip() else None
     refs: list[MatchRef] = []
     for provider in providers:
-        manifest = {str(m["id"]): m for m in _list_matches(provider, tok, base)}
+        listed = _list_matches(provider, tok, base)
+        if keep is not None:
+            dest = keep / provider / "matches.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            partial = _partial_path(dest)
+            partial.write_text(json.dumps({"matches": listed}), encoding="utf-8")
+            partial.replace(dest)  # atomic: the workers of one run write the same list
+        manifest = {str(m["id"]): m for m in listed}
         for mid in _wanted_for_provider(list(manifest), provider, match_ids, max_per_provider):
             refs.append(MatchRef(provider, str(mid), dict(manifest[str(mid)]["artifacts"])))
     return refs
@@ -370,16 +382,21 @@ def pining_source(
     """The tracking source factory: ``(refs, load)`` for ``for_each`` (ADR-052 D14, reuse of the
     S-migration recipe's source step, owner-ratified 2026-09-23).
 
-    ``refs`` is exactly ``list_match_refs`` (the requested corpus); ``load(ref)`` is exactly
-    ``load_match(ref, events_only=False, …)`` with the cache dir resolved ONCE here (arg beats
-    ``$SILLY_KICKS_CORPUS_CACHE_DIR`` beats unset). Gate-clean: it lists refs and loads one full match,
+    ``refs`` is exactly ``list_match_refs`` (the requested corpus, and each list stays in the cache dir);
+    ``load(ref)`` is exactly ``load_match(ref, events_only=False, …)`` with the cache dir resolved ONCE here (arg
+    beats ``$SILLY_KICKS_CORPUS_CACHE_DIR`` beats unset). Gate-clean: it lists refs and loads one full match,
     so it is neither a stream loader (Rule A) nor a loading loop (Rule C). The events-only mode has its
     own factory (``scripts._events_admission.events_only_loader``), so the surface is symmetric. ``load``
     has the form of its frames, :data:`FRAMES_FORM`.
     """
     cd = resolve_cache_dir(cache_dir)
     refs = list_match_refs(
-        providers=providers, match_ids=match_ids, max_per_provider=max_per_provider, token=token, base_url=base_url
+        providers=providers,
+        match_ids=match_ids,
+        max_per_provider=max_per_provider,
+        token=token,
+        base_url=base_url,
+        cache_dir=cd,
     )
 
     def load(ref: MatchRef) -> LoadedMatch:

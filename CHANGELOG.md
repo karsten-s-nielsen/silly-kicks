@@ -5,6 +5,39 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+The library does not change. The scripts of the Hugging Face jobs do (ADR-128).
+
+### Changed
+
+- **All tracking matches that a fit reads are in one data set** (`tracking` in `scripts/hf_jobs/datasets.toml`, 1,293
+  matches). Before, six data sets held the same matches up to four times. The names `tc3`, `xshot115`, `xshot17`,
+  `corners`, `sb360` and `xcross_probe` stay: each is a selection, a list of matches in `datasets.lock.json`. Each fit
+  reads the matches that it read before. A new list comes with `datasets record <selection> --match-ids-json FILE`.
+- **One campaign file, `scripts/hf_jobs/campaigns/refit.toml`, takes the place of seven.** `--jobs` names the fits: a job, a
+  job with its tier, one variant (`ghost_gk-owner/sweeper`), or `all`. Each command on fits needs it now, and `adopt`
+  refuses a choice that is not the fits of `verify.json`.
+- **`campaign ... verify` needs `--mode refit` or `--mode rematerialize`** (ADR-130). The mode was a line of the campaign
+  file. `verify.json` and `docs/artifacts/observed.json` name it.
+- **`campaign ... prune` lists the run stores of each campaign name.** It read one name from the campaign file.
+- **The staging of the data set is in the repository:** `materialize_tc3_frames --dataset NAME --workers N`,
+  `stage_corner_gk_inputs`, and `datasets upload`, which makes one commit and compares each hash after it
+  (`docs/howto/hf-jobs-training.md`).
+
+### Fixed
+
+- **A fit that read another list of matches is refused.** `adopt` compared the revision of the data set alone. It compares
+  the hash of the list too.
+- **A parallel run that fails ends its workers** (`scripts/_parallel_launch.py`). They went on, and a second start then wrote
+  into the same folder beside them.
+
+### Removed
+
+- `scripts/hf_jobs/repackage.py` and the layout with one folder for each match. The probe of xCross has the layout of the
+  store, and it takes the home team from the map of the store.
+- `stage_corpus` and `corpus_manifest` of `scripts/hf_jobs/stage.py`. `datasets upload` takes their place.
+
 ## [4.166.0] — 2026-12-29 — a keeper save belongs to a keeper (PR-S232)
 
 ### Changed (behaviour notice)

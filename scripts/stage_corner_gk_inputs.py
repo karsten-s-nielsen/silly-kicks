@@ -2,7 +2,8 @@
 
 For a SkillCorner match its possession starts (``identify_corners`` takes the first touch from them), and for a
 StatsBomb match its keepers by time (a freeze frame names no player): ``_corner_gk/<unit>.parquet``. For all matches the
-competition and the season: ``seasons.json``. A DGX tool, as ``materialize_tc3_frames`` is: it reads the events files
+competition and the season: ``seasons.json``. The record ``corner_gk_manifest.json`` names the commit that made all of
+them. A DGX tool, as ``materialize_tc3_frames`` is: it reads the events files
 through pining, as typed tables.
 
     python -m scripts.stage_corner_gk_inputs --out <the staged tree of corners> --cache-dir <the raw files>
@@ -13,14 +14,14 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
+import shutil
 
 import pandas as pd
 
 from scripts import _loader_pining as lp
-from scripts._driver import for_each, join_key
-from scripts._driver_sources import staged_flat_refs
+from scripts._driver import for_each, shard_path
+from scripts._driver_sources import CORNER_GK_RECORD, staged_flat_refs, stems_sha256
 from scripts._item_outcome import Load
-from scripts._partition import write_table_atomically
 from scripts._provenance import git_provenance, require_clean_tree
 from scripts.validate_corner_gk import SEASONS, SIDE, SIDE_PROVIDERS
 
@@ -84,31 +85,33 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     prov = git_provenance()
     require_clean_tree(prov, allow_dirty=args.allow_dirty)
+    made_by = {"run_commit": prov["commit"], "run_tree_dirty": prov["dirty"]}
 
     units = staged_flat_refs(args.out, None)
     pins = {p: sorted(u.game for u in units if u.provider == p) for p in SIDE_PROVIDERS}
     side = args.out / SIDE
     side.mkdir(exist_ok=True)
-
-    def work(item) -> pd.DataFrame:
-        ref, table = item
-        write_table_atomically(table, side / f"{join_key(ref.key)}.parquet", tag="stage")
-        return pd.DataFrame({"n_rows": [len(table)]})
+    record = args.out / CORNER_GK_RECORD
+    record.unlink(missing_ok=True)  # a run that stops leaves no record
 
     res = for_each(
         lp.list_match_refs(providers=[p for p in SIDE_PROVIDERS if pins[p]], match_ids=pins),
         key=lambda ref: ref.key,
-        load=Load(lambda ref: (ref, side_table(ref, args.cache_dir)), None),  # no frames
-        work=work,
+        load=Load(lambda ref: side_table(ref, args.cache_dir), None),  # no frames
+        work=lambda table: table,
         shard_root=args.out.parent / "corner_gk_inputs_shards",
-        token_inputs={"schema": "corner-gk-inputs-2"},
+        token_inputs={"schema": "corner-gk-inputs-2", **made_by},  # another commit or tree makes each again
         label="match",
     )
-    missing = [u.stem for u in units if u.provider in SIDE_PROVIDERS and not (side / f"{u.stem}.parquet").exists()]
+    missing = sorted({u.stem for u in units if u.provider in SIDE_PROVIDERS} - set(res.shard_keys))
     if missing:
         raise SystemExit(f"{len(missing)} staged matches have no file in {SIDE} (first: {missing[:3]})")
+    for stem in res.shard_keys:  # the folder gets the tables of this commit alone
+        shutil.copyfile(shard_path(res.shard_dir, stem), side / f"{stem}.parquet")
     (args.out / SEASONS).write_text(json.dumps(season_of_each(units), indent=2, sort_keys=True), encoding="utf-8")
-    print(json.dumps({**res.manifest(), "run_commit": prov["commit"], "run_tree_dirty": prov["dirty"]}, default=str))
+    listed = {"stems_sha256": stems_sha256(u.stem for u in units)}
+    record.write_text(json.dumps({**made_by, **listed}, indent=2, sort_keys=True), encoding="utf-8")
+    print(json.dumps({**res.manifest(), **made_by}, default=str))
 
 
 if __name__ == "__main__":

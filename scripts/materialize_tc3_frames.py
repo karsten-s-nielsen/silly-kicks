@@ -24,6 +24,12 @@ The trainer needs more than frames, and a `for_each` generation cannot carry it:
 a `meta.json` beside each parquet, which flat shards do not have) and `--actions-dir`. Both are
 emitted here as item-keyed side artifacts; see `_SHARD_SCHEMA_VERSION` for why that forces a token
 bump even though no shard column changed.
+
+**The matches** come from the staging lock (``--dataset``), from a roster (``--match-ids-json``) or from the listing.
+**The work in parts:** ``--workers`` starts this script once for each part (``--worker IofN``) and then does the last
+pass over the whole list. All parts fill one generation. The last pass alone writes the home map and the manifest.
+
+    python -m scripts.materialize_tc3_frames --dataset tracking --cache-dir <the raw files> --out <folder> --workers 8
 """
 
 from __future__ import annotations
@@ -32,14 +38,22 @@ import argparse
 import hashlib
 import json
 import pathlib
+import sys
+from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
 
-from scripts._driver import for_each, join_key
+from scripts._driver import KEY_SEPARATOR, for_each, generation_dir, join_key, shard_path, shard_select
+from scripts._driver_sources import stems_sha256
+from scripts._mem_cap import detect_backend
 from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS, assert_detection_aware_visibility
+
+#: The memory of one worker, and what stays free beside all of them. The largest worker over 1,293 matches had 9.11 GiB.
+WORKER_PEAK = 10 * 1024**3
+HEADROOM = 10 * 1024**3
 
 #: Identity columns -- used to ORDER rows deterministically, never to restrict what is hashed.
 _KEY_COLUMNS = ("game_id", "period_id", "frame_id", "player_id", "x", "y", "team_id")
@@ -166,7 +180,7 @@ def preflight_reference_parity(
     return str(got_id)
 
 
-def collect_home_team_map(home_dir: pathlib.Path, keys) -> dict[str, str]:
+def collect_home_team_map(home_dir: pathlib.Path, keys, *, made_by: Mapping | None = None) -> dict[str, str]:
     """Assemble the trainer's `--home-teams` map from per-item sidecars, or RAISE.
 
     `train_ghost_gk.py` reads home teams ONLY from the staged dataset's `home_teams.json` (ADR-128,
@@ -182,6 +196,9 @@ def collect_home_team_map(home_dir: pathlib.Path, keys) -> dict[str, str]:
     Keyed by the `game_id` the FRAMES carry, never the match id: SkillCorner's `game_id` is a kloppy
     hash unrelated to its match id, and the trainer looks the map up as
     `home_team_map.get(str(game_id))`.
+
+    `made_by` is the provenance of this pass. A folder holds the work of one commit, so a match that names another
+    commit or another state of the tree raises too: the manifest names one commit for all of them.
     """
     # Materialized ONCE. `keys` is annotated loosely and a generator would be exhausted by the loop
     # below, making the error message report "N of 0 shards" -- a diagnostic that misstates the
@@ -189,19 +206,33 @@ def collect_home_team_map(home_dir: pathlib.Path, keys) -> dict[str, str]:
     all_keys = list(keys)
     home_map: dict[str, str] = {}
     missing = []
+    n_games = n_other = 0
     for key in all_keys:
         path = home_dir / f"{join_key(key)}.json"
         if not path.exists():
             missing.append(join_key(key))
             continue
         rec = json.loads(path.read_text(encoding="utf-8"))
+        n_games += len(rec["game_ids"])
         for gid in rec["game_ids"]:
             home_map[str(gid)] = str(rec["home_team_id"])
+        if made_by is not None:
+            n_other += (rec.get("run_commit"), rec.get("run_tree_dirty")) != (made_by["commit"], made_by["dirty"])
     if missing:
         raise SystemExit(
             f"{len(missing)} of {len(all_keys)} shards have no home-team sidecar "
             f"(first: {missing[:3]}). The trainer would skip those games and fit on a shorter "
             f"corpus while reporting success. Re-run those items, or delete the generation."
+        )
+    if n_other:
+        raise SystemExit(
+            f"{n_other} of {len(all_keys)} matches come from another commit or another state of the tree, and the "
+            f"manifest names one commit for all of them: give a new --out"
+        )
+    if n_games != len(home_map):
+        raise SystemExit(
+            f"{n_games - len(home_map)} of {n_games} game ids stand in two matches. The map has one home key for them, "
+            f"so one of the two would get the home team of the other"
         )
     return home_map
 
@@ -230,11 +261,87 @@ def _guard_provider_frames(frames: pd.DataFrame, provider: str) -> None:
     assert_detection_aware_visibility(frames["visibility"], provider=provider)
 
 
-def main() -> None:
+def dataset_match_ids(names: Sequence[str]) -> dict[str, list[str]]:
+    """The matches of the named staged data sets by provider, from the lock: their union, each match once."""
+    from scripts.hf_jobs import datasets
+
+    ids: dict[str, set[str]] = {}
+    for name in names:
+        for unit in datasets.locked(name)["units"]:
+            provider, _, match_id = unit["stem"].partition(KEY_SEPARATOR)
+            ids.setdefault(provider, set()).add(match_id)
+    return {provider: sorted(ids[provider]) for provider in sorted(ids)}
+
+
+def parse_worker(text: str) -> tuple[int, int]:
+    """``IofN`` as ``(I, N)``, with ``0 <= I < N``."""
+    from scripts._stages import _parse_shard
+
+    return _parse_shard(text.replace("of", "/"))
+
+
+def _at_least_one(text: str) -> int:
+    if int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text} is less than 1")
+    return int(text)
+
+
+def parts_that_fit(most: int, *, available: int, nproc: int) -> int:
+    """The number of parts: at most ``most``, and no more than run at the same time in the free memory."""
+    from scripts._parallel_launch import size_workers
+
+    return min(most, size_workers(WORKER_PEAK, available, nproc, HEADROOM))
+
+
+def worker_command(args: argparse.Namespace) -> list[str]:
+    """This script on the same list and the same folder, for one part. The launcher puts the part in."""
+    command = [sys.executable, "-m", "scripts.materialize_tc3_frames"]
+    for option in ("cache_dir", "out", "dataset", "match_ids_json", "providers", "max_per_provider"):
+        value = getattr(args, option)
+        if value is not None:
+            command += [f"--{option.replace('_', '-')}", *map(str, value if isinstance(value, list) else [value])]
+    return [*command, *(["--allow-dirty"] if args.allow_dirty else []), "--worker", "{worker}"]
+
+
+def run_parts(
+    subsets: Mapping[str, Sequence[str]],
+    command: Sequence[str],
+    shard_root: pathlib.Path,
+    done_marker: Callable[[str], pathlib.Path],
+    backend: str,
+) -> None:
+    """One worker for each part. A worker that dies starts again and goes on with what is left. One that does not fit
+    in the free memory waits."""
+    from scripts._mem_cap import preflight
+    from scripts._parallel_launch import run_parallel
+
+    cap = WORKER_PEAK * 13 // 10
+    preflight(backend, cap_bytes=cap)
+    run_parallel(
+        cmd_template=command,
+        subsets=subsets,
+        cap_bytes=cap,
+        backend=backend,
+        peak_rss_bytes=WORKER_PEAK,
+        headroom_bytes=0,  # the number of parts holds it
+        done_marker=done_marker,
+        shard_root=shard_root,
+        nproc=len(subsets),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Materialize pining frames into a resumable corpus cache.")
     ap.add_argument("--cache-dir", type=pathlib.Path, required=True)
     ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--providers", nargs="+", required=True)
+    ap.add_argument(
+        "--dataset",
+        nargs="+",
+        default=None,
+        metavar="NAME",
+        help="The matches of these staged data sets, from the lock: their union. In place of --providers.",
+    )
+    ap.add_argument("--providers", nargs="+", default=None)
     ap.add_argument(
         "--reference-parquet",
         type=pathlib.Path,
@@ -252,8 +359,31 @@ def main() -> None:
         "roster hash so a constrained corpus lands its own generation.",
     )
     ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+    parts = ap.add_mutually_exclusive_group()
+    parts.add_argument(
+        "--workers",
+        type=_at_least_one,
+        default=None,
+        metavar="N",
+        help="Do the work in at most N parts at the same time (no more than fit in memory), then the last pass.",
+    )
+    parts.add_argument(
+        "--worker", type=parse_worker, default=None, metavar="IofN", help="Do one part alone, with no last pass."
+    )
+    return ap
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.dataset and (args.providers or args.match_ids_json or args.max_per_provider is not None):
+        ap.error("--dataset gives the list: leave out --providers, --match-ids-json and --max-per-provider")
+    if not (args.dataset or args.providers):
+        ap.error("give --dataset or --providers")
     match_ids = json.loads(args.match_ids_json.read_text()) if args.match_ids_json else None
+    if args.dataset:
+        match_ids = dataset_match_ids(args.dataset)
+    providers = args.providers or sorted(match_ids or {})
 
     prov = git_provenance()
     require_clean_tree(prov, allow_dirty=args.allow_dirty)
@@ -302,6 +432,8 @@ def main() -> None:
                     # SkillCorner's `game_id` is a kloppy hash unrelated to its match id, and the
                     # trainer looks the map up as `home_team_map.get(str(game_id))`.
                     "game_ids": sorted({str(g) for g in frames["game_id"].dropna().unique()}),
+                    "run_commit": prov["commit"],
+                    "run_tree_dirty": prov["dirty"],
                 },
                 default=str,
             ),
@@ -318,41 +450,67 @@ def main() -> None:
     # `flat_tc3` staged dataset (`shards/<generation>/` + `_actions/` + `home_teams.json`), the layout the
     # ADR-128 trainers read with `--dataset`.
     refs, load = pining_source(
-        args.providers,
+        providers,
         match_ids=match_ids,
         max_per_provider=args.max_per_provider,
         cache_dir=cache_dir,
     )
     mark_frames_form(args.out, FRAMES_FORM)
+    # What determines the CONTENT of a materialized frame set: which providers were requested
+    # and the parse that produced them. `--reference-parquet` is deliberately absent -- it is a
+    # verification switch, not an input, so toggling it must not orphan a generation. `--worker` is
+    # absent too: all parts fill the generation of the whole list.
+    token_inputs = {
+        "providers": sorted(providers),
+        "schema": _SHARD_SCHEMA_VERSION,
+        "frames_form": load.frames_form,
+        # A roster constrains WHICH matches; record its hash so a constrained corpus (e.g. the
+        # F1b 179) lands its own generation, distinct from the full-catalog run.
+        **(
+            {
+                "roster_sha": hashlib.sha256(
+                    # Canonicalize BOTH axes: sort_keys orders the providers, the comprehension
+                    # sorts each id list, so a reordered-but-equivalent roster hashes identically.
+                    json.dumps({p: sorted(ids) for p, ids in match_ids.items()}, sort_keys=True).encode()
+                ).hexdigest()[:16]
+            }
+            if match_ids
+            else {}
+        ),
+    }
+    if args.workers:
+        from scripts._parallel_launch import available_cpus, available_ram_bytes
+
+        n = parts_that_fit(args.workers, available=available_ram_bytes(), nproc=available_cpus())
+        print(f"{len(refs)} matches in {n} parts at the same time (--workers {args.workers})", flush=True)
+        generation = generation_dir(args.out / "shards", token_inputs=token_inputs)
+        run_parts(
+            {f"{i}of{n}": [join_key(ref.key) for ref in shard_select(refs, i, n)] for i in range(n)},
+            worker_command(args),
+            args.out,
+            lambda key: shard_path(generation, key),
+            detect_backend(),
+        )
     res = for_each(
-        refs,
+        shard_select(refs, *args.worker) if args.worker else refs,
         key=lambda ref: ref.key,
         load=load,
         work=_work,
         shard_root=args.out / "shards",
-        # What determines the CONTENT of a materialized frame set: which providers were requested
-        # and the parse that produced them. `--reference-parquet` is deliberately absent -- it is a
-        # verification switch, not an input, so toggling it must not orphan a generation.
-        token_inputs={
-            "providers": sorted(args.providers),
-            "schema": _SHARD_SCHEMA_VERSION,
-            "frames_form": load.frames_form,
-            # A roster constrains WHICH matches; record its hash so a constrained corpus (e.g. the
-            # F1b 179) lands its own generation, distinct from the full-catalog run.
-            **(
-                {
-                    "roster_sha": hashlib.sha256(
-                        # Canonicalize BOTH axes: sort_keys orders the providers, the comprehension
-                        # sorts each id list, so a reordered-but-equivalent roster hashes identically.
-                        json.dumps({p: sorted(ids) for p, ids in match_ids.items()}, sort_keys=True).encode()
-                    ).hexdigest()[:16]
-                }
-                if match_ids
-                else {}
-            ),
-        },
+        token_inputs=token_inputs,
         label="match",
     )
+    if args.worker:
+        print(f"part {args.worker[0]} of {args.worker[1]}: {len(res.shard_keys)} of {len(res.keys)} matches have files")
+        return
+    if match_ids:
+        asked = {join_key((p, str(m))) for p in providers for m in match_ids[p][: args.max_per_provider]}
+        left_out = asked - set(res.shard_keys)
+        if left_out:
+            raise SystemExit(
+                f"{len(left_out)} of {len(asked)} matches of the list have no files: the reader left them out, they "
+                f"failed, or the provider does not list them. This run wrote no home map and no manifest"
+            )
     # Write the manifest beside the shards. Every other `for_each` adopter does, and here it is what
     # gives the corpus CACHE its provenance: a consumer that trains on these frames can check which
     # commit produced them and whether the pass conserved, rather than trusting a directory.
@@ -371,7 +529,7 @@ def main() -> None:
     # pre-`-2` generation, or a kill between the two writes) would otherwise silently drop that
     # game from the map, and the trainer would print `SKIP game <id>: no home_team_id` per game and
     # fit on a SHORTER corpus while reporting success. Fail here instead.
-    home_map = collect_home_team_map(home_dir, res.shard_keys)
+    home_map = collect_home_team_map(home_dir, res.shard_keys, made_by=prov)
     (args.out / "home_teams.json").write_text(json.dumps(home_map, indent=2, sort_keys=True), encoding="utf-8")
 
     (args.out / "manifest_all.json").write_text(
@@ -380,7 +538,8 @@ def main() -> None:
                 **res.manifest(),
                 "run_commit": prov["commit"],
                 "run_tree_dirty": prov["dirty"],
-                "providers": sorted(args.providers),
+                "providers": sorted(providers),
+                "stems_sha256": stems_sha256(res.shard_keys),
                 "parity_checked_against": str(args.reference_parquet) if args.reference_parquet else None,
                 "parity_checked_match": checked_match,
                 "n_home_team_entries": len(home_map),
@@ -394,7 +553,8 @@ def main() -> None:
     print(f"materialized {len(res.shard_keys)} matches; shards at {res.shard_dir}")
     print(f"home map: {len(home_map)} games -> {args.out / 'home_teams.json'}")
     print(f"{args.out} is a flat_tc3 staged dataset (shards/<generation>/ + _actions/ + home_teams.json):")
-    print("record it in scripts/hf_jobs/datasets.toml, then train with --dataset <name> (ADR-128)")
+    print("declare it in scripts/hf_jobs/datasets.toml, add the keeper inputs with scripts/stage_corner_gk_inputs.py,")
+    print("then `python -m scripts.hf_jobs datasets upload <name> --from <this folder>`")
 
 
 if __name__ == "__main__":

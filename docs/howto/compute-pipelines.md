@@ -127,9 +127,8 @@ Write store files only through `_write_bytes_atomically`/`LocalStore`, and delet
 
 ## Data
 
-Read datasets only through `scripts/_driver_sources.py` (`staged_flat_refs`, `staged_pergame_refs`,
-`dataset_dir`, `home_teams`, and the readers `read_dataset_parquet`, `read_dataset_json`,
-`read_dataset_schema`). Never call `pd.read_parquet` or pyarrow on a dataset path: on an HF mount that
+Read datasets only through `scripts/_driver_sources.py` (`staged_flat_refs`, `dataset_dir`,
+`home_teams`, and the readers `read_dataset_parquet`, `read_dataset_json`, `read_dataset_schema`). Never call `pd.read_parquet` or pyarrow on a dataset path: on an HF mount that
 stalls and fails with EIO (ADR-128). The readers read each file whole under the job's read gate
 (`scripts/_dataset_reads.py`; `read_dataset_schema` is a footer read that holds a slot); a mounted dataset declares its `read_concurrency` in `datasets.toml`. The
 read-audit gate (`tests/scripts/test_dataset_read_audit.py`) refuses a direct read and a read that the stage

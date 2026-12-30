@@ -1,16 +1,12 @@
-"""Push an owner-tier corpus to a private HF dataset once, so the HF Job consumes a STAGED corpus with
-zero pining token/network. ZERO Databricks.
+"""Put staged data into a private HF dataset once, so an HF job reads it with no pining token and no network.
+ZERO Databricks.
 
-Every staged shape is NEUTRAL parquet the in-job trainer reads through a plain data path (ADR-123
-Amendment B -- NO pining token, manifest, or ``_loader_pining`` reaches HF; how the parquet was built,
-on DGX or anywhere, is off-HF and the operator's concern):
-  * flat TC3 / flat SB360 (``shards/<gen>/*.parquet`` + ``_actions/`` + ``home_teams.json``) -- serves
-    ghost_gk / ghost_outfield, the xshot/xcross in-job repackage, receiver's ``--data-dir``, and every
-    owner head-to-head eval (build_eval._owner_shards). Materialised by the existing TC3 driver; staged
-    here as-is.
+The staged shape is NEUTRAL parquet that the in-job trainer reads through a plain data path (ADR-123 Amendment B: no
+pining token, manifest or ``_loader_pining`` reaches HF): ``shards/<generation>/*.parquet``, ``_actions/``,
+``home_teams.json``, and the keeper inputs ``_corner_gk/`` and ``seasons.json``. ``materialize_tc3_frames.py`` and
+``stage_corner_gk_inputs.py`` make them where the raw data lives, and :func:`upload_store` uploads them:
 
-Materialization itself is the existing driver, run on DGX/local where the data lives; this module stages
-the OUTPUT and records a content manifest so a repeat run is a no-op.
+    python -m scripts.hf_jobs datasets upload <name> --from <folder> --i-have-owner-approval <repo>
 
 Staging ENDS with ``python -m scripts.hf_jobs datasets record <name>`` (ADR-128): it measures the staged
 dataset and writes its pinned revision, unit list and expected corpus identity into
@@ -24,28 +20,148 @@ import hashlib
 import json
 import pathlib
 import time
+from collections.abc import Sequence
+from typing import Any
+
+from scripts.hf_jobs.datasets import LOCK
+
+#: What the store takes of a staged folder. Everything else in it is a working file.
+STORE_FILES = (
+    "shards/{generation}/*.parquet",
+    "_actions/*.parquet",
+    "home_teams.json",
+    "_corner_gk/*.parquet",
+    "seasons.json",
+)
 
 
-def corpus_manifest(corpus_dir: pathlib.Path) -> dict:
-    corpus_dir = pathlib.Path(corpus_dir)
-    files = sorted(p for p in corpus_dir.rglob("*") if p.is_file())
-    h = hashlib.sha256()
-    nbytes = 0
-    for p in files:
-        h.update(p.relative_to(corpus_dir).as_posix().encode())
-        data = p.read_bytes()
-        h.update(data)
-        nbytes += len(data)
-    return {"sha256": h.hexdigest(), "n_files": len(files), "bytes": nbytes}
+def _json(path: pathlib.Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def stage_corpus(corpus_dir, dataset_repo, *, uploader, already: dict | None = None) -> dict:
-    corpus_dir = pathlib.Path(corpus_dir)
-    manifest = corpus_manifest(corpus_dir)
-    if already is not None and already.get("sha256") == manifest["sha256"]:
-        return manifest  # idempotent: nothing changed, skip the push
-    uploader(str(corpus_dir), dataset_repo)
-    return manifest
+def store_files(folder: pathlib.Path) -> tuple[str, str, list[str]]:
+    """The commit that made a staged folder, its generation, and its files for the store. A folder that is not whole, or
+    that is not the work of one commit on a clean tree, is refused."""
+    from scripts._driver_sources import CORNER_GK_RECORD, stems_sha256
+    from scripts.materialize_tc3_frames import collect_home_team_map
+    from scripts.validate_corner_gk import SEASONS, SIDE, SIDE_PROVIDERS
+
+    def stems(part: str) -> set[str]:
+        return {p.stem for p in (folder / part).glob("*.parquet")}
+
+    generations = [p.name for p in folder.glob("shards/*") if p.is_dir()]
+    if len(generations) != 1:
+        raise SystemExit(f"{folder} holds {len(generations)} generations of frames, and the store takes one")
+    frames, manifest = stems(f"shards/{generations[0]}"), _json(folder / "manifest_all.json")
+    if not manifest:
+        raise SystemExit(f"{folder} has no manifest_all.json, so its last pass has not ended: start the writer again")
+    commit = manifest["run_commit"]
+    made_by = {"run_commit": commit, "run_tree_dirty": False, "stems_sha256": stems_sha256(frames)}
+    home_map = collect_home_team_map(folder / "_home", sorted(frames), made_by={"commit": commit, "dirty": False})
+    whole = {
+        "the manifest names a clean tree and the list of the frames": manifest == {**manifest, **made_by},
+        "the home teams are those of the frames": _json(folder / "home_teams.json") == home_map,
+        "each match has its actions": stems("_actions") == frames,
+        "each match has its season": set(_json(folder / SEASONS)) == frames,
+        "each match has its keeper input": stems(SIDE) == {s for s in frames if s.split("__")[0] in SIDE_PROVIDERS},
+        "the keeper inputs have the commit and the list of the frames": _json(folder / CORNER_GK_RECORD) == made_by,
+    }
+    if not all(whole.values()):
+        raise SystemExit(f"{folder}: not true: {'; '.join(what for what, ok in whole.items() if not ok)}")
+    paths = [p for pattern in STORE_FILES for p in folder.glob(pattern.format(generation=generations[0]))]
+    return commit, generations[0], sorted(p.relative_to(folder).as_posix() for p in paths)
+
+
+def _on_the_hub(api: Any, repo: str, revision: str) -> dict[str, Any]:
+    """The files of a dataset repository by path, less the one that the Hub writes itself."""
+    tree = api.list_repo_tree(repo, recursive=True, repo_type="dataset", revision=revision)
+    return {f.path: f for f in tree if hasattr(f, "blob_id") and f.path != ".gitattributes"}
+
+
+def _is_equal(path: pathlib.Path, sha256: str, remote: Any) -> bool:
+    """The Hub names a large file by its sha256 and a small one by its git blob id."""
+    if remote.lfs:
+        return remote.lfs.sha256 == sha256
+    data = path.read_bytes()
+    return remote.blob_id == hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
+def upload_store(
+    name: str,
+    folder: pathlib.Path,
+    *,
+    approved: Sequence[str],
+    api: Any,
+    lock_path: pathlib.Path = LOCK,
+    say=print,
+) -> dict:
+    """Make the repository of the store ``name`` hold exactly the files of a staged ``folder``, in ONE commit.
+
+    With no approval of the repository it changes nothing and gives what would go in and out. A try starts from three
+    states alone: the head of the lock, an empty repository with no lock entry, and a head that this command made from
+    this place. The record beside the folder holds each try, and the message of a commit holds the hash of its list.
+    So a second try after a stop at any point needs no delete. The result names each file of the new head that is
+    unequal, too many or missing (``unequal``).
+    """
+    from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+
+    from scripts._driver import _write_bytes_atomically
+    from scripts._typed_store import _sha256
+    from scripts.hf_jobs.datasets import _read_lock, declared, require_private
+
+    folder = pathlib.Path(folder).resolve()
+    repo = declared()[name].repo
+    run_commit, generation, files = store_files(folder)
+    record = folder.parent / f"uploaded_{name}.json"
+    tries = _json(record) if record.exists() else []
+    in_lock = _read_lock(lock_path).get(name, {}).get("revision")
+    head, there, message = None, {}, ""
+    if api.repo_exists(repo, repo_type="dataset"):
+        require_private(repo, api=api)
+        head = api.dataset_info(repo).sha
+        there = _on_the_hub(api, repo, head)
+        message = api.list_repo_commits(repo, repo_type="dataset", revision=head)[0].title
+    known = head == in_lock if in_lock else not there
+    if not known and not any(one["list_sha256"] in message for one in tries):
+        raise SystemExit(
+            f"{repo}: the head is {head}. An upload starts from the revision of the lock ({in_lock}), from an empty "
+            f"repository with no lock entry, or from a head that the record {record.name} knows"
+        )
+    leave = sorted(set(there) - set(files))
+    if repo not in approved:
+        size = sum((folder / f).stat().st_size for f in files)
+        plan = {"repo": repo, "run_commit": run_commit, "would_upload": len(files), "would_leave": leave, "bytes": size}
+        say(f"nothing is uploaded: there is no approval of {repo}")
+        return plan
+
+    listed = {f: _sha256(folder / f) for f in files}
+    digest = hashlib.sha256(json.dumps(listed, sort_keys=True).encode()).hexdigest()
+    if head is None:
+        api.create_repo(repo, repo_type="dataset", private=True)
+        head = api.dataset_info(repo).sha
+    this = {"repo": repo, "before": head, "run_commit": run_commit, "generation": generation}
+    this |= {"list_sha256": digest, "files": listed}
+    tries.append(this)
+    _write_bytes_atomically(record, json.dumps(tries, indent=1).encode())
+    say(f"{repo}: {len(files)} files of {run_commit} in, {len(leave)} out, on the head {head}")
+    done = api.create_commit(
+        repo,
+        [
+            *(CommitOperationAdd(path_in_repo=f, path_or_fileobj=str(folder / f)) for f in files),
+            *(CommitOperationDelete(path_in_repo=f, is_folder=False) for f in leave),
+        ],
+        commit_message=f"store {name}: {digest}",
+        repo_type="dataset",
+        parent_commit=head,
+    )
+    after = api.dataset_info(repo).sha
+    if after != done.oid:
+        raise SystemExit(f"{repo}: the head is {after}, and this upload made {done.oid}: there is another writer")
+    there = _on_the_hub(api, repo, after)
+    equal = {f for f in files if f in there and _is_equal(folder / f, listed[f], there[f])}
+    this |= {"revision": after, "unequal": sorted((set(files) | set(there)) - equal)}
+    _write_bytes_atomically(record, json.dumps(tries, indent=1).encode())
+    return this
 
 
 #: Fetch attempts per match in `stage_open_data` (a large raw file can arrive truncated).

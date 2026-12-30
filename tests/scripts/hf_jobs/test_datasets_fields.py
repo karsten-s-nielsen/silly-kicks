@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from scripts._driver_sources import stems_sha256
 from scripts.hf_jobs import arm_policy
 from scripts.hf_jobs import campaign as C
 from scripts.hf_jobs import datasets as D
@@ -85,6 +86,7 @@ def test_fields_required(tmp_path, monkeypatch):
 
 def test_committed_declarations_carry_the_spec_values():
     want = {
+        "tracking": ("restricted", "extended"),
         "tc3": ("restricted", "extended"),
         "xshot17": ("redistributable", "public"),
         "xshot115": ("restricted", "extended"),
@@ -100,7 +102,7 @@ def test_committed_declarations_carry_the_spec_values():
 def test_receiver_mapping():
     import scripts.hf_jobs.campaign as C
 
-    insts = C.instances(C.load_campaign(pathlib.Path("scripts/hf_jobs/campaigns/cycle1.toml")), "0" * 40)
+    insts = C.instances(C.load_campaign(pathlib.Path("scripts/hf_jobs/campaigns/refit.toml")), "0" * 40)
     recv = next(i for i in insts if i.job == "receiver_model")
     args = list(recv.args)
     assert args[args.index("--corpus-visibility") + 1] == "restricted"  # sb360
@@ -162,15 +164,15 @@ def test_private_repo_required(tmp_path, monkeypatch):
 def test_staged_repos_exempt_only_the_upstream_open_source():
     sb_open = D.declared()["sb_open"]
     assert D.staged_repos(sb_open) == ["karstenskyt/hf-refit-sb-open"]  # the upstream statsbomb/open-data is exempt
-    assert D.staged_repos(D.declared()["tc3"]) == ["karstenskyt/hf-refit-tc3"]
+    assert D.staged_repos(D.declared()["tc3"]) == ["karstenskyt/hf-refit-tracking"]
 
 
 def test_the_private_data_of_every_run_is_in_the_1_tb_space():
     """The owner's rule of 2026-11-24: the buckets and the staged data sets, never in the org with its 100 GB."""
-    stores = [r for d in D.declared().values() for r in D.staged_repos(d)]
+    stores = {r for d in D.declared().values() for r in D.staged_repos(d)}
     buckets = [C.load_campaign(p).bucket for p in sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))]
-    assert len(stores) >= 6 and len(buckets) >= 3
-    assert {s.split("/")[0] for s in stores + buckets} == {"karstenskyt"}
+    assert stores == {"karstenskyt/hf-refit-tracking", "karstenskyt/hf-refit-sb-open"}
+    assert {b.split("/")[0] for b in buckets} == {"karstenskyt"}
 
 
 def test_private_check_fails_closed_on_api_error():
@@ -184,9 +186,9 @@ def test_campaign_preflight_refuses_public_staged_repo():
             raise AssertionError("the private check runs first")
 
     c = P.check_datasets(
-        ["xshot17", "sb_open"], api=_PubApi({}, private=lambda repo: repo != "karstenskyt/hf-refit-xshot17")
+        ["xshot17", "sb_open"], api=_PubApi({}, private=lambda repo: repo != "karstenskyt/hf-refit-tracking")
     )
-    assert not c.ok and "xshot17" in c.detail and "not a private" in c.detail
+    assert not c.ok and c.detail.startswith("tracking: ") and "not a private" in c.detail
     report = P.assemble_report("fx", "0" * 40, "h", [c])
     assert not report["ok"]
 
@@ -224,9 +226,8 @@ def test_an_unregistered_provider_refuses_the_provenance_check():
 
 def test_every_locked_dataset_still_classifies():
     # Anti-rot for the refusal above: the real staged units of every locked dataset classify without error.
-    lock = json.loads(D.LOCK.read_text(encoding="utf-8"))
-    staged = {name: e["units"] for name, e in lock.items() if e.get("units")}
-    assert {"sb360", "tc3", "xcross_probe", "xshot115", "xshot17"} <= set(staged)
+    staged = {name: D.locked(name)["units"] for name, d in D.declared().items() if d.kind == "flat_tc3"}
+    assert set(staged) == {"tracking", "corners", "sb360", "tc3", "xcross_probe", "xshot115", "xshot17"}
     for name, units in staged.items():
         arm_policy.check_provenance(name, D.declared()[name], units)
         arm_policy.public_ids(units)
@@ -250,3 +251,206 @@ def test_the_record_cli_injects_the_launcher_policy(monkeypatch, capsys):
     assert '"repo": "r"' in capsys.readouterr().out
     with pytest.raises(TypeError):
         D.record("xshot17")  # pyright: ignore[reportCallIssue]  -- no default policy: a caller must inject it
+
+
+# ---- a selection: a list of matches of a store ------------------------------------------------------------
+
+
+_SELECTION = '[datasets.{}]\nof = "{}"\nraw = "restricted"\nprovenance = "{}"\n\n'
+_ALL = _OBTAINABLE + _PROBE + _LICENSED
+
+
+class _Store:
+    """The data set `store` with five matches, `flat` with the matches of `part`, and two selections of `store`:
+    `part` (public) and `most` (with the licensed match)."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        flat = ("restricted", "public", _OBTAINABLE)
+        self.stems_of = _fixture(tmp_path, monkeypatch, {"store": ("restricted", "extended", _ALL), "flat": flat})
+        self.toml, self.path = tmp_path / "datasets.toml", tmp_path / "lock.json"
+        self.declare(_SELECTION.format("part", "store", "public") + _SELECTION.format("most", "store", "extended"))
+        monkeypatch.setattr(D, "LOCK", self.path)
+        monkeypatch.setattr(
+            D, "measure_id_kinds", lambda name, rec, **k: {u["stem"].split("__")[0]: "str" for u in rec["units"]}
+        )
+        self.record("store")
+        self.select("part", _OBTAINABLE)
+        self.select("most", _OBTAINABLE + _LICENSED)
+
+    def declare(self, more: str) -> None:
+        self.toml.write_text(self.toml.read_text(encoding="utf-8") + more, encoding="utf-8")
+
+    def record(self, name, stems=None):
+        if stems is not None:
+            self.stems_of["silly-kicks/fx-store"] = stems
+        return D.record(name, policy=arm_policy, api=_Api(self.stems_of), fs=object(), lock_path=self.path)
+
+    def select(self, name, stems, now=None):
+        ids: dict[str, list[str]] = {}
+        for provider, match in (s.split("__") for s in stems):
+            ids.setdefault(provider, []).append(match)
+        return D.record_selection(name, ids, policy=arm_policy, lock_path=self.path, now=now)
+
+    def lock(self) -> dict:
+        return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def edit(self, name, **fields) -> None:
+        """A change of the lock by hand."""
+        lock = self.lock()
+        lock[name] |= fields
+        self.path.write_text(json.dumps(lock), encoding="utf-8")
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    return _Store(tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("key", ["repo", "kind", "access", "read_concurrency", "home_teams"])
+def test_a_selection_with_a_field_of_the_store_is_refused(store, key):
+    store.declare(_SELECTION.format("x", "store", "public").rstrip() + f"\n{key} = 4\n")
+    with pytest.raises(ValueError, match=rf"x: .*\['{key}'\]"):
+        D.declared()
+
+
+@pytest.mark.parametrize("of", ["nowhere", "part"])
+def test_a_selection_of_an_unknown_store_or_of_a_selection_is_refused(store, of):
+    store.declare(_SELECTION.format("x", of, "public"))
+    with pytest.raises(ValueError, match=f"x: '{of}' is no store"):
+        D.declared()
+
+
+def test_a_store_with_the_access_download_is_refused(store):
+    store.declare(
+        '[datasets.fetched]\nrepo = "o/r"\nkind = "flat_tc3"\nraw = "restricted"\nprovenance = "public"\n'
+        'access = "download"\n\n'
+    )
+    assert D.declared()["fetched"].access == "download"  # no selection names it
+    store.declare(_SELECTION.format("x", "fetched", "public"))
+    with pytest.raises(ValueError, match="x: 'fetched' is no store"):
+        D.declared()
+
+
+def test_a_selection_takes_the_repository_and_the_kind_of_its_store(store):
+    d = D.declared()
+    part, whole = d["part"], d["store"]
+    assert (part.of, part.store, whole.of, whole.store) == ("store", "store", None, "store")
+    own = {"name": "part", "of": "store", "provenance": "public"}
+    assert part == dataclasses.replace(whole, **own) and whole.provenance == "extended"
+    assert D.staged_repos(part) == ["silly-kicks/fx-store"]
+
+
+def test_a_selection_declares_its_own_raw_and_provenance(store):
+    store.declare('[datasets.x]\nof = "store"\nraw = "restricted"\n')
+    with pytest.raises(ValueError, match="x: every dataset declares both"):
+        D.declared()
+
+
+def test_the_composed_record_is_the_record_of_a_flat_data_set_with_these_matches(store):
+    flat, composed, whole = store.record("flat"), D.locked("part", path=store.path), D.locked("store", path=store.path)
+    assert set(flat) <= set(composed)
+    same = ("units", "n_units", "identity", "public_ids", "kind", "home_teams", "generation", "provider_id_kinds")
+    assert {k: composed[k] for k in same} == {k: flat[k] for k in same}
+    assert (composed["repo"], composed["revision"]) == (whole["repo"], whole["revision"])
+    assert composed["stems_sha256"] == stems_sha256(_OBTAINABLE) and whole["n_units"] == 5
+
+
+def test_a_selection_has_the_id_kinds_of_its_own_providers(store):
+    store.select("part", ["idsse__DFL-MAT-J03WMX"])
+    assert D.locked("part", path=store.path)["provider_id_kinds"] == {"idsse": "str"}
+
+
+def test_a_match_that_the_store_does_not_hold_is_refused_at_the_read(store):
+    stems = sorted([*_OBTAINABLE, "idsse__other"])
+    store.edit("part", stems=stems, n_units=4, stems_sha256=stems_sha256(stems))
+    with pytest.raises(ValueError, match=r"part: .*'store'.*idsse__other"):
+        D.locked("part", path=store.path)
+
+
+def test_a_match_that_the_store_does_not_hold_is_refused_at_the_write(store):
+    before = store.path.read_bytes()
+    with pytest.raises(ValueError, match=r"part: .*'store'.*idsse__other"):
+        store.select("part", [*_OBTAINABLE, "idsse__other"])
+    assert store.path.read_bytes() == before
+
+
+@pytest.mark.parametrize("field, value", [("n_units", 2), ("stems_sha256", "0" * 64)])
+def test_an_entry_whose_number_or_hash_is_not_that_of_its_list_is_refused(store, field, value):
+    store.edit("part", **{field: value})
+    with pytest.raises(ValueError, match=r"part: .*not that of its list"):
+        D.locked("part", path=store.path)
+
+
+def test_recording_the_store_keeps_every_list(store):
+    before = store.lock()
+    store.edit("part", identity={}, public_ids=None)  # the entry is made again, and its list is not
+    assert store.record("store", [*_ALL, "idsse__DFL-MAT-J03WOH"])["n_units"] == 6
+    after = store.lock()
+    for name in ("part", "most"):
+        assert {**after[name], "recorded_at": None} == {**before[name], "recorded_at": None}
+
+
+def test_recording_the_store_without_a_match_of_a_selection_is_refused(store):
+    before = store.path.read_bytes()
+    with pytest.raises(ValueError, match=r"most: .*'store'.*skillcorner__1021404"):
+        store.record("store", _OBTAINABLE + _PROBE + ["skillcorner__1886347", "skillcorner__9"])
+    assert store.path.read_bytes() == before
+
+
+def test_recording_a_selection_changes_that_entry_alone(store):
+    before = store.lock()
+    entry = store.select("most", [*_LICENSED, "idsse__DFL-MAT-J03WMX"], now="2026-01-01T00:00:00+00:00")
+    after = store.lock()
+    assert {n for n in after if after[n] != before[n]} == {"most"} and after["most"] == entry
+    assert entry["of"] == "store" and entry["recorded_at"] == "2026-01-01T00:00:00+00:00"
+    assert entry["stems"] == ["idsse__DFL-MAT-J03WMX", "skillcorner__1021404"] and entry["n_units"] == 2
+    assert entry["public_ids"] == [["idsse", "DFL-MAT-J03WMX"]]
+
+
+def test_a_selection_is_not_recorded_without_a_file_nor_a_store_with_one(store):
+    before = store.path.read_bytes()
+    with pytest.raises(ValueError, match=r"part: .*--match-ids-json"):
+        store.record("part")
+    with pytest.raises(ValueError, match=r"store: .*no list"):
+        store.select("store", _ALL)
+    assert store.path.read_bytes() == before
+
+
+def test_each_selection_is_checked_against_its_own_provenance(store):
+    before = store.path.read_bytes()
+    with pytest.raises(ValueError, match="part: declared provenance = 'public'"):
+        store.select("part", _OBTAINABLE + _LICENSED)
+    store.toml.write_text(
+        store.toml.read_text(encoding="utf-8").replace(
+            _SELECTION.format("most", "store", "extended"), _SELECTION.format("most", "store", "public")
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="most: declared provenance = 'public'"):
+        store.record("store")
+    assert store.path.read_bytes() == before
+
+
+def test_id_kinds_refuses_a_selection_and_the_lock_keeps_its_bytes(store):
+    before = store.path.read_bytes()
+    with pytest.raises(ValueError, match=r"part: .*'store'"):
+        D.main(["id-kinds", "part"])
+    assert store.path.read_bytes() == before
+    assert D.main(["id-kinds", "store"]) == 0
+
+
+def test_the_record_cli_reads_the_list_of_a_selection_from_a_file(tmp_path, monkeypatch, capsys):
+    from scripts.hf_jobs import __main__ as entry
+
+    file, seen = tmp_path / "ids.json", {}
+    file.write_text('{"idsse": ["DFL-MAT-J03WMX"]}', encoding="utf-8")
+
+    def fake(name, match_ids, *, policy):
+        seen.update(name=name, match_ids=match_ids, policy=policy)
+        return {"of": "store", "n_units": 1, "stems": ["idsse__DFL-MAT-J03WMX"]}
+
+    monkeypatch.setattr(D, "record_selection", fake)
+    monkeypatch.setattr("scripts.hf_jobs.hub_client.install_timeouts", lambda: None)
+    assert entry.main(["datasets", "record", "part", "--match-ids-json", str(file)]) == 0
+    assert seen == {"name": "part", "match_ids": {"idsse": ["DFL-MAT-J03WMX"]}, "policy": arm_policy}
+    assert json.loads(capsys.readouterr().out) == {"of": "store", "n_units": 1}

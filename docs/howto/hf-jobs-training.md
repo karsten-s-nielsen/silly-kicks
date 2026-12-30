@@ -6,11 +6,12 @@ campaign re-fits trainers and runs corpus drivers as stage-contract pipelines (`
 any point. One committed CLI drives it: `python -m scripts.hf_jobs campaign <file> <command>`
 (`scripts/hf_jobs/campaign.py`). Writing a new pipeline is `docs/howto/compute-pipelines.md`.
 
-Three owner gates, every time:
+The owner gates, every time:
 - **Commit** -- `adopt` stops at the commit gate; nothing commits without an explicit owner "yes".
 - **Push** -- a separate "yes".
 - **Hub publish** -- `publish` needs an owner go per run, and `--i-have-owner-approval <repo>` for every
   target.
+- **Data set upload** -- the same for `datasets upload`; without the approval it only prints.
 
 `cpu-upgrade` only (8 vCPU / 32 GB / $0.03 per hour, INV-4): the flavor is one constant
 (`scripts/hf_jobs/launch.py` `FLAVOR`); speed comes from W and N, never a bigger flavor.
@@ -37,16 +38,46 @@ Every dataset a campaign reads is declared ONCE in `scripts/hf_jobs/datasets.tom
 (`redistributable` / `restricted`: may the raw data be redistributed?), `provenance` (`public` / `extended`: can
 anyone reproduce an artifact from obtainable data?), access; ADR-132). Every repo this repo stages is a private Hub
 repo; `datasets record` and preflight check 5 refuse one that is not (fail-closed). Kinds: `flat_tc3` (`shards/<gen>/<provider>__<game>.parquet` frames +
-`_actions/<stem>.parquet` + `home_teams.json`), `pergame` (`<game>/frames.parquet` + `actions.parquet`), and
-StatsBomb open data (fetched per unit at the pinned revision, decision P6). In-job code reads only these
-neutral shapes (INV-5); how a dataset was built stays off HF.
+`_actions/<stem>.parquet` + `home_teams.json`) and StatsBomb open data (fetched per unit at the pinned revision,
+decision P6). In-job code reads only these neutral shapes (INV-5); how a dataset was built stays off HF.
 
-After a dataset is staged, record it: `python -m scripts.hf_jobs datasets record <name>`. It MEASURES the
-staged dataset and writes the pinned revision, the unit list and the expected corpus identity (digest + n;
-`public_ids`: the units of the `public` arm) into `scripts/hf_jobs/datasets.lock.json`. For tracking data it checks
-the declared `provenance` against the `_corpus` registries, and refuses a provider it cannot classify as tracking
-or non-tracking (ADR-132). `datasets show
-<name>` prints the record. `adopt` checks every artifact against it (INV-9).
+**One store, and a selection for each corpus.** Every tracking match is in one repository, `tracking`. The names that
+the jobs read (`tc3`, `xshot115`, `xshot17`, `corners`, `sb360`, `xcross_probe`) are selections of it: `of =
+"tracking"`, with a `raw`, a `provenance` and a description of their own. A job mounts the store once, and it reads the
+matches of its selection alone. The lock (`scripts/hf_jobs/datasets.lock.json`) holds the list of each selection and the
+hash of that list. `adopt` refuses a fit whose job read another list.
+
+| You have | Command | What it does |
+|---|---|---|
+| a store that was staged again | `python -m scripts.hf_jobs datasets record tracking` | It MEASURES the store and writes the pinned revision, the units and the expected corpus identity (digest + n; `public_ids`: the units of the `public` arm). Then it makes the entry of each selection again from the list that the selection has. A list never changes here |
+| other matches for a fit | `python -m scripts.hf_jobs datasets record <selection> --match-ids-json FILE` | It reads the list from a file that you write (`{provider: [match_id, ...]}`), and it checks each match against the store. It needs no network. A test holds the hash of each list (`test_each_selection_keeps_its_list`): change it there too |
+
+`record` checks the declared `provenance` against the `_corpus` registries, and refuses a provider it cannot classify as
+tracking or non-tracking (ADR-132). `datasets show <name>` prints the record. `adopt` checks every artifact against it
+(INV-9).
+
+**Stage the store.** `$RAW` is the folder of the raw files (the loader keeps them and the list of each provider there),
+`$OUT` a folder outside the repository. Each command refuses a tree that is not clean.
+
+```bash
+export SILLY_KICKS_PINING_MANIFEST_DIR=$RAW      # no network: the lists lie beside the raw files
+python -m scripts.materialize_tc3_frames --dataset tracking --workers 8 --cache-dir $RAW --out $OUT
+python -m scripts.stage_corner_gk_inputs --cache-dir $RAW --out $OUT
+python -m scripts.hf_jobs datasets upload tracking --from $OUT --i-have-owner-approval karstenskyt/hf-refit-tracking
+python -m scripts.hf_jobs datasets record tracking
+```
+
+- **The number of workers.** Each worker has a memory cap of 13 GiB. Do not start more workers than their caps fit in
+  the memory that is free at that moment: 8 workers need 104 GiB. The command takes fewer when less is free, but it
+  counts 10 GiB for each worker, so it can start more than this rule allows.
+- **The time.** Measured on 2026-12-29 on an arm64 machine with 114 GiB free: 52 minutes for the frames and
+  actions of 1,293 matches with 8 workers, 17 minutes for the keeper inputs, 2 minutes for the upload (40.7 GB, of which
+  83 MB were new to the Hub).
+- `--dataset NAME [NAME ...]` takes the matches from the lock (the union of the names). New matches come with
+  `--match-ids-json FILE`, and then without `SILLY_KICKS_PINING_MANIFEST_DIR`, because the loader must fetch them.
+- The same command goes on after a stop: it skips each match that is done. All of it must come from one commit.
+- `datasets upload` without the approval prints what goes in, what goes out and the size, and it changes nothing. The
+  upload is an owner gate. It is one commit on the head that it checked, and it compares each hash after it.
 
 The open data (`sb_open`) is pinned to a GitHub commit and read in a job from a staged, read-only snapshot of
 that commit (`snapshot_repo`, ADR-128 amendment 2026-11-07). Stage it only on an owner-approved pin change:
@@ -58,33 +89,41 @@ open-data cache; a cache miss raises `OpenDataSnapshotMissError` and never fetch
 
 ## The campaign file
 
-`scripts/hf_jobs/campaigns/<name>.toml` (committed, INV-7): the bucket, `concurrency_cap` (the in-flight
-ceiling), `attempts` (the per-unit bound; each HF job itself gets one attempt), an optional `mode`
-(`rematerialize`, the default: `verify` requires the fresh run to reproduce the committed model; `refit`: new
-data replaces the model on purpose, so `verify` passes each arm on its own acceptance gates and reports the
-comparison with the committed model; ADR-130. The trainer writes the gates as `acceptance` in `metrics.json`, and
-its parity test proves the way to `adopt` with `tests/scripts/_refit_way.py`), the resource-sharing knobs
+There is one: `scripts/hf_jobs/campaigns/refit.toml` (committed, INV-7). It names every fit of the manifest, the two
+xG fits and two drivers, and `--jobs` says which of them a run takes. It holds the bucket, `concurrency_cap` (the
+in-flight ceiling), `attempts` (the per-unit bound; each HF job itself gets one attempt), the resource-sharing knobs
 (`units_per_job`/`max_shards` size a stage into few big jobs; `units_per_job_by_stage` gives one `"job/stage"` its own job size; `mount_cap` + `mount_cap_by_dataset` bound
-concurrent mounts of a dataset; `mount_fault_budget`; `launch_batch` + `backoff_max_s` pace launches; a
+concurrent mounts of a repository, so a limit names the store and not a selection; `mount_fault_budget`; `launch_batch` + `backoff_max_s` pace launches; a
 `peak_rss_by_stage` hint sizes memory-heavy stages — ADR-128 amendment 2026-11-03), and per job the trainer or
 driver, its tier, its dataset (plus
 `probe_dataset` for xcross and `pool_dataset` for the receiver's Gradient Sports pool) and its variants. A
 visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_extended"]` runs the two-arm rule, and
-one arm runs the non-paired branch and must cover every staged unit. Each job of the campaign files has one arm today
+one arm runs the non-paired branch and must cover every staged unit. Each job of the campaign file has one arm today
 (ADR-146): `["public"]` for the bundled xShot pair; `["sc_extended"]` for the bundled xCross pair and for the two
 xShot models on the Hub. The
 registry pins each instance's corpus-scope and search-size args (`base_args`). A trainer's registry fields come from
 its trainer's `ADAPTER` (`scripts/hf_jobs/registry.TrainerAdapter`; ADR-140): the registry finds each trainer by its
 file name, and `registry.py`, `headtohead.py`, `adopt.py`, `campaign.py` and `manifest.py` read the model through the
-adapter only. A job whose spec has `databricks_blocked=True` is refused by name before any launch. Run keys are
+adapter only. A trainer writes its gates as `acceptance` in `metrics.json`, and its parity test proves the way to
+`adopt` with `tests/scripts/_refit_way.py`. A job whose spec has `databricks_blocked=True` is refused by name before any launch. Run keys are
 derived: `{campaign}-{commit7}-{job}-{tier}`;
 `--replica N` adds `-rN`, a FRESH store for the same-commit re-run (INV-1 gate, decision P18).
 
 ## The command sequence
 
-`--jobs NAME[,NAME...]` narrows any command to the named jobs (every tier of a name), with the same run keys and
-arguments. A selection has its own preflight report; the newer of it and the full report decides the launch, so
-run `preflight --jobs ...` with the same names or a full `preflight`. `cancel --jobs ...` cancels only those jobs.
+`--jobs` names the fits, and each command that works on fits needs it (a forgotten choice would start all 25):
+
+| Form | Example | What it takes |
+|---|---|---|
+| job | `ghost_gk` | each tier and each variant |
+| job and tier | `xshot_occurrence-public` | that tier, each variant |
+| job, tier and variant | `ghost_gk-owner/sweeper` | one fit |
+| `all` | `all` | each fit of the file |
+
+Join parts with a comma. An unknown or empty part is refused, and so are two parts that take one fit. A fit keeps its
+run key and its arguments under each choice. A choice has its own preflight report, which names its fits; the newer of
+it and the report of `all` decides the launch. So run `preflight` with the same fits, or with `--jobs all`. `cancel`
+stops the jobs of the chosen fits only. `prune` and `publish` take no `--jobs`: they work on commits and artifact ids.
 
 Run long commands in the background. The controller is the minimal driver (`scripts/hf_jobs/driver.py`,
 ADR-128 amendment 2026-11-02).
@@ -180,8 +219,13 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    once. A read, listing or `--plan` call that hits the HF rate limit (2,500 requests in 5 min for the account) is
    retried after 30, 60, 120 and 240 s, with `[retrieve] rate-limited (<what>); retry <i>/4 in <w> s`, and holds
    no read slot while it waits; after the fourth wait the error stops `retrieve`.
-7. `verify --staging DIR` -- loads every artifact in `.venv-hfjobs`, checks the five expectations (training
-   commit = campaign commit; recorded dataset revision = the pin; corpus digest + n = the record; shipped
+7. `verify --staging DIR --mode refit|rematerialize` -- the mode is required (ADR-130). `rematerialize`: the fresh run
+   must reproduce the committed model. `refit`: new data replaces the model on purpose, so each arm passes on its own
+   acceptance gates, and the comparison with the committed model is reported. `verify.json` names the mode; `adopt`
+   refuses a report without one, and writes it into `observed.json` and the CHANGELOG draft. `verify` loads every
+   artifact in `.venv-hfjobs`, checks the five expectations (training
+   commit = campaign commit; recorded dataset revision and the hash of the list of matches (`stems_sha256`) = the
+   lock; corpus digest + n = the record; shipped
    variant = the entry's `shipped_arm`, else its tier; ADR-132), certifies per the registry (`public`: the head-to-head as in-sample parity AND two-sided CV parity on
    `cv_metric` within 5 %, from the committed `metrics.json` or its manifest `cv_reference`; `owner`: CV
    parity on `cv_metric`; `rebaseline`: identity comparison, decision P15, where a code delta is an AST change
@@ -192,8 +236,8 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    `sb_open` head-to-head caches its open data in `DIR/_open_data/<instance>`. 4 instances run at once. Prints
    `[verify] <i>/<n> <instance> ok|FAIL (<checks>) in <s> s` when each instance ends (an `sb_open` line ends with its
    coverage note, but not for a refit) and writes `DIR/verify.json` (instances in campaign order in the returned report).
-8. `adopt --staging DIR` -- on a clean tree at the campaign commit (the provenance check and the root's own
-   `git status`): bundles the verified files into the
+8. `adopt --staging DIR`, with the `--jobs` of step 7 (it refuses a choice that is not the fits of `verify.json`) --
+   on a clean tree at the campaign commit (the provenance check and the root's own `git status`): bundles the verified files into the
    wheel dirs (a public bundle is rehydrated with the canonical public ids), takes the `MODEL_CARD.md` that the
    fit wrote (a note by hand goes into such a card after this step), writes
    `docs/artifacts/observed.json`, copies the campaign commit into the `training_commit` of each adopted artifact
@@ -261,16 +305,17 @@ reached`). At a limit HF also refuses the bucket delete, so clean up BEFORE the 
 
 - **Preflight check 7, `check_storage`.** It reads the namespace of the campaign's bucket. It adds the size of the
   buckets and `usedStorage` of each private dataset and model, and fails when the sum plus `storage_headroom_bytes`
-  (20 GB) is above `storage_limit_bytes` (1 TB); both values are in the campaign file. The line lists the used bytes
+  (20 GB, a default) is above `storage_limit_bytes` (1 TB, in the campaign file). The line lists the used bytes
   by repo, largest first. An API error or a repo without a size fails the check.
-- **`campaign <file> prune`** lists, for this campaign, the run keys of every commit other than HEAD (files and
-  bytes) and deletes nothing. **`prune --delete --i-have-owner-approval <commit7>`** (the flag once per commit)
-  deletes the run keys of the named commits. Deletion is irreversible: get the owner's yes for each run. Run it
+- **`campaign <file> prune`** lists the run keys of every commit other than HEAD (campaign, files and bytes), under any
+  campaign name, and deletes nothing. One commit can hold the stores of two campaigns: name them to the owner.
+  **`prune --delete --i-have-owner-approval <commit7>`** (the flag once per commit) deletes the run keys of the named commits. Deletion is irreversible: get the owner's yes for each run. Run it
   after an amend is pushed, and after a launch is retrieved and verified. Stop the driver first: between two job
   waves no job is non-terminal, so `prune` cannot see that a campaign is live.
-  - It refuses HEAD's commit, a commit with a non-terminal job, and a commit without a run key.
+  - It refuses HEAD's commit, a commit with a non-terminal job (under each campaign name that it lists), and a commit
+    without a run key.
   - It touches only top-level folders that are exactly `<campaign>-<commit7>-<job>-<tier>` (or with `-r<N>`) for a
-    job of the campaign; never `_campaign`, `_staged`, `_canary` or another campaign's keys.
+    job of the registry; never `_campaign`, `_staged` or `_canary`.
   - For a commit that the manifest names as a `training_commit` it prints a notice first: the run keys are run
     records; the artifacts are in the wheel and on the Hub.
   - It prints the files left for each run key and exits 1 when a file is left; a second run deletes the rest. A
@@ -312,9 +357,9 @@ A launch that changes no model is a parity proof: when `compare` passes against 
 publish nothing. A difference is a defect of the change. Keep the staging folder of the shipped launch, with its
 `_final/` folder: it is the baseline of every later parity proof.
 
-A refit of some arms (a campaign in `refit` mode, for example `campaigns/tf46_refit.toml`) is proved in this
-order: run the refit campaign; `retrieve`, `verify` and `adopt` it (a commit); then run the full campaign
-(`cycle1.toml`, unchanged) at that commit and compare it with both launches that shipped:
+A refit of some arms is proved in this order: run it with `--jobs <the fits>`; `retrieve`, `verify --mode refit` and
+`adopt` it (a commit); then run the campaign with `--jobs all` at that commit and compare it with both launches that
+shipped:
 `compare --staging <full run> --baseline <the shipped launch> --baseline <the refit run>`. The refit arms are
 read from the refit run, every other arm from the shipped launch (`docs/superpowers/specs/2026-11-11-hfu-launch-topup-design.md` §14.3).
 

@@ -5,16 +5,16 @@ old ones can never resume and stay in the scratch bucket. Launch 7 stopped on th
 because the run keys of 13 amended-away commits were still there, and at the limit HF refuses the bucket delete
 too. So the cleanup is a command with a listing, and it runs before the limit is near.
 
-Deletion is irreversible. ``prune`` deletes only the run keys of the commits the operator names, and only keys
-that are exactly a run key of a job of THIS campaign. It refuses HEAD's commit and a commit with a non-terminal
-job. It never lists the bucket recursively from its root, and it never touches ``_campaign``, ``_staged``,
-``_canary`` or another campaign's keys.
+Deletion is irreversible. ``prune`` deletes only the run keys of the commits the operator names, and only keys that
+have the form of a run key, under any campaign name (one commit can hold the stores of two campaigns, so the listing
+names the campaign of each). It refuses HEAD's commit and a commit with a non-terminal job of a campaign that it lists.
+It never lists the bucket recursively from its root, and it never touches ``_campaign``, ``_staged`` or ``_canary``.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 #: One ``batch_bucket_files`` call deletes at most this many paths.
@@ -29,10 +29,12 @@ class PruneRefusedError(RuntimeError):
     """`prune` refused before it deleted anything."""
 
 
-def _run_key_pattern(c: Any) -> re.Pattern[str]:
-    pairs = sorted({(j.job, j.tier) for j in c.jobs})
-    alts = "|".join(f"{re.escape(job)}-{re.escape(tier)}" for job, tier in pairs)
-    return re.compile(rf"^{re.escape(c.name)}-(?P<c7>[0-9a-f]{{7}})-(?:{alts})(?:-r\d+)?$")
+def _run_key_pattern() -> re.Pattern[str]:
+    """``<campaign>-<commit7>-<a job of the registry>-<tier>``, and ``-r<N>`` or nothing."""
+    from scripts.hf_jobs.registry import DRIVERS, trainer_names
+
+    jobs = "|".join(map(re.escape, sorted({*DRIVERS, *trainer_names()})))
+    return re.compile(rf"(?P<campaign>[a-z0-9_]+)-(?P<c7>[0-9a-f]{{7}})-(?:{jobs})-[a-z0-9_]+(?:-r\d+)?")
 
 
 def _files(api: Any, bucket: str, run_key: str) -> list[tuple[str, int]]:
@@ -48,9 +50,9 @@ def _files(api: Any, bucket: str, run_key: str) -> list[tuple[str, int]]:
 
 
 def run_keys_by_commit(c: Any, api: Any) -> dict[str, list[dict]]:
-    """``{commit7: [{"run_key", "files", "bytes"}]}`` for every top-level bucket folder that is exactly a run key
-    of a job of this campaign (a ``-r<N>`` replica store included). Nothing else is listed."""
-    pattern = _run_key_pattern(c)
+    """``{commit7: [{"run_key", "campaign", "files", "bytes"}]}`` for every top-level bucket folder that is exactly a
+    run key (a ``-r<N>`` replica store included). Nothing else is listed."""
+    pattern = _run_key_pattern()
     out: dict[str, list[dict]] = {}
     tops = sorted(
         e.path.rstrip("/")
@@ -63,7 +65,12 @@ def run_keys_by_commit(c: Any, api: Any) -> dict[str, list[dict]]:
             continue
         files = _files(api, c.bucket, name)
         out.setdefault(m.group("c7"), []).append(
-            {"run_key": name, "files": len(files), "bytes": sum(size for _p, size in files)}
+            {
+                "run_key": name,
+                "campaign": m.group("campaign"),
+                "files": len(files),
+                "bytes": sum(size for _p, size in files),
+            }
         )
     return out
 
@@ -79,11 +86,11 @@ def manifest_commits() -> dict[str, int]:
     return out
 
 
-def _live_commits(api: Any, campaign: str) -> set[str]:
+def _live_commits(api: Any, campaigns: Iterable[str]) -> set[str]:
     from scripts.hf_jobs.launch import TERMINAL
 
     live = set()
-    for info in api.list_jobs(labels={"campaign": campaign}):
+    for info in (i for name in campaigns for i in api.list_jobs(labels={"campaign": name})):
         stage = str(getattr(getattr(info, "status", None), "stage", "") or "")
         if stage not in TERMINAL:
             live.add(str((getattr(info, "labels", None) or {}).get("commit", ""))[:7])
@@ -119,7 +126,8 @@ def prune(
     if not delete:
         for c7, rows in listing.items():
             for r in rows:
-                say(f"[prune] {c7} {r['run_key']}: {r['files']} files, {r['bytes'] / 1e9:.2f} GB")
+                gb = r["bytes"] / 1e9
+                say(f"[prune] {c7} campaign {r['campaign']}: {r['run_key']}: {r['files']} files, {gb:.2f} GB")
         return result
 
     commits = list(dict.fromkeys(approved))
@@ -129,8 +137,9 @@ def prune(
         raise PruneRefusedError(f"{head7} is HEAD's commit: its run keys are the current campaign's")
     unknown = [c7 for c7 in commits if c7 not in listing]
     if unknown:
-        raise PruneRefusedError(f"no run key of campaign {c.name!r} for commit(s) {unknown}")
-    live = sorted(_live_commits(api, c.name) & set(commits))
+        raise PruneRefusedError(f"no run key for commit(s) {unknown}")
+    names = sorted({r["campaign"] for rows in by_commit.values() for r in rows})
+    live = sorted(_live_commits(api, names) & set(commits))
     if live:
         raise PruneRefusedError(f"commit(s) {live} have a non-terminal job: cancel or wait, then prune")
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import timedelta
 
 import numpy as np
@@ -11,6 +12,7 @@ import pyarrow as pa
 import pytest
 
 from scripts import stage_corner_gk_inputs as S
+from scripts._driver_sources import CORNER_GK_RECORD, stems_sha256
 from scripts._toy_corpora import CORNER_TOY_PROVIDERS, build_corner_corpus
 
 
@@ -117,3 +119,71 @@ def test_a_match_with_no_table_stops_the_run(staged, tmp_path, monkeypatch):
     monkeypatch.setattr(S.lp, "list_match_refs", lambda **kwargs: asked(**kwargs)[1:])
     with pytest.raises(SystemExit, match="1 staged matches have no file"):
         _run(out, tmp_path)
+
+
+@pytest.fixture
+def at_commit(monkeypatch):
+    """Set the commit and the state of the tree that the next run names. Its tables hold both."""
+
+    def at(commit, dirty=False):
+        monkeypatch.setattr(S, "git_provenance", lambda: {"commit": commit, "dirty": dirty})
+        monkeypatch.setattr(S, "side_table", lambda _ref, _root: pd.DataFrame({"by": [f"{commit} {dirty}"]}))
+
+    return at
+
+
+def _made_by(out):
+    return [pd.read_parquet(p)["by"].item() for p in sorted((out / S.SIDE).iterdir())]
+
+
+def test_each_file_is_of_the_commit_and_the_tree_that_the_record_names(staged, tmp_path, capsys, at_commit):
+    out, _listed = staged
+    made = []
+    for commit, dirty in (("a", True), ("a", False), ("a", False), ("b", False), ("a", False)):
+        at_commit(commit, dirty)
+        _run(out, tmp_path)
+        made.append(json.loads(capsys.readouterr().out.splitlines()[-1])["n_attempted"])
+        record = json.loads((out / CORNER_GK_RECORD).read_text(encoding="utf-8"))
+        assert _made_by(out) == [f"{commit} {dirty}"] * 4  # two matches of each of two providers
+        assert (record["run_commit"], record["run_tree_dirty"]) == (commit, dirty)
+    assert made == [4, 4, 0, 4, 0]
+
+
+def test_a_new_folder_at_the_same_commit_gets_its_files(staged, tmp_path, at_commit):
+    out, _listed = staged
+    shutil.copytree(out, out.with_name("again"))
+    at_commit("a")
+    for folder in (out, out.with_name("again")):
+        _run(folder, tmp_path)
+        assert _made_by(folder) == ["a False"] * 4
+
+
+def test_a_match_that_fails_leaves_no_record(staged, tmp_path, monkeypatch, at_commit):
+    out, _listed = staged
+    at_commit("a")
+    _run(out, tmp_path)
+    at_commit("b")
+    made, calls = S.side_table, iter(range(4))
+    monkeypatch.setattr(S, "side_table", lambda ref, root: made(ref, root) if next(calls) else 1 / 0)
+    with pytest.raises(SystemExit, match="1 staged matches have no file"):
+        _run(out, tmp_path)
+    assert not (out / CORNER_GK_RECORD).exists()
+
+
+def test_the_record_names_the_commit_the_tree_and_the_list(staged, tmp_path, at_commit):
+    out, _listed = staged
+    at_commit("a" * 40)
+    _run(out, tmp_path)
+    record = json.loads((out / CORNER_GK_RECORD).read_text(encoding="utf-8"))
+    units = [p.stem for p in (out / "_actions").iterdir()]
+    assert record == {"run_commit": "a" * 40, "run_tree_dirty": False, "stems_sha256": stems_sha256(units)}
+
+
+def test_a_run_that_stops_leaves_no_record_of_an_earlier_one(staged, tmp_path):
+    out, listed = staged
+    _run(out, tmp_path)
+    assert (out / CORNER_GK_RECORD).exists()
+    listed["skillcorner"].pop()
+    with pytest.raises(KeyError):
+        _run(out, tmp_path)
+    assert not (out / CORNER_GK_RECORD).exists()

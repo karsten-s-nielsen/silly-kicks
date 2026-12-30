@@ -63,7 +63,7 @@ def test_objective_cache_equivalence():
 
 
 def _write_synthetic_train_dir(tmp_path, *, n_games=4, learnable=True):
-    """A STAGED flat dataset ``<tmp>/data/syn`` (gates PASS when learnable) + the staged per-game probe
+    """A STAGED flat dataset ``<tmp>/data/syn`` (gates PASS when learnable) + the staged probe
     dataset ``<tmp>/data/probe`` (the held-out TF-19 cohort, provider ``synthetic``); returns the data root."""
     from pathlib import Path
 

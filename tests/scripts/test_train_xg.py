@@ -71,7 +71,7 @@ def test_the_campaign_fits_the_men_and_the_women():
     spec = trainer.ADAPTER.spec
     parser, base = build_parser(trainer.PIPELINE), (*spec.base_args, "--plan", "--store", "s")
     given = {b.variant: parser.parse_args([*base, *b.run_args]) for b in spec.builds}
-    (job,) = (j for j in load_campaign("scripts/hf_jobs/campaigns/xg_fit.toml").jobs if j.job == "xg")
+    (job,) = (j for j in load_campaign("scripts/hf_jobs/campaigns/refit.toml").jobs if j.job == "xg")
     assert [given[v].women for v in job.variants] == [False, True]
 
 

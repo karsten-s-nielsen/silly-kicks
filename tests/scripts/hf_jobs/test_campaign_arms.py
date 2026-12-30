@@ -8,7 +8,6 @@ before any launch (`cmd_preflight` builds the instances first).
 from __future__ import annotations
 
 import json
-import pathlib
 
 import pytest
 
@@ -17,7 +16,6 @@ from scripts.hf_jobs import campaign as C
 from scripts.hf_jobs.datasets import staged_units
 
 SHA = "abcdef1" + "0" * 33
-_CAMPAIGNS = pathlib.Path("scripts/hf_jobs/campaigns")
 
 _HEAD = """[campaign]
 name = "fx"
@@ -107,9 +105,8 @@ def test_an_ungated_job_ignores_arms(tmp_path):
         )
 
 
-@pytest.mark.parametrize("name", ["tf46_refit.toml", "cycle1.toml"])
-def test_committed_campaigns_keep_todays_arms(name):
-    c = C.load_campaign(_CAMPAIGNS / name)
+def test_the_committed_campaign_keeps_todays_arms():
+    c = C.load_campaign("scripts/hf_jobs/campaigns/refit.toml")
     gated = [i for i in C.instances(c, SHA) if "--arms-json" in i.args]
     assert gated
     for inst in gated:

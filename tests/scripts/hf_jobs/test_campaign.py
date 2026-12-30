@@ -2,12 +2,11 @@
 
 The driver loop is tested in ``test_hf_driver.py``. These tests run the command BODIES (review D1-IMPL-06):
 ``cmd_cancel`` and ``cmd_status`` on real ``huggingface_hub`` ``JobInfo`` objects, ``cmd_preflight`` over the
-real cycle1 campaign with the seven checks stubbed.
+real campaign with the seven checks stubbed.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import pathlib
 import re
 
@@ -20,7 +19,7 @@ from scripts.hf_jobs import store as store_mod
 _jobs_api = pytest.importorskip("huggingface_hub._jobs_api")
 
 SHA = "abcdef1" + "0" * 33
-CYCLE1 = pathlib.Path("scripts/hf_jobs/campaigns/cycle1.toml")
+ONE = pathlib.Path("scripts/hf_jobs/campaigns/refit.toml")
 
 
 def _campaign() -> C.Campaign:
@@ -52,14 +51,6 @@ def test_run_key_is_derived():
     assert C.run_key(c, SHA, "ghost_gk", "owner", replica=2) == "cycle1-abcdef1-ghost_gk-owner-r2"
 
 
-def test_load_campaign_reads_the_driver_settings():
-    c = C.load_campaign(CYCLE1)
-    assert (c.name, c.concurrency_cap, c.attempts) == ("cycle1", 25, 3)
-    assert c.launch_batch == 16  # HFU spec 17.5
-    assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (1_000_000_000_000, 20_000_000_000)
-    assert len(c.sha256) == 64 and c.jobs
-
-
 def test_cmd_cancel_cancels_only_non_terminal_jobs() -> None:
     running = _jobinfo(id="r1", status={"stage": "RUNNING"}, labels={"stage": "extract"})
     done = _jobinfo(id="c1", status={"stage": "COMPLETED"}, labels={"stage": "extract"})
@@ -75,7 +66,7 @@ def test_cmd_status_reports_progress_running_and_errors_per_instance(monkeypatch
         ]
     }
     monkeypatch.setattr(C, "read_plan", lambda inst, *, bucket: plan)
-    camp = C.load_campaign(CYCLE1)
+    camp = C.load_campaign(ONE)
     first = C.instances(camp, SHA)[0]
     labels = {"run_key": first.run_key, "variant": first.variant, "stage": "extract"}
     live = [
@@ -99,7 +90,7 @@ def test_cmd_status_reports_a_plan_failure_as_a_row(monkeypatch) -> None:
         raise RuntimeError(f"{inst.id}: --plan failed (rc=1): boom")
 
     monkeypatch.setattr(C, "read_plan", boom)
-    rows = C.cmd_status(C.load_campaign(CYCLE1), SHA, api=_ListApi([]))
+    rows = C.cmd_status(C.load_campaign(ONE), SHA, api=_ListApi([]))
     assert rows and all("boom" in r["error"] for r in rows)
 
 
@@ -119,90 +110,100 @@ def test_cmd_preflight_runs_the_seven_checks_and_uploads_the_gate_report(monkeyp
             uploaded[rel] = data
 
     monkeypatch.setattr(store_mod, "BucketStore", _Store)  # cmd_preflight imports it from the store module
-    camp = C.load_campaign(CYCLE1)
+    camp = C.load_campaign(ONE)
     report = C.cmd_preflight(camp, SHA, api=_ListApi([]))
     assert calls == list(names)
     assert report["ok"] is True and report["commit"] == SHA and report["campaign_sha256"] == camp.sha256
     lines = capsys.readouterr().out.splitlines()  # one timed progress line per check, as it finishes
     assert [ln.split()[1] for ln in lines] == list(names)
     assert all(re.fullmatch(r"\[preflight\] \S+ ok \d+\.\ds: ok", ln) for ln in lines), lines
-    assert list(uploaded) == [preflight.REPORT_REL.format(campaign="cycle1", commit7=SHA[:7])]
+    assert list(uploaded) == [preflight.REPORT_REL.format(campaign="refit", commit7=SHA[:7])]
 
 
 def test_storage_values_default_when_the_campaign_file_has_none(tmp_path):
-    text = CYCLE1.read_text(encoding="utf-8")
+    text = ONE.read_text(encoding="utf-8")
     lines = [ln for ln in text.splitlines() if not ln.startswith(("storage_limit_bytes", "storage_headroom_bytes"))]
-    assert len(lines) == len(text.splitlines()) - 2  # cycle1.toml states both values
+    assert len(lines) == len(text.splitlines()) - 1  # the file states the limit of its space, and no headroom
     p = tmp_path / "c.toml"
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     c = C.load_campaign(p)
     assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (100_000_000_000, 20_000_000_000)
 
 
-# ---- ADR-130: the campaign mode and the refit campaign file --------------------------------------------------
-
-REFIT = pathlib.Path("scripts/hf_jobs/campaigns/tf46_refit.toml")
-
-
-def _with_mode(tmp_path, mode: str | None) -> pathlib.Path:
-    text = CYCLE1.read_text(encoding="utf-8")
-    if mode is not None:
-        text = text.replace("[campaign]\n", f'[campaign]\nmode = "{mode}"\n', 1)
+def test_a_file_with_a_mode_is_refused(tmp_path):
+    """ADR-130: the mode is a choice of `verify`. A file that states one would be read by nobody."""
     p = tmp_path / "c.toml"
-    p.write_text(text, encoding="utf-8")
-    return p
+    p.write_text(
+        ONE.read_text(encoding="utf-8").replace("[campaign]\n", '[campaign]\nmode = "refit"\n'), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"`mode` is no setting.*--mode"):
+        C.load_campaign(p)
 
 
-def test_the_campaign_mode_defaults_to_rematerialize_and_accepts_refit(tmp_path):
-    assert C.load_campaign(_with_mode(tmp_path, None)).mode == "rematerialize"
-    assert C.load_campaign(_with_mode(tmp_path, "refit")).mode == "refit"
-
-
-def test_the_campaign_mode_refuses_any_other_value(tmp_path):
-    with pytest.raises(ValueError, match="mode"):
-        C.load_campaign(_with_mode(tmp_path, "retrain"))
-
-
-def test_tf46_refit_holds_exactly_the_six_refit_instances():
-    c = C.load_campaign(REFIT)
-    got = {(i.job, i.tier, i.variant) for i in C.instances(c, "0" * 40)}
-    want = {
-        (job, tier, variant)
-        for job, tier in (
-            ("xshot_occurrence", "public"),
-            ("xshot_occurrence", "sc_extended"),
-            ("xcross_attempt", "sc_extended"),
-        )
-        for variant in ("default", "position_only")
-    }
-    assert c.mode == "refit" and got == want and c.concurrency_cap == 8
-
-
-CAMPAIGNS = sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))
-
-
-@pytest.mark.parametrize("path", CAMPAIGNS, ids=lambda p: p.stem)
-def test_a_selection_gives_each_jobs_instances_unchanged(path) -> None:
-    c = C.load_campaign(path)
+def test_a_selection_gives_each_jobs_instances_unchanged() -> None:
+    c = C.load_campaign(ONE)
     full = C.instances(c, SHA)
     for name in sorted({j.job for j in c.jobs}):
-        sel = C.select_jobs(c, name)
-        assert sel.selection == (name,) and {j.job for j in sel.jobs} == {name}
-        assert C.instances(sel, SHA) == [i for i in full if i.job == name]
+        assert C.instances(C.select_jobs(c, name), SHA) == [i for i in full if i.job == name]
 
 
-@pytest.mark.parametrize("bad", ["", "ghost_gk,,xsuccess", "ghost_gk,ghost_gk", "no_such_job"])
-def test_a_selection_refuses_a_bad_value(bad) -> None:
+@pytest.mark.parametrize(
+    ("value", "n"),
+    [
+        ("ghost_gk", 5),
+        ("xshot_occurrence", 4),
+        ("xshot_occurrence-public", 2),
+        ("ghost_gk-owner/sweeper", 1),
+        ("ghost_gk-owner/sweeper,xsuccess", 2),
+        ("all", 25),
+    ],
+)
+def test_a_choice_takes_these_fits(value, n) -> None:
+    c = C.load_campaign(ONE)
+    chosen = C.select_jobs(c, value)
+    full, got = C.instances(c, SHA), C.instances(chosen, SHA)
+    names = {f"{i.job}-{i.tier}/{i.variant}": i for i in full}
+    want = [i for k, i in names.items() if value == "all" or {i.job, f"{i.job}-{i.tier}", k} & set(value.split(","))]
+    assert len(got) == n and got == want  # in the order of the file, and each as the whole file gives it
+    assert chosen.selection == (None if value == "all" else tuple(sorted(k for k, i in names.items() if i in want)))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "ghost_gk,",
+        "ghost_gk,,xsuccess",
+        "no_such",
+        "ghost_gk-public",
+        "ghost_gk-owner/no",
+        "ghost_gk/sweeper",
+        "ghost_gk,ghost_gk",
+        "ghost_gk,ghost_gk-owner/sweeper",
+        "all,ghost_gk",
+    ],
+)
+def test_a_choice_refuses_a_bad_value(bad) -> None:
     with pytest.raises(ValueError, match="--jobs"):
-        C.select_jobs(C.load_campaign(CYCLE1), bad)
+        C.select_jobs(C.load_campaign(ONE), bad)
 
 
-def test_cmd_cancel_with_a_selection_cancels_only_the_selected_jobs() -> None:
-    a = _jobinfo(id="a", status={"stage": "RUNNING"}, labels={"job": "ghost_gk"})
-    b = _jobinfo(id="b", status={"stage": "RUNNING"}, labels={"job": "xsuccess"})
-    api = _ListApi([a, b])
-    assert C.cmd_cancel(dataclasses.replace(_campaign(), selection=("ghost_gk",)), SHA, api=api) == ["a"]
-    assert api.canceled == ["a"]
+def test_the_names_hold_no_hyphen_and_no_slash() -> None:
+    names = {n for i in C.instances(C.load_campaign(ONE), SHA) for n in (i.job, i.tier, i.variant)}
+    assert [n for n in names if not re.fullmatch(r"[a-z0-9_]+", n)] == [] and "all" not in names
+
+
+@pytest.mark.parametrize("replica", [None, 2])
+def test_cancel_leaves_the_other_variants_alone(replica) -> None:
+    c = C.load_campaign(ONE)
+
+    def job(name, variant):
+        labels = {"run_key": C.run_key(c, SHA, name, "owner", replica=replica), "job": name, "variant": variant}
+        return _jobinfo(id=f"{name}/{variant}", status={"stage": "RUNNING"}, labels=labels)
+
+    api = _ListApi([job("ghost_gk", "sweeper"), job("ghost_gk", "full"), job("ghost_outfield", "default")])
+    assert C.cmd_cancel(C.select_jobs(c, "ghost_gk-owner/sweeper"), SHA, api=api) == ["ghost_gk/sweeper"]
+    assert api.canceled == ["ghost_gk/sweeper"]
 
 
 def test_cmd_cancel_without_a_selection_cancels_every_job_of_the_commit() -> None:
@@ -230,6 +231,65 @@ def test_cmd_preflight_of_a_selection_writes_its_own_report(monkeypatch) -> None
             "S", (), {"upload_bytes": staticmethod(lambda rel, data: uploaded.__setitem__(rel, data))}
         )(),
     )
-    report = C.cmd_preflight(C.select_jobs(C.load_campaign(CYCLE1), "ghost_gk"), SHA, api=_ListApi([]))
-    assert report["jobs"] == ["ghost_gk"]
-    assert list(uploaded) == [preflight.report_rel("cycle1", SHA, ("ghost_gk",))]
+    fit = "ghost_gk-owner/sweeper"
+    report = C.cmd_preflight(C.select_jobs(C.load_campaign(ONE), fit), SHA, api=_ListApi([]))
+    assert report["selection"] == [fit]
+    assert list(uploaded) == [preflight.report_rel("refit", SHA, (fit,))]
+
+
+# ---- one store and its selections (one mount for one repository) ---------------------------------------------
+
+
+def _two_fits(tmp_path, limits: str = "") -> pathlib.Path:
+    """A file whose two fits read the selections ``part`` and ``other`` of one store."""
+    jobs = "".join(
+        f'[[jobs]]\njob = "{job}"\ntier = "owner"\ndataset = "{name}"\nvariants = ["default"]\n'
+        for job, name in (("ghost_gk", "part"), ("ghost_outfield", "other"))
+    )
+    p = tmp_path / "c.toml"
+    head = '[campaign]\nname = "c"\nbucket = "o/b"\nconcurrency_cap = 9\nattempts = 3\n'
+    p.write_text(f"{head}[campaign.mount_cap_by_dataset]\n{limits}\n{jobs}", encoding="utf-8")
+    return p
+
+
+def test_two_selections_of_one_store_are_one_mount(one_store):
+    (mount,) = C._mounts(("part", None, "other"))
+    assert (mount.name, mount.repo, mount.path, mount.read_concurrency) == ("store", "o/store", "/data/store", 4)
+
+
+def test_the_mount_limit_counts_the_store(tmp_path, one_store):
+    from tests.scripts.hf_jobs.test_hf_driver import _single_stage_plan, decide
+
+    c = C.load_campaign(_two_fits(tmp_path, "store = 1"))
+    insts, plan = C.instances(c, SHA), _single_stage_plan(tmp_path)
+    assert [i.args[i.args.index("--dataset") + 1] for i in insts] == ["part", "other"]
+
+    def launches(cap_for):
+        return decide(
+            instances=insts,
+            plans={i.id: plan for i in insts},
+            live_jobs=[],
+            mount_cap_for=cap_for,
+            attempts=3,
+            units_per_job=20,
+            max_shards=12,
+        ).launches
+
+    assert len(launches(c.mount_cap_for)) == 1 and len(launches(lambda _d: 9)) == 2
+
+
+@pytest.mark.parametrize("name", ["part", "no_such", "sb_open"])
+def test_a_mount_limit_under_a_name_that_no_job_mounts_is_refused(tmp_path, one_store, name):
+    with pytest.raises(ValueError, match=rf"mount_cap_by_dataset.*\['{name}'\].*\['store'\]"):
+        C.load_campaign(_two_fits(tmp_path, f"store = 6\n{name} = 6"))
+
+
+def test_a_choice_that_does_not_mount_a_limited_store_is_no_error(tmp_path, one_store):
+    p = _two_fits(tmp_path, "store = 6")
+    with (tmp_path / "datasets.toml").open("a", encoding="utf-8") as f:  # the declaration of `one_store`
+        f.write('[datasets.sb_open]\nrepo = "o/open"\nkind = "statsbomb_open"\naccess = "open"\n')
+        f.write('raw = "redistributable"\nprovenance = "public"\n')
+    row = '[[jobs]]\njob = "xsuccess"\ntier = "public"\ndataset = "sb_open"\nvariants = ["default"]\n'
+    p.write_text(p.read_text(encoding="utf-8") + row, encoding="utf-8")
+    chosen = C.select_jobs(C.load_campaign(p), "xsuccess")
+    assert dict(chosen.mount_cap_by_dataset) == {"store": 6} and {j.dataset for j in chosen.jobs} == {"sb_open"}

@@ -228,7 +228,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> stageContract "Declares each PIPELINE with the stage classes of" "scripts._stages"
         calibration -> campaignCtl "Registers each ADAPTER and reads the dataset lock and the gates of" "hf_jobs.registry / datasets / floor"
         campaignCtl -> stageContract "Reads the stage names, keys and tolerances of" "scripts._stages"
-        campaignCtl -> spadl "Reads the goal rule and the action types for the head-to-head and repackage steps from" "Python import"
+        campaignCtl -> spadl "Reads the goal rule and the action types for the head-to-head step from" "Python import"
         stageContract -> campaignCtl "Reads the datasets, the store client and the liveness watch of" "hf_jobs.datasets / store / liveness"
 
         // --- Relationships: Agent-support tooling (Phase 1 docs+shims + Phase 2 MCP server, both shipped) ---
