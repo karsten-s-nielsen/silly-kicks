@@ -1085,7 +1085,7 @@ def test_compare_staging_reports_each_instance(tmp_path):
         **same,
         "baseline_run_key": f"cycle1-{_CA[:7]}-match_outcome_dependence-public",
     }
-    assert got["build_territory_ranking_census-public/default"]["census_ok"] is True
+    assert got["build_territory_ranking_census-public/default"]["driver_ok"] is True
     assert list(got) == [
         "xsuccess-public/default",
         "match_outcome_dependence-public/default",
@@ -1200,7 +1200,7 @@ def test_compare_staging_census_is_not_ok(tmp_path, fault):
         doc = json.loads((new / "verify.json").read_text())
         (new / "verify.json").write_text(json.dumps({**doc, "commit": "d" * 40}))
     got = A.compare_staging(_compare_campaign(), staging=new, baselines=[old])
-    assert got["build_territory_ranking_census-public/default"]["census_ok"] is False
+    assert got["build_territory_ranking_census-public/default"]["driver_ok"] is False
 
 
 def test_compare_staging_finds_a_baseline_of_another_campaign(tmp_path):
@@ -1265,7 +1265,7 @@ def test_compare_staging_census_reads_only_the_new_launch(tmp_path):
     one = A.compare_staging(_compare_campaign(), staging=new, baselines=[a])
     two = A.compare_staging(_compare_campaign(), staging=new, baselines=[a, b])
     key = "build_territory_ranking_census-public/default"
-    assert one[key] == two[key] and two[key]["census_ok"] is True
+    assert one[key] == two[key] and two[key]["driver_ok"] is True
 
 
 # ---- one read bound for the whole retrieve (HFU fit-units spec C1) ------------------------------------

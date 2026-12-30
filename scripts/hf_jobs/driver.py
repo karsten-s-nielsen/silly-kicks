@@ -656,7 +656,7 @@ _BASELINE_FORMS = {"adopted": "adopted copy", "retrieved": "retrieved files"}
 
 def _compare(campaign, staging, baselines) -> int:
     """``compare --staging NEW --baseline OLD``: one line per instance, then the JSON; 0 when every artifact is
-    identical under `identity.cross_commit_differences` and the census verdict of NEW is ok (HFU fit-units spec 6).
+    identical under `identity.cross_commit_differences` and each driver verdict of NEW is ok (HFU fit-units spec 6).
     A trainer line names the baseline form that was read: the adopted copy of OLD, or its retrieved files."""
     from scripts.hf_jobs import adopt
 
@@ -664,8 +664,8 @@ def _compare(campaign, staging, baselines) -> int:
         raise SystemExit("compare needs --staging DIR and at least one --baseline DIR (retrieved staging folders)")
     result = adopt.compare_staging(campaign, staging=staging, baselines=baselines)
     for key, row in result.items():
-        if "census_ok" in row:
-            print(f"[compare] {key} census verdict {'ok' if row['census_ok'] else 'NOT ok'}")
+        if "driver_ok" in row:
+            print(f"[compare] {key} driver verdict {'ok' if row['driver_ok'] else 'NOT ok'}")
             continue
         form = _BASELINE_FORMS.get(row.get("baseline", ""))
         read = f" (baseline: {form} of {row.get('baseline_run_key')})" if form else ""

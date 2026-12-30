@@ -228,15 +228,15 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    lock; corpus digest + n = the record; shipped
    variant = the entry's `shipped_arm`, else its tier; ADR-132), certifies per the registry (`public`: the head-to-head as in-sample parity AND two-sided CV parity on
    `cv_metric` within 5 %, from the committed `metrics.json` or its manifest `cv_reference`; `owner`: CV
-   parity on `cv_metric`; `rebaseline`: identity comparison, decision P15, where a code delta is an AST change
-   of an input module) and runs the ADR-126 integrity gate for xShot/xCross. A build with `in_sample_gate=False`
+   parity on `cv_metric`; `rebaseline`: identity comparison of the `outputs` of the `DriverSpec`, decision P15, where a code delta is an AST change
+   of an input module; a driver with no code baseline stops at each difference) and runs the ADR-126 integrity gate for xShot/xCross. A build with `in_sample_gate=False`
    (the xCross default: no parameter match) certifies on CV parity and records the head-to-head. A driver with a
    `DriverSpec.tolerance` (the census) passes a rebaseline whose outputs differ only within it
    (`"within_tolerance": true`). An `sb_open` artifact's corpus check is the lock digest (`identity.open`); each
    `sb_open` head-to-head caches its open data in `DIR/_open_data/<instance>`. 4 instances run at once. Prints
    `[verify] <i>/<n> <instance> ok|FAIL (<checks>) in <s> s` when each instance ends (an `sb_open` line ends with its
    coverage note, but not for a refit) and writes `DIR/verify.json` (instances in campaign order in the returned report).
-8. `adopt --staging DIR`, with the `--jobs` of step 7 (it refuses a choice that is not the fits of `verify.json`) --
+8. `adopt --staging DIR`, with the `--jobs` that name the fits of `verify.json` (it refuses another choice) --
    on a clean tree at the campaign commit (the provenance check and the root's own `git status`): bundles the verified files into the
    wheel dirs (a public bundle is rehydrated with the canonical public ids), takes the `MODEL_CARD.md` that the
    fit wrote (a note by hand goes into such a card after this step), writes
@@ -328,9 +328,9 @@ reached`). At a limit HF also refuses the bucket delete, so clean up BEFORE the 
 
 ## Compare two launches
 
-`campaign <file> compare --staging NEW --baseline OLD [--baseline OLD2 ...]` compares the artifacts of a
-launch with what shipped (local files only). It prints one line per instance and exits 0 only when every
-artifact is identical and the census verdict of NEW (`NEW/verify.json`) is ok.
+`campaign <file> compare --jobs FITS --staging NEW --baseline OLD [--baseline OLD2 ...]` compares the artifacts
+of a launch with what shipped (local files only). It prints one line per instance and exits 0 only when every
+artifact is identical and the verdict of NEW on each driver (`NEW/verify.json`) is ok.
 
 - NEW is always its retrieved files (`NEW/<run_key>/<variant>/`). A job must write the shipped form itself.
 - What shipped can come from several launches, so `--baseline` can be given more than once. The baseline of an

@@ -666,6 +666,9 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   seven files. `--jobs` names the fits (`job`, `job-tier`, `job-tier/variant` or `all`), and each command on fits needs it.
 - **The mode of ADR-130 is a choice of `verify`** (`--mode refit|rematerialize`). `verify.json` names it, and `adopt` writes it
   into `observed.json`.
+- **The verdict on a driver reads the files that a run writes** (`DriverSpec.outputs`), because a committed folder also holds
+  written texts. This extends P15: a driver with no code baseline (`REBASELINE_FROM`) stops at each difference, and a driver
+  with no committed report stops and says so. Before, `verify` stopped with an error on two of the three drivers.
 - **`prune` finds a run store by the form of its name,** under any campaign name, and it asks for running jobs under each
   name that it lists. Before, it read the names from the campaign file, so an old store needed its old file.
 - **What goes:** the layout `pergame` with its reader and `repackage.py`; `stage_corpus` and `corpus_manifest`.
@@ -673,4 +676,10 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
 - **The proof.** Store: revision `54e738d0d0fcb367f821aa37c4981dccc78e4b06`, generation `0e6b53e6dd9d28b2`, staged from `8b005720`. Each of its 3,810 files was compared
   with the files of the staging before (made by `d73014a1` and `4995c894`): 3,481 equal by hash, 327 by value (the ids
   are text now), the two maps entry by entry, 0 unequal. The hash of the list of all hashes is `b8a98dd32f036a684490d34f426d2f1e7b42a217fcfd561653ea0536a449d098`. The arguments of the
-  75 fits of the seven old files are equal in the new file. Six fits, one for each way into the store: @RUN@
+  75 fits of the seven old files are equal in the new file.
+  Six fits, one for each way into the store, ran from `0a12590a` on 2026-12-30: 73 jobs, 3.51 job hours, at most 25 mounts
+  of the store at a time, no mount fault. Without the fields that name the run, the two keeper models, the receiver and the
+  report on the keeper at corners are equal to the last ones. xShot and xCross are equal too, the weights included, but for
+  one field of `metrics.json`: the count of all actions by the source of their time. ADR-154 took actions away after their
+  last fits (xShot: `event` 11,155, before 11,198; xCross: `derived` 45,022, before 45,082, and `event` 131,061, before
+  131,701).

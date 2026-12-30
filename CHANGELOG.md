@@ -31,6 +31,11 @@ The library does not change. The scripts of the Hugging Face jobs do (ADR-128).
   the hash of the list too.
 - **A parallel run that fails ends its workers** (`scripts/_parallel_launch.py`). They went on, and a second start then wrote
   into the same folder beside them.
+- **`campaign ... verify` gives a verdict on each driver.** It stopped with an error on `validate_corner_gk` and
+  `cross_definition`, because their committed folders also hold written texts. It compares the files that a run writes
+  (`DriverSpec.outputs`). A difference with no code baseline is a refusal that names the files, and a driver with no
+  committed report yet gets a refusal that says so. `compare` prints `driver verdict` for each driver, and the key of its
+  JSON row is `driver_ok`. Before, they were `census verdict` and `census_ok`.
 
 ### Removed
 

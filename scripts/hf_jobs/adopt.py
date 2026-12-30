@@ -540,24 +540,28 @@ def _integrity(
 
 
 def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..., Any]) -> dict:
-    """A rebaseline driver (decisions P3, P15): its output vs the committed one, provenance removed. A
-    difference is classified by the code of the driver's declared input modules at ``dd7ed4f`` and at the
+    """A rebaseline driver (decisions P3, P15): its ``outputs`` vs the committed ones, provenance removed. A
+    difference is classified by the code of the driver's declared input modules at `REBASELINE_FROM` and at the
     campaign commit (:func:`_code_delta`, docstrings removed): none changed -> an environment delta
     (reported); else a code delta, which STOPS for an owner ruling -- unless the driver declares a ``tolerance``
-    and every difference is within it (:func:`_within_tolerance`, HFU spec 17.4)."""
+    and every difference is within it (:func:`_within_tolerance`, HFU spec 17.4). A driver that is not in
+    `REBASELINE_FROM` STOPS at each difference, and a driver with no committed report yet STOPS."""
     from importlib import import_module
 
     from scripts.hf_jobs.identity import artifact_identity, compare
 
     committed = REPO_ROOT / spec.output_rel
+    stop = {"ok": False, "basis": "rebaseline", "identical": False, "delta": "unknown"}
+    if not any((committed / name).is_file() for name in spec.outputs):  # registered before its first run
+        return {**stop, "diffs": [f"{spec.output_rel}: no committed report"]}
     reports = tuple(sorted(p.name for p in committed.iterdir() if p.suffix == ".json"))
-    diffs = compare(
-        artifact_identity(committed, json_files=reports),
-        artifact_identity(fresh, json_files=reports),
-        same_commit=False,
-    )
+    old = artifact_identity(committed, json_files=reports)
+    old = {part: {n: sha for n, sha in shas.items() if n in spec.outputs} for part, shas in old.items()}
+    diffs = compare(old, artifact_identity(fresh, json_files=reports), same_commit=False)
     if not diffs:
         return {"ok": True, "basis": "rebaseline", "identical": True, "diffs": []}
+    if spec.name not in REBASELINE_FROM:
+        return {**stop, "diffs": diffs}
     contract = import_module(spec.module).input_contract()
     modules = sorted({*contract.get("extractors", []), *contract.get("models", [])})
     paths = [m.replace(".", "/") + ".py" for m in modules]
@@ -572,13 +576,15 @@ def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..
         "changed_modules": changed,
     }
     if spec.tolerance is not None:  # HFU spec 17.4: within the owner-ratified tolerance passes
-        within, notes = _within_tolerance(committed, fresh, spec.tolerance)
+        within, notes = _within_tolerance(committed, fresh, spec.tolerance, spec.outputs)
         out |= {"ok": out["ok"] or within, "within_tolerance": within, "tolerance_notes": notes}
     return out
 
 
-def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping[str, Any]) -> tuple[bool, list[str]]:
-    """A rebaseline's outputs compared within ``tol`` (HFU spec 17.4): ``(ok, notes)``, the notes being the
+def _within_tolerance(
+    committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping[str, Any], outputs: Sequence[str]
+) -> tuple[bool, list[str]]:
+    """A rebaseline's ``outputs`` compared within ``tol`` (HFU spec 17.4): ``(ok, notes)``, the notes being the
     failures, else the measured differences. JSON after the provenance keys, field by field: every number within
     ``tol["rel"]`` relative (zero only equals zero; NaN equals only NaN; an infinity only itself), a dotted
     ``tol["abs"]`` field within its absolute bound, ``tol["uncompared"]`` top-level keys skipped,
@@ -624,7 +630,7 @@ def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping
         elif a != b:
             bad.append(f"{path}: {a!r} != {b!r}")
 
-    names = sorted(p.name for p in committed.iterdir() if p.is_file())
+    names = sorted(p.name for p in committed.iterdir() if p.name in outputs)
     if names != sorted(p.name for p in fresh.iterdir() if p.is_file()):
         return False, ["the file sets differ"]
     for name in names:
@@ -1142,7 +1148,7 @@ def adopt(
     if chosen != verified:
         raise AdoptionRefusedError(
             f"--jobs is not what verify.json holds: not verified {sorted(chosen - verified)}, not chosen "
-            f"{sorted(verified - chosen)}. Give adopt the fits (and the --replica) of the last verify"
+            f"{sorted(verified - chosen)}. Give adopt the fits (and the --replica) that verify.json holds"
         )
     now = now or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
     try:
@@ -1442,7 +1448,7 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
     One entry per ``<job>-<tier>/<variant>`` of the campaign, in campaign order. A trainer instance:
     ``{"identical", "differences", "baseline"}`` under `identity.cross_commit_differences`, where ``baseline`` is
     ``"adopted"`` or ``"retrieved"`` (the form that was read); an instance whose retrieved folder is absent on a
-    side is a difference and names no form. A driver instance (the census): ``{"census_ok", "certification"}`` from
+    side is a difference and names no form. A driver instance: ``{"driver_ok", "certification"}`` from
     ``<staging>/verify.json`` -- ok only when the file exists, names the commit of the staging run keys, and the
     instance's row is ``ok``."""
     from scripts.hf_jobs.identity import cross_commit_differences
@@ -1463,7 +1469,7 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
                 row = (verify or {}).get("instances", {}).get(f"{new_rk.name}/{v}") if new_rk is not None else None
                 commit7 = new_rk.name[len(c.name) + 1 :][:7] if new_rk is not None else ""
                 ok = bool(row and row.get("ok") and str((verify or {}).get("commit", "")).startswith(commit7))
-                out[key] = {"census_ok": ok, "certification": (row or {}).get("certification")}
+                out[key] = {"driver_ok": ok, "certification": (row or {}).get("certification")}
                 continue
             new_dir = new_rk / v if new_rk is not None else None
             holders = [(b, rk / v) for b, rk in old_rks if rk is not None and (rk / v).is_dir()]
@@ -1485,5 +1491,5 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
 
 
 def compare_ok(result: Mapping[str, Mapping[str, Any]]) -> bool:
-    """True when every trainer instance is identical and every driver instance is ``census_ok``."""
-    return all(row.get("identical", row.get("census_ok")) is True for row in result.values())
+    """True when every trainer instance is identical and every driver instance is ``driver_ok``."""
+    return all(row.get("identical", row.get("driver_ok")) is True for row in result.values())

@@ -51,7 +51,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             coordination = container "silly_kicks.coordination" "TF-58 team-coordination dynamics: relative phase, cross-correlation, vector coding, spectral, cluster phase, relative stretch between the two teams; per-segment surrogate baselines. ADR-110." "Python" "Library"
 
             stageContract = container "scripts/_stages + hf_jobs.executor" "ADR-128 stage/unit contract: PIPELINE DAGs of keyed single-threaded units, checksum-verified resume, W capped workers per job, byte-identical for any (W, N)." "Python" "Library"
-            campaignCtl = container "scripts/hf_jobs campaign" "Stateless campaign driver: preflight, launch/resume with sized jobs, per-dataset mount caps, a set+push coverage bound, memory escalation and backoff; drives HF Jobs from committed campaign files." "Python" "Library"
+            campaignCtl = container "scripts/hf_jobs campaign" "Stateless campaign driver: preflight, launch/resume with sized jobs, per-dataset mount caps, a set+push coverage bound, memory escalation and backoff; runs the chosen fits of one campaign file." "Python" "Library"
             // Phase-2 agent-support server (shipped). Opt-in [mcp] extra; the core lib never imports it.
             mcp = container "silly_kicks.mcp" "Read-only tripwire MCP server (FastMCP, stdio): check_orientation / diagnose_provider / validate_construct_validity — binds pure read-only seams / committed memos, never run()/main()." "Python (optional [mcp] extra)" "Library"
         }
@@ -127,8 +127,8 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> spadl "Reads the action types, the goal rule and the action helpers of" "spadl.config, match_goal_counts(), add_possessions()"
         calibration -> mlLibs "Trains disposable XGBoost classifiers (deterministic) via" "XGBoost"
         calibration -> pining "Loads SkillCorner/IDSSE/Gradient-Sports/SB360 matches from" "Bearer -> 302 -> presigned S3"
-        campaignCtl -> hfJobs "launches the jobs (or the --jobs selection), reads labels"
-        campaignCtl -> hfHub "reads datasets, publishes models (ADR-088)"
+        campaignCtl -> hfJobs "launches the jobs of the fits that --jobs names, reads labels"
+        campaignCtl -> hfHub "reads and uploads datasets, publishes models (ADR-088)"
         campaignCtl -> calibration "reads each trainer's ADAPTER (spec, scorer, loader, card rows) via" "hf_jobs.registry (ADR-140)"
         hfJobs -> stageContract "runs --stages S --shard I/N"
         stageContract -> calibration "runs trainers and drivers"

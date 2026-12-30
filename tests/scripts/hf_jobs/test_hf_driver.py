@@ -2152,7 +2152,7 @@ def test_main_compare_exits_by_the_result(monkeypatch, tmp_path, capsys) -> None
             "baseline": "adopted",
             "baseline_run_key": rk,
         },
-        "census-public/default": {"census_ok": True, "certification": {"basis": "rebaseline"}},
+        "census-public/default": {"driver_ok": True, "certification": {"basis": "rebaseline"}},
     }
     seen: dict = {}
 
@@ -2183,9 +2183,9 @@ def test_main_compare_exits_by_the_result(monkeypatch, tmp_path, capsys) -> None
     assert main(argv, **_no_api_args()) == 1
     assert "xsuccess-public/default DIFFERENT: present in only one staging folder\n" in capsys.readouterr().out
     rows["xsuccess-public/default"] = {"identical": True, "differences": [], "baseline": "retrieved"}
-    rows["census-public/default"] = {"census_ok": False, "certification": None}
+    rows["census-public/default"] = {"driver_ok": False, "certification": None}
     assert main(argv, **_no_api_args()) == 1
-    assert "census-public/default census verdict NOT ok" in capsys.readouterr().out
+    assert "census-public/default driver verdict NOT ok" in capsys.readouterr().out
 
 
 def test_main_compare_needs_a_baseline(tmp_path) -> None:
