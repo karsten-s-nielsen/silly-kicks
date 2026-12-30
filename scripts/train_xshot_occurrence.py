@@ -175,7 +175,7 @@ def _extract_declare(p) -> dict:
 
 class _PergameRef(NamedTuple):
     """A staged flat unit seen as the legacy per-game item. ``(prov, mid)`` is the legacy `_source_key`:
-    the shard's ``source_provider`` and the repackaged ``{provider}-{game}`` directory name, so unit keys
+    the shard's ``source_provider`` and its provider and game as ``{provider}-{game}``, so unit keys
     and the in-job arm match keys stay byte-identical to the 4.138.0 runs."""
 
     prov: str

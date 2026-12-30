@@ -396,20 +396,18 @@ class _DictStore:
 def test_two_selections_at_one_commit_each_keep_their_own_report():
     store = _DictStore()
     for sel in (("ghost_gk",), ("xsuccess",)):
-        rep = P.assemble_report("cycle1", SHA, "h1", [_ok("ref")], jobs=sel)
+        rep = P.assemble_report("cycle1", SHA, "h1", [_ok("ref")], selection=sel)
         store.files[P.report_rel("cycle1", SHA, sel)] = json.dumps(rep).encode()
     for sel in (("ghost_gk",), ("xsuccess",)):  # a second preflight never stops the controller of the first
-        assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=sel)["jobs"] == list(sel)
+        assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=sel)["selection"] == list(sel)
     with pytest.raises(SystemExit, match="no preflight"):
         P.require_preflight("cycle1", SHA, "h1", store=store)  # a full launch needs the full report
     store.files[P.report_rel("cycle1", SHA, None)] = json.dumps(P.assemble_report("cycle1", SHA, "h1", [])).encode()
     assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=("other",))["ok"]  # the full one covers
 
-    def at(hour, ok, jobs=None):  # a report at a given hour that passes or fails
-        checks = [P.Check("storage", ok, "x")]
-        return json.dumps(
-            P.assemble_report("cycle1", SHA, "h1", checks, now=f"2026-11-29T{hour}:00:00+00:00", jobs=jobs)
-        )
+    def at(hour, ok, selection=None):  # a report at a given hour that passes or fails
+        checks, now = [P.Check("storage", ok, "x")], f"2026-11-29T{hour}:00:00+00:00"
+        return json.dumps(P.assemble_report("cycle1", SHA, "h1", checks, now=now, selection=selection))
 
     sel = ("ghost_gk",)
     for own, full, passes in (
@@ -441,3 +439,44 @@ def test_a_report_without_a_selection_keeps_its_path_and_bytes():
         '      "detail": "ok"\n    },\n    {\n      "name": "plans",\n      "ok": false,\n      "detail": "x"\n'
         '    }\n  ],\n  "ok": false\n}'
     )
+
+
+def test_preflight_lists_a_store_once(one_store):
+    listed: list[str] = []
+
+    def files(repo, **_kw):
+        listed.append(repo)
+        return ["home_teams.json", *(f"shards/g/skillcorner__{i}.parquet" for i in (1, 2, 3))]
+
+    api = types.SimpleNamespace(
+        dataset_info=lambda _repo, **_kw: types.SimpleNamespace(private=True), list_repo_files=files
+    )
+    assert P.check_datasets(["part", "other"], api=api).ok and listed == ["o/store"]
+    api.list_repo_files = lambda repo, **kw: files(repo, **kw)[1:]  # the store has no home teams
+    assert P.check_datasets(["part"], api=api).detail == "store: home_teams.json missing"
+    one_store(part=[1, 9])  # the store does not hold it
+    c = P.check_datasets(["part", "other"], api=api)
+    assert not c.ok and "part: its store 'store' does not hold 1 match(es)" in c.detail
+
+
+def test_two_spellings_of_one_choice_share_a_report_and_all_has_the_full_one():
+    from scripts.hf_jobs import campaign as C
+
+    c = C.load_campaign("scripts/hf_jobs/campaigns/refit.toml")
+
+    def rel(value):
+        return P.report_rel(c.name, SHA, C.select_jobs(c, value).selection)
+
+    by_fits = "xshot_occurrence-public/position_only,xshot_occurrence-public/default"
+    assert C.select_jobs(c, by_fits).selection == C.select_jobs(c, "xshot_occurrence-public").selection
+    assert rel("xshot_occurrence-public") == rel(by_fits) != rel("xshot_occurrence")
+    assert rel("all") == P.report_rel(c.name, SHA, None)
+
+
+def test_the_launch_of_another_variant_than_the_checked_one_is_refused():
+    store, checked = _DictStore(), ("ghost_gk-owner/sweeper",)
+    rep = P.assemble_report("refit", SHA, "h1", [_ok("ref")], selection=checked)
+    store.files[P.report_rel("refit", SHA, checked)] = json.dumps(rep).encode()
+    assert P.require_preflight("refit", SHA, "h1", store=store, selection=checked)["ok"]
+    with pytest.raises(SystemExit, match="no preflight"):
+        P.require_preflight("refit", SHA, "h1", store=store, selection=("ghost_gk-owner/full",))

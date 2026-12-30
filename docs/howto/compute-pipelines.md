@@ -127,9 +127,8 @@ Write store files only through `_write_bytes_atomically`/`LocalStore`, and delet
 
 ## Data
 
-Read datasets only through `scripts/_driver_sources.py` (`staged_flat_refs`, `staged_pergame_refs`,
-`dataset_dir`, `home_teams`, and the readers `read_dataset_parquet`, `read_dataset_json`,
-`read_dataset_schema`). Never call `pd.read_parquet` or pyarrow on a dataset path: on an HF mount that
+Read datasets only through `scripts/_driver_sources.py` (`staged_flat_refs`, `dataset_dir`,
+`home_teams`, and the readers `read_dataset_parquet`, `read_dataset_json`, `read_dataset_schema`). Never call `pd.read_parquet` or pyarrow on a dataset path: on an HF mount that
 stalls and fails with EIO (ADR-128). The readers read each file whole under the job's read gate
 (`scripts/_dataset_reads.py`; `read_dataset_schema` is a footer read that holds a slot); a mounted dataset declares its `read_concurrency` in `datasets.toml`. The
 read-audit gate (`tests/scripts/test_dataset_read_audit.py`) refuses a direct read and a read that the stage
@@ -189,7 +188,8 @@ The scaffolder writes the module, its parity test and its toy input (`TOY_PARAMS
   folder to `module:Class`); `adopt` and `verify` load each folder with its class. The corner fit is the example: one
   job, `corner_routines`, gives `run_zone/` and `routine/` (`scripts/train_corner_routines.py`; ADR-128). An output
   that no manifest entry names, as the xG fit, may have one level of folders too, and `retrieve` brings each back.
-- A driver gets its job-registry entry (`DriverSpec` in `scripts/hf_jobs/registry.py`).
+- A driver gets its job-registry entry (`DriverSpec` in `scripts/hf_jobs/registry.py`). Its `outputs` name the files
+  that a run writes; `verify` compares these alone, so the committed folder can hold a written text too.
 
 Replace the stage bodies; keep the declarations. A shipped artifact needs its manifest entry and a card region set
 (`tests/test_artifact_manifest.py`, `tests/test_card_regions.py`).

@@ -260,7 +260,7 @@ def test_public_builders_read_the_snapshot(tmp_path, monkeypatch):
         "locked",
         lambda name, **kw: {**real, "snapshot": {"revision": SNAP}} if name == "sb_open" else orig(name, **kw),
     )
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     inst = next(i for i in Camp.instances(c, "c" * 40) if i.job == "win_probability")
     staging = tmp_path / "s"
     fresh = staging / inst.id

@@ -544,7 +544,14 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
             "prune",
         ],
     )
-    parser.add_argument("--jobs", default=None, help="run only these job names (comma-separated; all their tiers)")
+    parser.add_argument(
+        "--jobs", default=None, help="the fits: all, or job | job-tier | job-tier/variant, comma-separated"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["refit", "rematerialize"],
+        help="verify: refit (new data replaces the model) or rematerialize (the run gives the committed model again)",
+    )
     parser.add_argument("--replica", type=int, default=None)
     parser.add_argument("--poll-s", type=float, default=30.0)
     parser.add_argument("--dry-run", action="store_true", help="launch/resume: print the decision, launch nothing")
@@ -567,8 +574,16 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
     )
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
+    on_fits = args.command not in ("prune", "publish")  # those two work on commits and on artifact ids
+    if on_fits != (args.jobs is not None):  # a forgotten choice would start every fit of the one file
+        parser.error(
+            f"{args.command} needs --jobs (a choice of fits, or all)" if on_fits else f"{args.command} takes no --jobs"
+        )
+    if args.command == "verify" and args.mode is None:
+        parser.error("verify needs --mode refit|rematerialize")
+
     campaign = (load or _load_campaign)(args.file)
-    if args.jobs is not None:  # applied once, here: every command sees only the selected jobs (ADR-128 amendment)
+    if on_fits:  # applied once, here: every command sees only the selected fits (ADR-128 amendment)
         from scripts.hf_jobs.campaign import select_jobs
 
         campaign = select_jobs(campaign, args.jobs)
@@ -622,13 +637,11 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         got = adopt.retrieve(campaign, commit, staging=args.staging, api=api, replica=args.replica)
         print(json.dumps({k: str(v) for k, v in got.items()}, indent=2))
     elif args.command == "verify":
-        print(
-            json.dumps(
-                adopt.verify(campaign, commit, staging=args.staging, replica=args.replica), indent=2, default=str
-            )
-        )
+        report = adopt.verify(campaign, commit, staging=args.staging, mode=args.mode, replica=args.replica)
+        print(json.dumps(report, indent=2, default=str))
     elif args.command == "adopt":
-        print(json.dumps(adopt.adopt(campaign, commit, staging=args.staging), indent=2, default=str))
+        done = adopt.adopt(campaign, commit, staging=args.staging, replica=args.replica)
+        print(json.dumps(done, indent=2, default=str))
     else:  # publish
         ids = [x for x in args.artifacts.split(",") if x] or None
         res = adopt.publish(ids, api=api, staging=args.staging, approved=args.i_have_owner_approval)
@@ -643,7 +656,7 @@ _BASELINE_FORMS = {"adopted": "adopted copy", "retrieved": "retrieved files"}
 
 def _compare(campaign, staging, baselines) -> int:
     """``compare --staging NEW --baseline OLD``: one line per instance, then the JSON; 0 when every artifact is
-    identical under `identity.cross_commit_differences` and the census verdict of NEW is ok (HFU fit-units spec 6).
+    identical under `identity.cross_commit_differences` and each driver verdict of NEW is ok (HFU fit-units spec 6).
     A trainer line names the baseline form that was read: the adopted copy of OLD, or its retrieved files."""
     from scripts.hf_jobs import adopt
 
@@ -651,8 +664,8 @@ def _compare(campaign, staging, baselines) -> int:
         raise SystemExit("compare needs --staging DIR and at least one --baseline DIR (retrieved staging folders)")
     result = adopt.compare_staging(campaign, staging=staging, baselines=baselines)
     for key, row in result.items():
-        if "census_ok" in row:
-            print(f"[compare] {key} census verdict {'ok' if row['census_ok'] else 'NOT ok'}")
+        if "driver_ok" in row:
+            print(f"[compare] {key} driver verdict {'ok' if row['driver_ok'] else 'NOT ok'}")
             continue
         form = _BASELINE_FORMS.get(row.get("baseline", ""))
         read = f" (baseline: {form} of {row.get('baseline_run_key')})" if form else ""

@@ -1,4 +1,4 @@
-"""Every Cycle 1 campaign instance runs its committed recipe: the args that carry corpus scope and search size
+"""Every campaign instance runs its committed recipe: the args that carry corpus scope and search size
 (HFU spec 14.2, Change 7a; launch-3 findings F6, F7, F8, F10)."""
 
 from __future__ import annotations
@@ -11,12 +11,12 @@ import pytest
 
 from scripts.hf_jobs import campaign as C
 
-CYCLE1 = pathlib.Path("scripts/hf_jobs/campaigns/cycle1.toml")
+ONE = pathlib.Path("scripts/hf_jobs/campaigns/refit.toml")
 COMMIT = "abcdef1" + "0" * 33
 
 
 def _instance(job: str, tier: str | None = None, variant: str = "default") -> C.Instance:
-    insts = C.instances(C.load_campaign(CYCLE1), COMMIT)
+    insts = C.instances(C.load_campaign(ONE), COMMIT)
     return next(i for i in insts if i.job == job and (tier is None or i.tier == tier) and i.variant == variant)
 
 
@@ -34,7 +34,7 @@ def test_instance_recipe_args():
     assert "--all-competitions" in _instance("build_territory_ranking_census").args
     rec = _instance("receiver_model")
     assert _has(rec.args, "--pool-dataset", "tc3") and _has(rec.args, "--pool-provider", "gradientsports")
-    assert "tc3" in {d.name for d in rec.datasets}
+    assert {d.name for d in rec.datasets} == {"tracking"}  # one store holds the corpus and the pool
     for job, tier in (
         ("xshot_occurrence", "public"),
         ("xshot_occurrence", "sc_extended"),
@@ -45,10 +45,10 @@ def test_instance_recipe_args():
 
 
 def test_a_driver_job_gets_its_second_dataset():
-    c = C.load_campaign(CYCLE1)
+    c = C.load_campaign(ONE)
     job = next(j for j in c.jobs if j.job == "build_territory_ranking_census")
     (inst,) = C.instances(dataclasses.replace(c, jobs=(dataclasses.replace(job, pool_dataset="tc3"),)), COMMIT)
-    assert _has(inst.args, "--pool-dataset", "tc3") and "tc3" in {d.name for d in inst.datasets}
+    assert _has(inst.args, "--pool-dataset", "tc3") and "tracking" in {d.name for d in inst.datasets}
 
 
 def test_all_competitions_uses_the_manifest(monkeypatch):

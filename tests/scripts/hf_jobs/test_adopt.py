@@ -3,6 +3,7 @@ of a public bundle, idempotence. Fakes only: every side effect is injected or co
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -15,6 +16,7 @@ import pytest
 from scripts._stages import _dataset_identity
 from scripts.hf_jobs import adopt as A
 from scripts.hf_jobs import manifest as M
+from scripts.hf_jobs.campaign import load_campaign, select_jobs
 from scripts.hf_jobs.datasets import expected_identity, locked
 from scripts.hf_jobs.identity import artifact_identity
 
@@ -133,8 +135,8 @@ def test_a_widened_public_bundle_gets_its_dataset_locked_public_ids(tmp_path, mo
     widened = [["gradientsports", "3812"], ["idsse", "J03WMX"], ["skillcorner", "1886347"]]
     real_locked = D.locked
 
-    def fake_locked(name):
-        return {**real_locked(name), "public_ids": widened} if name == a.dataset else real_locked(name)
+    def fake_locked(name, **kw):
+        return {**real_locked(name, **kw), **({"public_ids": widened} if name == a.dataset else {})}
 
     monkeypatch.setattr(D, "locked", fake_locked)
     digest = {"corpus_match_ids_sha256": "d" * 64, "corpus_n_matches": 3}
@@ -200,7 +202,8 @@ wheel_sibling = "toy_wheel"
 hub_class = "GhostGkModel"
 hub_role = "hf_only"
 """
-_INST = "toy-cccccc-ghost_gk-owner/default"
+_FIT = "ghost_gk-owner/default"
+_INST = f"toy-{C[:7]}-{_FIT}"
 
 
 _GIT = shutil.which("git") or "git"
@@ -258,6 +261,7 @@ def _toy_repo(tmp_path: Path, *, nocommit: bool = False) -> tuple[Path, Path]:
     verify = {
         "commit": C,
         "campaign": "toy",
+        "mode": "refit",
         "instances": {
             _INST: {
                 "ok": True,
@@ -274,8 +278,8 @@ def _toy_repo(tmp_path: Path, *, nocommit: bool = False) -> tuple[Path, Path]:
     return root, staging
 
 
-class _Campaign:
-    name = "toy"
+def _toy(chosen: str = _FIT):
+    return dataclasses.replace(select_jobs(load_campaign("scripts/hf_jobs/campaigns/refit.toml"), chosen), name="toy")
 
 
 def _clean() -> dict:
@@ -286,9 +290,9 @@ def test_adopt_refuses_a_dirty_tree_and_a_foreign_head(tmp_path):
     root, staging = _toy_repo(tmp_path)
     dirty = {**_clean(), "dirty": True, "tree_state": "dirty", "dirty_files": ["x.py"]}
     with pytest.raises(A.AdoptionRefusedError, match="clean tree"):
-        A.adopt(_Campaign(), C, staging=staging, git=lambda: dirty, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=lambda: dirty, root=root, gate=False)
     with pytest.raises(A.AdoptionRefusedError, match="not the campaign commit"):
-        A.adopt(_Campaign(), C, staging=staging, git=lambda: {**_clean(), "commit": "d" * 40}, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=lambda: {**_clean(), "commit": "d" * 40}, root=root, gate=False)
 
 
 def test_adopt_refuses_an_instance_that_did_not_verify(tmp_path):
@@ -297,19 +301,40 @@ def test_adopt_refuses_an_instance_that_did_not_verify(tmp_path):
     v["instances"][_INST]["ok"] = False
     (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
     with pytest.raises(A.AdoptionRefusedError, match="did not verify"):
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False)
+
+
+@pytest.mark.parametrize(("chosen", "also", "n"), [("ghost_gk", [], None), (_FIT, ["sweeper"], None), (_FIT, [], 2)])
+def test_adopt_refuses_a_choice_that_is_not_the_verified_fits(tmp_path, chosen, also, n):
+    root, staging = _toy_repo(tmp_path)
+    v = A._read_json(staging / "verify.json")
+    v["instances"] |= {_INST.replace("default", x): {"ok": True, "artifacts": {}} for x in also}
+    (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="--jobs is not what verify"):
+        A.adopt(_toy(chosen), C, staging=staging, replica=n, git=_clean, root=root, gate=False)
+    assert _porcelain(root) == ""
+
+
+def test_adopt_refuses_a_report_with_no_mode(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    v = json.loads((staging / "verify.json").read_text(encoding="utf-8"))
+    del v["mode"]
+    (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="names no mode"):
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False)
+    assert _porcelain(root) == ""
 
 
 def test_adopt_refuses_a_staging_dir_inside_the_repo(tmp_path):
     root, _staging = _toy_repo(tmp_path)
     with pytest.raises(A.AdoptionRefusedError, match="inside the repo"):
-        A.adopt(_Campaign(), C, staging=root / "staging", git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=root / "staging", git=_clean, root=root, gate=False)
 
 
 @pytest.mark.repo_guard
 def test_adopt_writes_only_allowlisted_paths_and_is_idempotent(tmp_path):
     root, staging = _toy_repo(tmp_path)
-    out = A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")  # type: ignore[arg-type]
+    out = A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")
     status = subprocess.run(  # noqa: S603 -- fixed argv
         [_GIT, "status", "--porcelain"], cwd=root, capture_output=True, text=True, check=True
     ).stdout
@@ -335,16 +360,17 @@ def test_adopt_writes_only_allowlisted_paths_and_is_idempotent(tmp_path):
     observed = json.loads((root / "docs/artifacts/observed.json").read_text(encoding="utf-8"))
     assert set(observed) == {"toy_wheel", "toy_hub"}
     assert observed["toy_wheel"]["campaign"] == "toy@ccccccc"
-    assert set(observed["toy_wheel"]) == {"sha256", "metrics_summary", "env", "campaign", "adopted_at"}
-    assert (staging / "CHANGELOG-draft.md").is_file()
+    assert set(observed["toy_wheel"]) == {"sha256", "metrics_summary", "env", "campaign", "mode", "adopted_at"}
+    assert {entry["mode"] for entry in observed.values()} == {"refit"}
+    assert "verified as refit)" in (staging / "CHANGELOG-draft.md").read_text(encoding="utf-8")
     # HFU spec 18.3: a re-run over the UNCOMMITTED adoption refuses at the root status and writes nothing
     with pytest.raises(A.AdoptionRefusedError, match="root tree is not clean"):
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False)
     assert _porcelain(root) == status
     # over the committed adoption the write phase is a fixed point (each adopted_at keeps its date)
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "adopted")
-    again = A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-19T00:00:00+00:00")  # type: ignore[arg-type]
+    again = A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-19T00:00:00+00:00")
     assert again["written"] == []
 
 
@@ -360,7 +386,7 @@ def test_adopt_fails_on_a_path_outside_the_allowlist(tmp_path, monkeypatch):
 
     monkeypatch.setattr(M, "render_card", leaky)
     with pytest.raises(A.AdoptionRefusedError, match="outside the allowlist"):
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False)
     assert _porcelain(root) == ""  # HFU spec 18.3: the refusal rolled every write back, the stray file included
 
 
@@ -375,7 +401,7 @@ def _porcelain(root: Path) -> str:
 
 def test_adopt_writes_no_manifest_commit_for_an_artifact_without_a_commit_field(tmp_path):
     root, staging = _toy_repo(tmp_path, nocommit=True)
-    out = A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")  # type: ignore[arg-type]
+    out = A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")
     assert "toy_nocommit" in out["adopted"]
     text = (root / "docs" / "artifacts" / "manifest.toml").read_text(encoding="utf-8")
     assert text == _TOY_MANIFEST.format(commit=C) + _NOCOMMIT  # its entry unchanged byte for byte
@@ -400,7 +426,7 @@ def test_a_failure_in_the_write_phase_restores_the_tree(tmp_path, monkeypatch, e
     root, staging = _toy_repo(tmp_path)
     monkeypatch.setattr(A, "_bundle", _failing_bundle(exc))
     with pytest.raises(type(exc)) as info:
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False)
     assert info.value is exc  # the original exception, unchanged
     assert _porcelain(root) == ""
     w = root / "silly_kicks" / "_toy_weights" / "default"
@@ -428,7 +454,7 @@ def test_an_entry_refusal_keeps_uncommitted_work(tmp_path, git, match):
     root, staging = _toy_repo(tmp_path)
     mine = _pre_existing(root)
     with pytest.raises(A.AdoptionRefusedError, match=match):
-        A.adopt(_Campaign(), C, staging=staging, git=git, root=root, gate=False)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=git, root=root, gate=False)
     assert {p: (root / p).read_bytes() for p in mine} == mine
 
 
@@ -442,7 +468,7 @@ def test_a_failed_restore_names_the_path(tmp_path, monkeypatch):
         return subprocess.run(argv, **kw)  # noqa: S603 -- the caller's argv
 
     with pytest.raises(A.AdoptionRollbackError, match=r"model\.npz") as info:
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, run=run)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False, run=run)
     assert isinstance(info.value, A.AdoptionRefusedError) and str(info.value.__cause__) == "boom"
     assert not (root / "silly_kicks" / "_toy_weights" / "default" / "new.bin").exists()  # every path was attempted
 
@@ -455,7 +481,7 @@ def test_an_interrupted_gate_keeps_the_adoption(tmp_path, monkeypatch):
 
     monkeypatch.setattr(A, "_local_gate", gate)
     with pytest.raises(KeyboardInterrupt):
-        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=True)  # type: ignore[arg-type]
+        A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=True)
     assert "silly_kicks/_toy_weights/default/model.npz" in _porcelain(root)
 
 
@@ -611,10 +637,10 @@ def test_coverage_note_for_sb_open():
     assert (n, k) == (3961, 80)
 
 
-def _cycle1_instance(job: str, tier: str = "public", variant: str = "default"):
+def _campaign_instance(job: str, tier: str = "public", variant: str = "default"):
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     return next(i for i in Camp.instances(c, C) if (i.job, i.tier, i.variant) == (job, tier, variant))
 
 
@@ -638,7 +664,7 @@ def test_public_builders_run_pinned(tmp_path):
     from scripts._sb_open_data import OPEN_DATA_REVISION_ENV
     from scripts.hf_jobs.registry import get
 
-    inst = _cycle1_instance("win_probability")
+    inst = _campaign_instance("win_probability")
     fresh = tmp_path / "s" / inst.id
     fresh.mkdir(parents=True)
     committed = A._committed_metrics(MAN.artifacts["win_probability"], {})
@@ -653,7 +679,7 @@ def test_public_builders_run_pinned(tmp_path):
 def test_flat_tc3_public_certify_passes_the_eval_rows(tmp_path):
     from scripts.hf_jobs.registry import get
 
-    inst = _cycle1_instance("xshot_occurrence")
+    inst = _campaign_instance("xshot_occurrence")
     staging = tmp_path / "s"
     fresh = staging / inst.id
     fresh.mkdir(parents=True)
@@ -673,8 +699,8 @@ def test_retrieve_saves_eval_rows_for_flat_tc3_public(tmp_path):
     from scripts._stages import FileSet, LocalStore, write_result
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
-    target = _cycle1_instance("xshot_occurrence")
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
+    target = _campaign_instance("xshot_occurrence")
     store = LocalStore(tmp_path / "bucket")
     rows = pd.DataFrame({"f": [1.0, 2.0], "_y": [0, 1], "_group": ["a", "b"]})
     write_result(store, "assemble/g1/_output", FileSet({"metrics.json": b"{}"}))
@@ -812,8 +838,8 @@ def test_retrieve_lines(tmp_path, capsys):
     from scripts._stages import FileSet, LocalStore, write_result
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
-    target = _cycle1_instance("xshot_occurrence")
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
+    target = _campaign_instance("xshot_occurrence")
     store = LocalStore(tmp_path / "bucket")
     write_result(store, "assemble/g1/_output", FileSet({"metrics.json": b"{}", "model.json": b"x" * 1000}))
     write_result(store, "extract/g0/_output", pd.DataFrame({"f": [1.0], "_y": [0], "_group": ["a"]}))
@@ -840,7 +866,7 @@ def test_retrieve_lines(tmp_path, capsys):
 
 def _verify_world(tmp_path, brier: float):
     """One retrieved xsuccess instance (the others have no record): a fresh bundle, its record, a fake run."""
-    inst = _cycle1_instance("xsuccess")
+    inst = _campaign_instance("xsuccess")
     staging = tmp_path / "staging"
     fresh = staging / inst.id
     fresh.mkdir(parents=True)
@@ -856,9 +882,10 @@ def _verify_world(tmp_path, brier: float):
 def test_verify_lines(tmp_path, capsys, brier, outcome):
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     inst, staging, run = _verify_world(tmp_path, brier)
-    A.verify(c, C, staging=staging, run=run)
+    A.verify(c, C, staging=staging, mode="rematerialize", run=run)
+    assert A._read_json(staging / "verify.json")["mode"] == "rematerialize"
     lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("[verify] ")]
     ids = [x.id for x in Camp.instances(c, C)]
     assert len(lines) == 1, lines
@@ -876,7 +903,7 @@ def test_certify_passes_the_builds_in_sample_gate(tmp_path):
         ("xcross_attempt", "sc_extended", "xcross_default", True),
         ("xshot_occurrence", "public", "xshot_default", False),
     ):
-        inst = _cycle1_instance(job, tier)
+        inst = _campaign_instance(job, tier)
         fresh = tmp_path / job / inst.id
         fresh.mkdir(parents=True)
         A._eval_rows_path(tmp_path / job, inst.id).write_bytes(b"x")
@@ -921,7 +948,7 @@ def _chain_ids(c) -> list[str]:
 def test_retrieve_keeps_instance_order_when_instances_end_in_reverse(tmp_path, monkeypatch):
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     chain = _chain_ids(c)
     turn, ended = _reverse_chain(chain)
     staging = tmp_path / "staging"
@@ -935,13 +962,14 @@ def test_retrieve_keeps_instance_order_when_instances_end_in_reverse(tmp_path, m
 def test_verify_keeps_instance_order_when_instances_end_in_reverse(tmp_path, monkeypatch):
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     chain = _chain_ids(c)
     turn, ended = _reverse_chain(chain)
     staging = tmp_path / "staging"
     staging.mkdir()
     monkeypatch.setattr(A, "_verify_one", lambda inst, i, n, **_: {"ok": True, "n": i} if turn(inst.id) else None)
-    report = A.verify(c, C, staging=staging, run=_Run({}))
+    report = A.verify(c, C, staging=staging, mode="refit", run=_Run({}))
+    assert report["mode"] == "refit"
     assert ended == chain[::-1]
     assert list(report["instances"]) == chain
     assert sorted(json.loads((staging / "verify.json").read_text(encoding="utf-8"))["instances"]) == sorted(chain)
@@ -953,7 +981,7 @@ def test_each_open_data_head_to_head_gets_its_own_cache_folder(tmp_path):
     staging = tmp_path / "staging"
     dirs = []
     for job, ref_id in (("win_probability", "win_probability"), ("pass_completion", "expected_passing")):
-        inst = _cycle1_instance(job)
+        inst = _campaign_instance(job)
         fresh = A._artifact_dir(staging, inst.id)
         fresh.mkdir(parents=True)
         ref = MAN.artifacts[ref_id]
@@ -978,7 +1006,7 @@ def test_adopt_finalizes_the_probe_ids_for_the_wheel_and_the_hub_entry(tmp_path)
         "probe_sample_in_training_folds": {"gradientsports-10502": False},
     }
     (fresh / "metrics.json").write_text(json.dumps(m), encoding="utf-8")
-    A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")  # type: ignore[arg-type]
+    A.adopt(_toy(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")
     wheel = json.loads((root / "silly_kicks/_toy_weights/default/metrics.json").read_text(encoding="utf-8"))
     assert wheel["probe_sample_matches"] == [["gradientsports", "10502"]]
     assert wheel["probe_sample_in_training_folds"] == {"10502": False}
@@ -1057,7 +1085,7 @@ def test_compare_staging_reports_each_instance(tmp_path):
         **same,
         "baseline_run_key": f"cycle1-{_CA[:7]}-match_outcome_dependence-public",
     }
-    assert got["build_territory_ranking_census-public/default"]["census_ok"] is True
+    assert got["build_territory_ranking_census-public/default"]["driver_ok"] is True
     assert list(got) == [
         "xsuccess-public/default",
         "match_outcome_dependence-public/default",
@@ -1172,7 +1200,7 @@ def test_compare_staging_census_is_not_ok(tmp_path, fault):
         doc = json.loads((new / "verify.json").read_text())
         (new / "verify.json").write_text(json.dumps({**doc, "commit": "d" * 40}))
     got = A.compare_staging(_compare_campaign(), staging=new, baselines=[old])
-    assert got["build_territory_ranking_census-public/default"]["census_ok"] is False
+    assert got["build_territory_ranking_census-public/default"]["driver_ok"] is False
 
 
 def test_compare_staging_finds_a_baseline_of_another_campaign(tmp_path):
@@ -1237,7 +1265,7 @@ def test_compare_staging_census_reads_only_the_new_launch(tmp_path):
     one = A.compare_staging(_compare_campaign(), staging=new, baselines=[a])
     two = A.compare_staging(_compare_campaign(), staging=new, baselines=[a, b])
     key = "build_territory_ranking_census-public/default"
-    assert one[key] == two[key] and two[key]["census_ok"] is True
+    assert one[key] == two[key] and two[key]["driver_ok"] is True
 
 
 # ---- one read bound for the whole retrieve (HFU fit-units spec C1) ------------------------------------
@@ -1282,7 +1310,7 @@ def _bound_world(tmp_path: Path):
     from scripts._stages import FileSet, write_result
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     store = _SlowStore(tmp_path / "bucket")
     units = [f"u{i:02d}" for i in range(40)]
     write_result(store.inner, "assemble/g1/_output", FileSet({"metrics.json": b"{}"}))
@@ -1305,7 +1333,7 @@ def _bound_world(tmp_path: Path):
 def _n_instances() -> int:
     from scripts.hf_jobs import campaign as Camp
 
-    return len(Camp.instances(Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml")), C))
+    return len(Camp.instances(Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml")), C))
 
 
 def _records(staging: Path) -> dict:
@@ -1525,7 +1553,7 @@ def _refit_world(tmp_path, monkeypatch, gates: dict):
     committed-model comparison fails, and `_integrity` must not run: refit mode reports one, skips the other."""
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/tf46_refit.toml"))
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/refit.toml"))
     inst = next(
         i for i in Camp.instances(c, C) if (i.job, i.tier, i.variant) == ("xshot_occurrence", "public", "default")
     )
@@ -1542,7 +1570,7 @@ def _refit_world(tmp_path, monkeypatch, gates: dict):
     monkeypatch.setattr(A, "_certify", lambda *a, **k: {"ok": False, "reason": "differs from the committed model"})
     monkeypatch.setattr(A, "load_check", lambda *a, **k: None)
     monkeypatch.setattr(A, "expectation_violations", lambda *a, **k: [])
-    return c, inst, staging
+    return inst, staging
 
 
 @pytest.mark.parametrize(
@@ -1554,9 +1582,9 @@ def _refit_world(tmp_path, monkeypatch, gates: dict):
     ],
 )
 def test_refit_mode_passes_an_arm_on_its_own_acceptance_gates(tmp_path, monkeypatch, gates, ok):
-    c, inst, staging = _refit_world(tmp_path, monkeypatch, gates)
+    inst, staging = _refit_world(tmp_path, monkeypatch, gates)
     row = A._verify_one(
-        inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode=c.mode
+        inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="refit"
     )
     assert row is not None and row["ok"] is ok and "integrity" not in row
     cert = row["certification"]
@@ -1565,7 +1593,7 @@ def test_refit_mode_passes_an_arm_on_its_own_acceptance_gates(tmp_path, monkeypa
 
 
 def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch):
-    _c, inst, staging = _refit_world(tmp_path, monkeypatch, {"enough_usable_folds": True})
+    inst, staging = _refit_world(tmp_path, monkeypatch, {"enough_usable_folds": True})
     with pytest.raises(AssertionError, match="must not run the _integrity"):
         A._verify_one(
             inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="rematerialize"
@@ -1573,14 +1601,14 @@ def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch
 
 
 @pytest.mark.repo_guard
-def test_each_job_of_a_refit_campaign_proves_its_way_to_adopt():
-    """A job of a new refit campaign needs the toy check too (``tests/scripts/_refit_way.py``)."""
+def test_each_trainer_of_a_shipped_model_proves_its_way_to_adopt():
+    """A trainer of a new shipped model needs the toy check too (``tests/scripts/_refit_way.py``)."""
     from tests.scripts._refit_way import refit_instances
 
     modules = {inst.module for _c, inst in refit_instances()}
     tests = [p.read_text(encoding="utf-8") for p in Path("tests/scripts").glob("test_parity_*.py")]
     proven = {m for m in modules for t in tests if f'MODULE = "{m}"' in t and "\n    assert_adoptable(MODULE, " in t}
-    assert len(modules) >= 7 and proven == modules
+    assert len(modules) == 11 and proven == modules
 
 
 def test_the_retention_entry_names_the_data_of_the_next_fit(tmp_path):
@@ -1594,3 +1622,15 @@ def test_the_retention_entry_names_the_data_of_the_next_fit(tmp_path):
     metrics.write_text(json.dumps(toy | {"n_games": 10}), encoding="utf-8")
     (bad,) = A.expectation_violations(a, tmp_path, _record("tc3"), C)
     assert "n_games" in bad
+
+
+def test_a_job_that_read_another_list_is_refused(tmp_path, one_store):
+    a = dataclasses.replace(MAN.artifacts["retention_skillcorner"], dataset="part")
+    metrics = {"n_games": 108, "provider": "skillcorner", "run_commit": C}
+    (tmp_path / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+    read = _record("part")
+    read["token_inputs"]["pool"] = _record("other")["token_inputs"]["extract"]  # a second data set, with its own list
+    assert A.expectation_violations(a, tmp_path, read, C) == []
+    one_store(part=[1])  # the same revision
+    (bad,) = A.expectation_violations(a, tmp_path, read, C)
+    assert "another list of matches of part" in bad

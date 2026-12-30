@@ -108,22 +108,17 @@ def _install(audit: _Audit, monkeypatch) -> None:
 def _toy_lock(data: pathlib.Path, names: set[str]) -> dict[str, dict]:
     """A lock record per toy dataset, measured from the toy tree like `datasets record` measures a staged
     one: the HF in-job path (units from the lock, no file read to enumerate)."""
-    from scripts._driver_sources import staged_flat_refs, staged_pergame_refs
+    from scripts._driver_sources import staged_flat_refs
 
     lock = {}
     for name in names:
-        root = data / name
-        if not root.is_dir():
+        if not (data / name).is_dir():
             continue  # not a staged dataset (open data arrives over HTTP)
-        if (root / "shards").is_dir():
-            refs = staged_flat_refs(data, name)
-            lock[name] = {
-                "generation": refs[0].files[0].split("/")[1],
-                "units": [{"stem": r.stem, "source_provider": r.source_provider} for r in refs],
-            }
-        else:
-            refs = staged_pergame_refs(data, name)
-            lock[name] = {"units": [{"stem": r.stem, "source_provider": r.source_provider} for r in refs]}
+        refs = staged_flat_refs(data, name)
+        lock[name] = {
+            "generation": refs[0].files[0].split("/")[1],
+            "units": [{"stem": r.stem, "source_provider": r.source_provider} for r in refs],
+        }
     return lock
 
 

@@ -75,7 +75,7 @@ def test_the_checker_catches_a_wrong_commit_and_a_wrong_expectation():
 
 def test_observed_fields_never_feed_an_expectation():
     """INV-9: no expectation key may name an observed field."""
-    observed_keys = {"sha256", "metrics_summary", "env", "campaign", "adopted_at"}
+    observed_keys = {"sha256", "metrics_summary", "env", "campaign", "mode", "adopted_at"}
     for a in MAN.artifacts.values():
         assert not ({k.partition(":")[2].split(".")[0] for k in a.expect} & observed_keys), a.id
 

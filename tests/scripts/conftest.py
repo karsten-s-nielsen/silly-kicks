@@ -5,6 +5,8 @@ pyproject sets ``pythonpath = [".", "tests"]``; the script modules (``_corpus``,
 the global config is untouched.
 """
 
+import functools
+import json
 import sys
 from pathlib import Path
 
@@ -31,6 +33,39 @@ def _empty_write_journal():
     _write_confirm.clear()
     yield
     _write_confirm.clear()
+
+
+@pytest.fixture
+def one_store(tmp_path, monkeypatch):
+    """A declaration and a lock with one store of three matches and its selections ``part`` and ``other``. The value
+    writes the lock again with another list: ``one_store(part=[1])``."""
+    from scripts._driver_sources import stems_sha256
+    from scripts.hf_jobs import datasets as D
+
+    toml, lock_path = tmp_path / "datasets.toml", tmp_path / "datasets.lock.json"
+    ids = 'raw = "restricted"\nprovenance = "extended"\n'
+    text = f'[datasets.store]\nrepo = "o/store"\nkind = "flat_tc3"\naccess = "mount"\nread_concurrency = 4\n{ids}'
+    text += "".join(f'[datasets.{n}]\nof = "store"\n{ids}' for n in ("part", "other"))
+    toml.write_text(text, encoding="utf-8")
+    units = [{"stem": f"skillcorner__{i}", "source_provider": "skillcorner", "game": str(i)} for i in (1, 2, 3)]
+
+    def write(**lists):
+        same = {"identity": {}, "public_ids": None, "recorded_at": "then"}
+        lock: dict = {
+            "store": same
+            | {"repo": "o/store", "revision": "a" * 40, "kind": "flat_tc3", "generation": "g", "home_teams": True}
+            | {"units": units, "n_units": 3, "provider_id_kinds": {"skillcorner": "str"}}
+        }
+        for name, ids in ({"part": [1, 2], "other": [2, 3]} | lists).items():
+            stems = [f"skillcorner__{i}" for i in ids]
+            own = {"of": "store", "stems": stems, "n_units": len(ids), "stems_sha256": stems_sha256(stems)}
+            lock[name] = same | own
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+
+    write()
+    monkeypatch.setattr(D, "DECLARED", toml)
+    monkeypatch.setattr(D, "locked", functools.partial(D.locked, path=lock_path))
+    return write
 
 
 _GK = 22  # goalkick type_id

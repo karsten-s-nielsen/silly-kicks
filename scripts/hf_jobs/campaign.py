@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from collections.abc import Iterable, Mapping
@@ -80,11 +81,7 @@ class Campaign:
     #: the default is the org's 100 GB, the smaller one. The headroom is two campaigns and a margin.
     storage_limit_bytes: int = 100_000_000_000
     storage_headroom_bytes: int = 20_000_000_000
-    #: How `verify` judges an instance (ADR-130): ``rematerialize`` (the fresh run must reproduce the committed
-    #: model: the `_integrity` check) or ``refit`` (new data replaces the model on purpose: each arm passes on its
-    #: own acceptance gates, and the comparison with the committed model is reported, not gated).
-    mode: str = "rematerialize"
-    #: The ``--jobs`` names this campaign was narrowed to (sorted), or None for the whole file (ADR-128 amendment).
+    #: The fits this campaign was narrowed to (``job-tier/variant``, sorted), or None for the whole file (ADR-128).
     selection: tuple[str, ...] | None = None
 
     def mount_cap_for(self, dataset: str) -> int:
@@ -130,6 +127,7 @@ def _job_arms(path: pathlib.Path, j: Mapping[str, Any]) -> tuple[str, ...] | Non
 
 def load_campaign(path: str | pathlib.Path) -> Campaign:
     from scripts._toml import load_toml
+    from scripts.hf_jobs.datasets import declared
 
     path = pathlib.Path(path)
     raw = load_toml(path)
@@ -147,9 +145,14 @@ def load_campaign(path: str | pathlib.Path) -> Campaign:
         for j in raw.get("jobs", [])
     )
     defaults = Campaign.__dataclass_fields__
-    mode = str(c.get("mode", defaults["mode"].default))
-    if mode not in ("rematerialize", "refit"):
-        raise ValueError(f"{path}: campaign mode {mode!r} is not one of rematerialize, refit")
+    if "mode" in c:  # one file serves both: the mode is a choice of the `verify` command (ADR-130)
+        raise ValueError(f"{path}: `mode` is no setting of a campaign file; give it to `verify` (--mode)")
+    limits = {str(k): int(v) for k, v in (c.get("mount_cap_by_dataset") or {}).items()}
+    if limits:
+        sets = declared()
+        mounted = sorted({sets[n].store for job in jobs for n in job.datasets})
+        if wrong := sorted(set(limits) - set(mounted)):  # such a limit would hold back nothing
+            raise ValueError(f"{path}: mount_cap_by_dataset names {wrong}; the jobs of the file mount {mounted}")
     return Campaign(
         name=c["name"],
         bucket=c["bucket"],
@@ -161,7 +164,7 @@ def load_campaign(path: str | pathlib.Path) -> Campaign:
         units_per_job=int(c.get("units_per_job", defaults["units_per_job"].default)),
         max_shards=int(c.get("max_shards", defaults["max_shards"].default)),
         mount_cap=int(c.get("mount_cap", defaults["mount_cap"].default)),
-        mount_cap_by_dataset={str(k): int(v) for k, v in (c.get("mount_cap_by_dataset") or {}).items()},
+        mount_cap_by_dataset=limits,
         mount_fault_budget=int(c.get("mount_fault_budget", defaults["mount_fault_budget"].default)),
         launch_batch=int(c.get("launch_batch", defaults["launch_batch"].default)),
         backoff_max_s=float(c.get("backoff_max_s", defaults["backoff_max_s"].default)),
@@ -169,21 +172,29 @@ def load_campaign(path: str | pathlib.Path) -> Campaign:
         units_per_job_by_stage={str(k): int(v) for k, v in (c.get("units_per_job_by_stage") or {}).items()},
         storage_limit_bytes=int(c.get("storage_limit_bytes", defaults["storage_limit_bytes"].default)),
         storage_headroom_bytes=int(c.get("storage_headroom_bytes", defaults["storage_headroom_bytes"].default)),
-        mode=mode,
     )
 
 
 def select_jobs(c: Campaign, value: str) -> Campaign:
-    """The campaign narrowed to the jobs that ``--jobs`` names (every tier of a name), in file order (ADR-128).
+    """The campaign narrowed to the fits that ``--jobs`` names, in file order (ADR-128). ``value`` is ``all``, or parts
+    with a comma between them: ``job``, ``job-tier`` or ``job-tier/variant``, as `compare` and the stores name a fit.
 
-    An unknown, empty or repeated name is refused, so an empty or mistyped value can never launch the whole file.
-    Each selected instance keeps its id, run key, store and arguments: they depend on the job, never on the
+    An unknown or empty part is refused, and so are two parts that take one fit: a mistyped value never launches the
+    whole file. Each selected instance keeps its id, run key, store and arguments: they depend on the fit, never on the
     selection."""
-    names = value.split(",")
-    known = sorted({j.job for j in c.jobs})
-    if not value or "" in names or len(set(names)) != len(names) or not set(names) <= set(known):
-        raise ValueError(f"--jobs {value!r}: give distinct job names of {c.name}, comma-separated (known: {known})")
-    return dataclasses.replace(c, jobs=tuple(j for j in c.jobs if j.job in names), selection=tuple(sorted(names)))
+    if value == "all":
+        return c
+    fits = {f"{j.job}-{j.tier}/{v}": (j, v) for j in c.jobs for v in j.variants}
+    taken: list[str] = []
+    for part in value.split(","):
+        got = [f for f, (j, _v) in fits.items() if part in (j.job, f"{j.job}-{j.tier}", f)]
+        if not got or set(got) & set(taken):
+            why = "takes a fit twice" if got else "names no fit"
+            raise ValueError(f"--jobs {value!r}: {part!r} {why}. `all`, or parts of {c.name}: {', '.join(fits)}")
+        taken += got
+    chosen = ((j, tuple(v for v in j.variants if f"{j.job}-{j.tier}/{v}" in taken)) for j in c.jobs)
+    jobs = tuple(dataclasses.replace(j, variants=variants) for j, variants in chosen if variants)
+    return dataclasses.replace(c, jobs=jobs, selection=tuple(sorted(taken)))
 
 
 def run_key(c: Campaign, commit: str, job: str, tier: str, *, replica: int | None = None) -> str:
@@ -196,11 +207,9 @@ def _mounts(names: Iterable[str | None]) -> tuple[Any, ...]:
     from scripts.hf_jobs.datasets import declared, locked
     from scripts.hf_jobs.launch import DatasetMount
 
-    out = []
-    for name in names:
-        if name is None:
-            continue
-        d, rec = declared()[name], locked(name)
+    sets, out = declared(), []
+    for name in dict.fromkeys(sets[n].store for n in names if n is not None):  # one mount for one repository
+        d, rec = sets[name], locked(name)
         snap = rec.get("snapshot")  # an open dataset mounts its staged snapshot once it is recorded
         cap = d.read_concurrency if (d.access == "mount" or snap) else None
         out.append(
@@ -381,7 +390,7 @@ def cmd_preflight(c: Campaign, commit: str, *, api: Any) -> dict:
             ),
         ]
     )
-    report = preflight.assemble_report(c.name, commit, c.sha256, checks, jobs=c.selection)
+    report = preflight.assemble_report(c.name, commit, c.sha256, checks, selection=c.selection)
     BucketStore(c.bucket, "", api=api).upload_bytes(
         preflight.report_rel(c.name, commit, c.selection), json.dumps(report, indent=2).encode("utf-8")
     )
@@ -428,9 +437,11 @@ def cmd_cancel(c: Campaign, commit: str, *, api: Any) -> list[str]:
     from scripts.hf_jobs import launch as launcher
 
     ids = []
+    chosen = None if c.selection is None else {(i.run_key, i.variant) for i in instances(c, commit)}
     for info in launcher.jobs_for(api, campaign=c.name, commit=commit):
-        if c.selection is not None and dict(info.labels or {}).get("job") not in c.selection:
-            continue  # a selection cancels its own jobs only; without one, every job of the commit
+        lab = dict(info.labels or {})
+        if chosen is not None and (re.sub(r"-r\d+$", "", lab.get("run_key", "")), lab.get("variant")) not in chosen:
+            continue  # a selection cancels the jobs of its own fits, each replica; `all`, every job of the commit
         if str(getattr(getattr(info, "status", None), "stage", "")) not in launcher.TERMINAL:
             print(f"cancel {info.id} {dict(info.labels or {})}", file=sys.stderr)
             api.cancel_job(job_id=info.id)

@@ -1,7 +1,5 @@
 {
   "corners": {
-    "generation": "9547eedd116d4b17",
-    "home_teams": true,
     "identity": {
       "flat": {
         "corpus_match_ids_sha256": "a7ede51f285b60cef8d8228d49a205f02dbdd4f6b22d88808640bc6e85b101ed",
@@ -12,13 +10,8 @@
         "corpus_n_matches": 1229
       }
     },
-    "kind": "flat_tc3",
     "n_units": 1229,
-    "provider_id_kinds": {
-      "idsse": "str",
-      "skillcorner": "str",
-      "statsbomb": "str"
-    },
+    "of": "tracking",
     "public_ids": [
       [
         "idsse",
@@ -129,10 +122,2852 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-29T10:49:13+00:00",
-    "repo": "karstenskyt/hf-refit-corners",
-    "revision": "4ee4f0e3b8cbfaba0a05f649629d6797bf572a2e",
+    "recorded_at": "2026-12-29T23:59:04+00:00",
+    "stems": [
+      "idsse__DFL-MAT-J03WMX",
+      "idsse__DFL-MAT-J03WN1",
+      "idsse__DFL-MAT-J03WOH",
+      "idsse__DFL-MAT-J03WOY",
+      "idsse__DFL-MAT-J03WPY",
+      "idsse__DFL-MAT-J03WQQ",
+      "idsse__DFL-MAT-J03WR9",
+      "skillcorner__1021404",
+      "skillcorner__1036527",
+      "skillcorner__1048195",
+      "skillcorner__1064327",
+      "skillcorner__1096879",
+      "skillcorner__1103734",
+      "skillcorner__1114154",
+      "skillcorner__1121546",
+      "skillcorner__1129394",
+      "skillcorner__1137151",
+      "skillcorner__1146865",
+      "skillcorner__1184210",
+      "skillcorner__1193411",
+      "skillcorner__1204769",
+      "skillcorner__1227667",
+      "skillcorner__1234494",
+      "skillcorner__1242274",
+      "skillcorner__1281971",
+      "skillcorner__1287842",
+      "skillcorner__1301584",
+      "skillcorner__1307205",
+      "skillcorner__1314538",
+      "skillcorner__1320692",
+      "skillcorner__1340201",
+      "skillcorner__1365685",
+      "skillcorner__1374493",
+      "skillcorner__1380976",
+      "skillcorner__1385604",
+      "skillcorner__1392898",
+      "skillcorner__1397483",
+      "skillcorner__1404020",
+      "skillcorner__1414465",
+      "skillcorner__1422928",
+      "skillcorner__1429036",
+      "skillcorner__1434991",
+      "skillcorner__1443283",
+      "skillcorner__1463749",
+      "skillcorner__1481937",
+      "skillcorner__1486704",
+      "skillcorner__1492545",
+      "skillcorner__1498966",
+      "skillcorner__1506182",
+      "skillcorner__1512139",
+      "skillcorner__1517179",
+      "skillcorner__1524305",
+      "skillcorner__1528510",
+      "skillcorner__1534700",
+      "skillcorner__1543050",
+      "skillcorner__1552423",
+      "skillcorner__1562415",
+      "skillcorner__1650385",
+      "skillcorner__1650961",
+      "skillcorner__1651700",
+      "skillcorner__1651701",
+      "skillcorner__1651702",
+      "skillcorner__1651703",
+      "skillcorner__1653146",
+      "skillcorner__1654689",
+      "skillcorner__1654741",
+      "skillcorner__1657085",
+      "skillcorner__1666058",
+      "skillcorner__1666917",
+      "skillcorner__1666918",
+      "skillcorner__1666919",
+      "skillcorner__1666920",
+      "skillcorner__1666921",
+      "skillcorner__1666922",
+      "skillcorner__1668692",
+      "skillcorner__1669552",
+      "skillcorner__1669604",
+      "skillcorner__1669605",
+      "skillcorner__1677766",
+      "skillcorner__1680834",
+      "skillcorner__1680836",
+      "skillcorner__1680837",
+      "skillcorner__1681563",
+      "skillcorner__1681564",
+      "skillcorner__1681565",
+      "skillcorner__1681566",
+      "skillcorner__1683027",
+      "skillcorner__1683028",
+      "skillcorner__1683029",
+      "skillcorner__1683776",
+      "skillcorner__1711918",
+      "skillcorner__1711920",
+      "skillcorner__1711921",
+      "skillcorner__1712797",
+      "skillcorner__1712846",
+      "skillcorner__1712847",
+      "skillcorner__1712849",
+      "skillcorner__1712850",
+      "skillcorner__1715919",
+      "skillcorner__1715920",
+      "skillcorner__1720493",
+      "skillcorner__1729513",
+      "skillcorner__1729514",
+      "skillcorner__1729515",
+      "skillcorner__1729516",
+      "skillcorner__1729517",
+      "skillcorner__1729518",
+      "skillcorner__1729520",
+      "skillcorner__1730478",
+      "skillcorner__1730528",
+      "skillcorner__1732598",
+      "skillcorner__1732599",
+      "skillcorner__1738618",
+      "skillcorner__1747407",
+      "skillcorner__1747409",
+      "skillcorner__1747410",
+      "skillcorner__1747411",
+      "skillcorner__1747412",
+      "skillcorner__1748494",
+      "skillcorner__1748495",
+      "skillcorner__1750708",
+      "skillcorner__1751820",
+      "skillcorner__1751837",
+      "skillcorner__1755069",
+      "skillcorner__1759946",
+      "skillcorner__1766002",
+      "skillcorner__1766915",
+      "skillcorner__1766988",
+      "skillcorner__1766989",
+      "skillcorner__1766990",
+      "skillcorner__1766991",
+      "skillcorner__1766992",
+      "skillcorner__1766993",
+      "skillcorner__1770288",
+      "skillcorner__1770289",
+      "skillcorner__1770290",
+      "skillcorner__1799222",
+      "skillcorner__1799223",
+      "skillcorner__1800127",
+      "skillcorner__1800187",
+      "skillcorner__1800188",
+      "skillcorner__1800190",
+      "skillcorner__1800191",
+      "skillcorner__1802141",
+      "skillcorner__1803128",
+      "skillcorner__1806021",
+      "skillcorner__1807855",
+      "skillcorner__1815119",
+      "skillcorner__1816744",
+      "skillcorner__1816810",
+      "skillcorner__1816811",
+      "skillcorner__1816812",
+      "skillcorner__1816813",
+      "skillcorner__1817721",
+      "skillcorner__1819620",
+      "skillcorner__1819621",
+      "skillcorner__1819622",
+      "skillcorner__1819623",
+      "skillcorner__1832248",
+      "skillcorner__1832948",
+      "skillcorner__1832949",
+      "skillcorner__1832950",
+      "skillcorner__1832951",
+      "skillcorner__1832952",
+      "skillcorner__1832953",
+      "skillcorner__1834552",
+      "skillcorner__1835431",
+      "skillcorner__1837900",
+      "skillcorner__1839445",
+      "skillcorner__1846846",
+      "skillcorner__1846872",
+      "skillcorner__1846874",
+      "skillcorner__1846875",
+      "skillcorner__1847630",
+      "skillcorner__1847631",
+      "skillcorner__1849276",
+      "skillcorner__1849277",
+      "skillcorner__1849278",
+      "skillcorner__1849279",
+      "skillcorner__1873885",
+      "skillcorner__1873886",
+      "skillcorner__1873888",
+      "skillcorner__1873889",
+      "skillcorner__1873890",
+      "skillcorner__1874553",
+      "skillcorner__1874584",
+      "skillcorner__1874585",
+      "skillcorner__1876077",
+      "skillcorner__1876099",
+      "skillcorner__1876897",
+      "skillcorner__1879054",
+      "skillcorner__1882238",
+      "skillcorner__1886347",
+      "skillcorner__1886376",
+      "skillcorner__1887116",
+      "skillcorner__1887117",
+      "skillcorner__1887118",
+      "skillcorner__1887119",
+      "skillcorner__1887120",
+      "skillcorner__1888593",
+      "skillcorner__1889287",
+      "skillcorner__1889313",
+      "skillcorner__1889314",
+      "skillcorner__1889315",
+      "skillcorner__1893580",
+      "skillcorner__1893581",
+      "skillcorner__1895402",
+      "skillcorner__1895412",
+      "skillcorner__1895413",
+      "skillcorner__1895414",
+      "skillcorner__1895415",
+      "skillcorner__1895416",
+      "skillcorner__1895417",
+      "skillcorner__1897172",
+      "skillcorner__1897173",
+      "skillcorner__1899585",
+      "skillcorner__1900259",
+      "skillcorner__1900295",
+      "skillcorner__1900296",
+      "skillcorner__1900297",
+      "skillcorner__1900298",
+      "skillcorner__1901785",
+      "skillcorner__1901786",
+      "skillcorner__1902568",
+      "skillcorner__1903346",
+      "skillcorner__1904770",
+      "skillcorner__1906819",
+      "skillcorner__1912994",
+      "skillcorner__1912995",
+      "skillcorner__1912997",
+      "skillcorner__1912998",
+      "skillcorner__1913641",
+      "skillcorner__1915033",
+      "skillcorner__1915034",
+      "skillcorner__1915753",
+      "skillcorner__1915754",
+      "skillcorner__1917682",
+      "skillcorner__1925299",
+      "skillcorner__1925317",
+      "skillcorner__1925318",
+      "skillcorner__1925974",
+      "skillcorner__1925975",
+      "skillcorner__1925976",
+      "skillcorner__1927275",
+      "skillcorner__1927291",
+      "skillcorner__1927292",
+      "skillcorner__1927293",
+      "skillcorner__1927294",
+      "skillcorner__1927295",
+      "skillcorner__1927964",
+      "skillcorner__1934145",
+      "skillcorner__1934146",
+      "skillcorner__1934147",
+      "skillcorner__1934150",
+      "skillcorner__1934786",
+      "skillcorner__1934787",
+      "skillcorner__1934788",
+      "skillcorner__1934789",
+      "skillcorner__1936645",
+      "skillcorner__1936646",
+      "skillcorner__1939711",
+      "skillcorner__1939712",
+      "skillcorner__1939713",
+      "skillcorner__1939714",
+      "skillcorner__1939715",
+      "skillcorner__1939716",
+      "skillcorner__1941550",
+      "skillcorner__1941551",
+      "skillcorner__1941552",
+      "skillcorner__1945190",
+      "skillcorner__1948187",
+      "skillcorner__1949357",
+      "skillcorner__1949358",
+      "skillcorner__1949360",
+      "skillcorner__1949361",
+      "skillcorner__1949362",
+      "skillcorner__1949363",
+      "skillcorner__1951174",
+      "skillcorner__1951175",
+      "skillcorner__1951807",
+      "skillcorner__1953619",
+      "skillcorner__1953632",
+      "skillcorner__1959846",
+      "skillcorner__1966655",
+      "skillcorner__1967223",
+      "skillcorner__1967224",
+      "skillcorner__1967225",
+      "skillcorner__1968372",
+      "skillcorner__1968373",
+      "skillcorner__1968374",
+      "skillcorner__1968375",
+      "skillcorner__1969492",
+      "skillcorner__1970055",
+      "skillcorner__1972418",
+      "skillcorner__1972420",
+      "skillcorner__1972421",
+      "skillcorner__1972422",
+      "skillcorner__1974368",
+      "skillcorner__1974369",
+      "skillcorner__1974370",
+      "skillcorner__1974371",
+      "skillcorner__1974997",
+      "skillcorner__1976820",
+      "skillcorner__1980444",
+      "skillcorner__1985247",
+      "skillcorner__1985287",
+      "skillcorner__1985288",
+      "skillcorner__1985289",
+      "skillcorner__1985290",
+      "skillcorner__1985291",
+      "skillcorner__1985292",
+      "skillcorner__1986691",
+      "skillcorner__1986707",
+      "skillcorner__1986708",
+      "skillcorner__1986709",
+      "skillcorner__1987415",
+      "skillcorner__1992355",
+      "skillcorner__1996435",
+      "skillcorner__1996436",
+      "skillcorner__1997065",
+      "skillcorner__1997066",
+      "skillcorner__1997067",
+      "skillcorner__1997068",
+      "skillcorner__1997707",
+      "skillcorner__1997729",
+      "skillcorner__1999189",
+      "skillcorner__1999190",
+      "skillcorner__1999191",
+      "skillcorner__1999980",
+      "skillcorner__2001338",
+      "skillcorner__2002290",
+      "skillcorner__2002870",
+      "skillcorner__2003007",
+      "skillcorner__2003157",
+      "skillcorner__2003226",
+      "skillcorner__2003245",
+      "skillcorner__2003325",
+      "skillcorner__2003326",
+      "skillcorner__2003327",
+      "skillcorner__2003328",
+      "skillcorner__2003329",
+      "skillcorner__2003330",
+      "skillcorner__2003492",
+      "skillcorner__2003493",
+      "skillcorner__2003902",
+      "skillcorner__2003931",
+      "skillcorner__2004054",
+      "skillcorner__2004167",
+      "skillcorner__2004168",
+      "skillcorner__2004170",
+      "skillcorner__2004171",
+      "skillcorner__2004172",
+      "skillcorner__2004173",
+      "skillcorner__2004424",
+      "skillcorner__2004437",
+      "skillcorner__2004438",
+      "skillcorner__2004875",
+      "skillcorner__2004876",
+      "skillcorner__2004877",
+      "skillcorner__2004878",
+      "skillcorner__2004973",
+      "skillcorner__2004974",
+      "skillcorner__2005040",
+      "skillcorner__2005041",
+      "skillcorner__2005042",
+      "skillcorner__2005099",
+      "skillcorner__2005298",
+      "skillcorner__2005893",
+      "skillcorner__2006229",
+      "skillcorner__2006304",
+      "skillcorner__2006363",
+      "skillcorner__2006396",
+      "skillcorner__2006397",
+      "skillcorner__2006398",
+      "skillcorner__2006400",
+      "skillcorner__2006572",
+      "skillcorner__2006584",
+      "skillcorner__2006585",
+      "skillcorner__2006586",
+      "skillcorner__2006857",
+      "skillcorner__2007191",
+      "skillcorner__2007448",
+      "skillcorner__2007481",
+      "skillcorner__2007482",
+      "skillcorner__2007483",
+      "skillcorner__2007484",
+      "skillcorner__2007530",
+      "skillcorner__2007558",
+      "skillcorner__2007721",
+      "skillcorner__2007736",
+      "skillcorner__2007737",
+      "skillcorner__2007863",
+      "skillcorner__2008992",
+      "skillcorner__2009693",
+      "skillcorner__2009694",
+      "skillcorner__2009695",
+      "skillcorner__2009783",
+      "skillcorner__2009784",
+      "skillcorner__2009785",
+      "skillcorner__2009786",
+      "skillcorner__2009787",
+      "skillcorner__2009828",
+      "skillcorner__2009901",
+      "skillcorner__2010085",
+      "skillcorner__2010130",
+      "skillcorner__2010150",
+      "skillcorner__2010151",
+      "skillcorner__2010152",
+      "skillcorner__2010153",
+      "skillcorner__2010154",
+      "skillcorner__2010323",
+      "skillcorner__2010324",
+      "skillcorner__2010325",
+      "skillcorner__2010414",
+      "skillcorner__2010636",
+      "skillcorner__2010755",
+      "skillcorner__2011166",
+      "skillcorner__2011202",
+      "skillcorner__2011203",
+      "skillcorner__2011204",
+      "skillcorner__2011205",
+      "skillcorner__2011367",
+      "skillcorner__2011368",
+      "skillcorner__2011428",
+      "skillcorner__2011442",
+      "skillcorner__2011443",
+      "skillcorner__2011600",
+      "skillcorner__2011844",
+      "skillcorner__2012175",
+      "skillcorner__2012176",
+      "skillcorner__2012232",
+      "skillcorner__2012233",
+      "skillcorner__2012369",
+      "skillcorner__2012370",
+      "skillcorner__2012371",
+      "skillcorner__2012372",
+      "skillcorner__2012431",
+      "skillcorner__2012598",
+      "skillcorner__2012757",
+      "skillcorner__2012892",
+      "skillcorner__2012907",
+      "skillcorner__2013340",
+      "skillcorner__2013341",
+      "skillcorner__2013342",
+      "skillcorner__2013343",
+      "skillcorner__2013344",
+      "skillcorner__2013551",
+      "skillcorner__2013552",
+      "skillcorner__2013725",
+      "skillcorner__2014169",
+      "skillcorner__2014723",
+      "skillcorner__2014780",
+      "skillcorner__2014830",
+      "skillcorner__2014831",
+      "skillcorner__2014832",
+      "skillcorner__2014987",
+      "skillcorner__2014999",
+      "skillcorner__2015000",
+      "skillcorner__2015001",
+      "skillcorner__2015068",
+      "skillcorner__2015213",
+      "skillcorner__2015490",
+      "skillcorner__2016236",
+      "skillcorner__2016341",
+      "skillcorner__2016342",
+      "skillcorner__2016343",
+      "skillcorner__2016344",
+      "skillcorner__2016345",
+      "skillcorner__2016514",
+      "skillcorner__2016515",
+      "skillcorner__2016516",
+      "skillcorner__2016626",
+      "skillcorner__2016627",
+      "skillcorner__2017367",
+      "skillcorner__2017368",
+      "skillcorner__2017461",
+      "skillcorner__2017616",
+      "skillcorner__2017698",
+      "skillcorner__2017699",
+      "skillcorner__2017700",
+      "skillcorner__2017701",
+      "skillcorner__2017924",
+      "skillcorner__2018120",
+      "skillcorner__2018121",
+      "skillcorner__2018571",
+      "skillcorner__2018572",
+      "skillcorner__2018573",
+      "skillcorner__2018574",
+      "skillcorner__2018575",
+      "skillcorner__2018576",
+      "skillcorner__2018577",
+      "skillcorner__2018578",
+      "skillcorner__2018579",
+      "skillcorner__2018580",
+      "skillcorner__2026945",
+      "skillcorner__2027013",
+      "skillcorner__2027014",
+      "skillcorner__2027015",
+      "skillcorner__2027016",
+      "skillcorner__2027017",
+      "skillcorner__2027260",
+      "skillcorner__2027261",
+      "skillcorner__2027262",
+      "skillcorner__2027452",
+      "skillcorner__2027844",
+      "skillcorner__2027891",
+      "skillcorner__2027986",
+      "skillcorner__2027987",
+      "skillcorner__2027988",
+      "skillcorner__2027989",
+      "skillcorner__2028131",
+      "skillcorner__2028132",
+      "skillcorner__2028260",
+      "skillcorner__2028399",
+      "skillcorner__2028866",
+      "skillcorner__2028867",
+      "skillcorner__2028868",
+      "skillcorner__2028869",
+      "skillcorner__2028870",
+      "skillcorner__2028871",
+      "skillcorner__2029028",
+      "skillcorner__2029029",
+      "skillcorner__2029130",
+      "skillcorner__2029131",
+      "skillcorner__2030623",
+      "skillcorner__2030624",
+      "skillcorner__2030625",
+      "skillcorner__2030626",
+      "skillcorner__2030627",
+      "skillcorner__2030628",
+      "skillcorner__2030721",
+      "skillcorner__2030817",
+      "skillcorner__2030994",
+      "skillcorner__2031025",
+      "skillcorner__2031614",
+      "skillcorner__2031615",
+      "skillcorner__2031616",
+      "skillcorner__2031617",
+      "skillcorner__2031618",
+      "skillcorner__2031619",
+      "skillcorner__2031620",
+      "skillcorner__2031622",
+      "skillcorner__2031623",
+      "skillcorner__2031624",
+      "skillcorner__2031625",
+      "skillcorner__2031724",
+      "skillcorner__2031733",
+      "skillcorner__2031734",
+      "skillcorner__2031735",
+      "skillcorner__2031736",
+      "skillcorner__2031737",
+      "skillcorner__2031886",
+      "skillcorner__2031917",
+      "skillcorner__2031918",
+      "skillcorner__2031981",
+      "skillcorner__2031982",
+      "skillcorner__2031983",
+      "skillcorner__2032158",
+      "skillcorner__2032217",
+      "skillcorner__2032267",
+      "skillcorner__2032301",
+      "skillcorner__2033171",
+      "skillcorner__2033172",
+      "skillcorner__2033227",
+      "skillcorner__2033228",
+      "skillcorner__2033229",
+      "skillcorner__2033298",
+      "skillcorner__2033328",
+      "skillcorner__2033480",
+      "skillcorner__2033579",
+      "skillcorner__2033815",
+      "skillcorner__2034162",
+      "skillcorner__2034163",
+      "skillcorner__2034189",
+      "skillcorner__2034190",
+      "skillcorner__2034191",
+      "skillcorner__2034192",
+      "skillcorner__2034193",
+      "skillcorner__2034194",
+      "skillcorner__2034195",
+      "skillcorner__2034374",
+      "skillcorner__2034375",
+      "skillcorner__2034405",
+      "skillcorner__2034407",
+      "skillcorner__2034408",
+      "skillcorner__2034409",
+      "skillcorner__2034410",
+      "skillcorner__2034413",
+      "skillcorner__2034619",
+      "skillcorner__2034747",
+      "skillcorner__2034748",
+      "skillcorner__2034749",
+      "skillcorner__2034806",
+      "skillcorner__2035056",
+      "skillcorner__2035057",
+      "skillcorner__2035058",
+      "skillcorner__2035059",
+      "skillcorner__2035088",
+      "skillcorner__2036528",
+      "skillcorner__2036597",
+      "skillcorner__2036598",
+      "skillcorner__2036599",
+      "skillcorner__2036600",
+      "skillcorner__2036601",
+      "skillcorner__2036602",
+      "skillcorner__2036834",
+      "skillcorner__2036882",
+      "skillcorner__2037124",
+      "skillcorner__2037202",
+      "skillcorner__2037203",
+      "skillcorner__2037218",
+      "skillcorner__2037219",
+      "skillcorner__2037221",
+      "skillcorner__2037222",
+      "skillcorner__2037253",
+      "skillcorner__2037254",
+      "skillcorner__2037362",
+      "skillcorner__2037363",
+      "skillcorner__2037376",
+      "skillcorner__2037377",
+      "skillcorner__2037378",
+      "skillcorner__2037380",
+      "skillcorner__2037381",
+      "skillcorner__2037382",
+      "skillcorner__2037572",
+      "skillcorner__2037681",
+      "skillcorner__2037682",
+      "skillcorner__2037750",
+      "skillcorner__2037791",
+      "skillcorner__2037992",
+      "skillcorner__2038034",
+      "skillcorner__2038035",
+      "skillcorner__2038036",
+      "skillcorner__2038080",
+      "skillcorner__2039197",
+      "skillcorner__2039198",
+      "skillcorner__2039199",
+      "skillcorner__2039200",
+      "skillcorner__2039201",
+      "skillcorner__2039256",
+      "skillcorner__2039257",
+      "skillcorner__2039438",
+      "skillcorner__2039546",
+      "skillcorner__2039871",
+      "skillcorner__2040020",
+      "skillcorner__2040021",
+      "skillcorner__2040050",
+      "skillcorner__2040051",
+      "skillcorner__2040052",
+      "skillcorner__2040053",
+      "skillcorner__2040054",
+      "skillcorner__2040099",
+      "skillcorner__2040100",
+      "skillcorner__2040167",
+      "skillcorner__2040168",
+      "skillcorner__2040195",
+      "skillcorner__2040196",
+      "skillcorner__2040197",
+      "skillcorner__2040242",
+      "skillcorner__2040243",
+      "skillcorner__2040244",
+      "skillcorner__2040245",
+      "skillcorner__2040623",
+      "skillcorner__2040624",
+      "skillcorner__2040698",
+      "skillcorner__2040699",
+      "skillcorner__2040762",
+      "skillcorner__2040951",
+      "skillcorner__2040952",
+      "skillcorner__2040953",
+      "skillcorner__2040954",
+      "skillcorner__2041020",
+      "skillcorner__2044418",
+      "skillcorner__2044419",
+      "skillcorner__2044490",
+      "skillcorner__2044491",
+      "skillcorner__2044492",
+      "skillcorner__2044493",
+      "skillcorner__2044494",
+      "skillcorner__2044756",
+      "skillcorner__2044757",
+      "skillcorner__2045034",
+      "skillcorner__2045094",
+      "skillcorner__2045095",
+      "skillcorner__2045105",
+      "skillcorner__2045106",
+      "skillcorner__2045107",
+      "skillcorner__2045108",
+      "skillcorner__2045140",
+      "skillcorner__2045142",
+      "skillcorner__2045174",
+      "skillcorner__2045193",
+      "skillcorner__2045204",
+      "skillcorner__2045205",
+      "skillcorner__2045206",
+      "skillcorner__2045207",
+      "skillcorner__2045222",
+      "skillcorner__2045223",
+      "skillcorner__2045224",
+      "skillcorner__2045225",
+      "skillcorner__2045531",
+      "skillcorner__2045532",
+      "skillcorner__2045533",
+      "skillcorner__2045534",
+      "skillcorner__2045580",
+      "skillcorner__2046064",
+      "skillcorner__2046065",
+      "skillcorner__2046067",
+      "skillcorner__2046068",
+      "skillcorner__2046148",
+      "skillcorner__2046464",
+      "skillcorner__2046465",
+      "skillcorner__2046536",
+      "skillcorner__2046537",
+      "skillcorner__2046538",
+      "skillcorner__2046539",
+      "skillcorner__2046540",
+      "skillcorner__2046541",
+      "skillcorner__2046629",
+      "skillcorner__2046754",
+      "skillcorner__2046823",
+      "skillcorner__2046824",
+      "skillcorner__2046825",
+      "skillcorner__2046826",
+      "skillcorner__2046827",
+      "skillcorner__2046875",
+      "skillcorner__2046979",
+      "skillcorner__2047040",
+      "skillcorner__2047254",
+      "skillcorner__2047348",
+      "skillcorner__2047349",
+      "skillcorner__2047359",
+      "skillcorner__2047360",
+      "skillcorner__2047361",
+      "skillcorner__2047362",
+      "skillcorner__2047363",
+      "skillcorner__2047396",
+      "skillcorner__2047397",
+      "skillcorner__2047418",
+      "skillcorner__2047419",
+      "skillcorner__2047661",
+      "skillcorner__2047710",
+      "skillcorner__2047711",
+      "skillcorner__2047749",
+      "skillcorner__2047836",
+      "skillcorner__2047837",
+      "skillcorner__2047838",
+      "skillcorner__2047839",
+      "skillcorner__2047869",
+      "skillcorner__2047986",
+      "skillcorner__2048208",
+      "skillcorner__2048209",
+      "skillcorner__2048210",
+      "skillcorner__2048211",
+      "skillcorner__2048212",
+      "skillcorner__2048241",
+      "skillcorner__2048297",
+      "skillcorner__2048298",
+      "skillcorner__2048395",
+      "skillcorner__2048512",
+      "skillcorner__2048614",
+      "skillcorner__2048654",
+      "skillcorner__2048664",
+      "skillcorner__2048665",
+      "skillcorner__2048666",
+      "skillcorner__2048679",
+      "skillcorner__2048680",
+      "skillcorner__2048681",
+      "skillcorner__2048738",
+      "skillcorner__2048745",
+      "skillcorner__2048846",
+      "skillcorner__2048847",
+      "skillcorner__2048848",
+      "skillcorner__2048849",
+      "skillcorner__2048850",
+      "skillcorner__2048851",
+      "skillcorner__2049069",
+      "skillcorner__2049071",
+      "skillcorner__2049083",
+      "skillcorner__2049147",
+      "skillcorner__2049148",
+      "skillcorner__2049171",
+      "skillcorner__2049172",
+      "skillcorner__2049239",
+      "skillcorner__2049240",
+      "skillcorner__2049241",
+      "skillcorner__2049242",
+      "skillcorner__2049243",
+      "skillcorner__2049280",
+      "skillcorner__2049350",
+      "skillcorner__2049373",
+      "skillcorner__2049374",
+      "skillcorner__2049375",
+      "skillcorner__2049376",
+      "skillcorner__2049377",
+      "skillcorner__2049382",
+      "skillcorner__2049383",
+      "skillcorner__2049384",
+      "skillcorner__2049401",
+      "skillcorner__2050102",
+      "skillcorner__2050103",
+      "skillcorner__2050104",
+      "skillcorner__2050141",
+      "skillcorner__2050142",
+      "skillcorner__2050143",
+      "skillcorner__2050176",
+      "skillcorner__2050330",
+      "skillcorner__2050382",
+      "skillcorner__2050562",
+      "skillcorner__2050618",
+      "skillcorner__2050630",
+      "skillcorner__2050631",
+      "skillcorner__2050632",
+      "skillcorner__2050638",
+      "skillcorner__2050639",
+      "skillcorner__2050640",
+      "skillcorner__2050641",
+      "skillcorner__2050707",
+      "skillcorner__2050708",
+      "skillcorner__2050710",
+      "skillcorner__2050711",
+      "skillcorner__2050720",
+      "skillcorner__2050721",
+      "skillcorner__2050722",
+      "skillcorner__2050723",
+      "skillcorner__2050724",
+      "skillcorner__2050967",
+      "skillcorner__2050968",
+      "skillcorner__2050969",
+      "skillcorner__2051005",
+      "skillcorner__2051037",
+      "skillcorner__2051170",
+      "skillcorner__2051171",
+      "skillcorner__2051172",
+      "skillcorner__2051193",
+      "skillcorner__2051357",
+      "skillcorner__2051681",
+      "skillcorner__2051682",
+      "skillcorner__2051683",
+      "skillcorner__2051684",
+      "skillcorner__2051685",
+      "skillcorner__2051686",
+      "skillcorner__2051688",
+      "skillcorner__2051689",
+      "skillcorner__2051690",
+      "skillcorner__2051722",
+      "skillcorner__2051723",
+      "skillcorner__2051724",
+      "skillcorner__2051733",
+      "skillcorner__2051742",
+      "skillcorner__2051743",
+      "skillcorner__2051744",
+      "skillcorner__2051982",
+      "skillcorner__2051983",
+      "skillcorner__2051984",
+      "skillcorner__2052014",
+      "skillcorner__2052015",
+      "skillcorner__2052201",
+      "skillcorner__2052202",
+      "skillcorner__2052226",
+      "skillcorner__2052279",
+      "skillcorner__2052375",
+      "skillcorner__2052891",
+      "skillcorner__2052976",
+      "skillcorner__2053040",
+      "skillcorner__2053041",
+      "skillcorner__2053103",
+      "skillcorner__2053104",
+      "skillcorner__2053105",
+      "skillcorner__2053158",
+      "skillcorner__2053314",
+      "skillcorner__2053315",
+      "skillcorner__2053588",
+      "skillcorner__2053589",
+      "skillcorner__2053590",
+      "skillcorner__2053605",
+      "skillcorner__2053698",
+      "skillcorner__2053699",
+      "skillcorner__2053700",
+      "skillcorner__2053701",
+      "skillcorner__2053702",
+      "skillcorner__2053788",
+      "skillcorner__2054640",
+      "skillcorner__2054642",
+      "skillcorner__2054664",
+      "skillcorner__2054688",
+      "skillcorner__2054726",
+      "skillcorner__2054731",
+      "skillcorner__2054736",
+      "skillcorner__2054760",
+      "skillcorner__2055087",
+      "skillcorner__2055144",
+      "skillcorner__2055157",
+      "skillcorner__2055191",
+      "skillcorner__2055391",
+      "skillcorner__2055392",
+      "skillcorner__2055393",
+      "skillcorner__2055424",
+      "skillcorner__2055601",
+      "skillcorner__2055613",
+      "skillcorner__2055614",
+      "skillcorner__2055615",
+      "statsbomb__3788741",
+      "statsbomb__3788742",
+      "statsbomb__3788743",
+      "statsbomb__3788744",
+      "statsbomb__3788745",
+      "statsbomb__3788746",
+      "statsbomb__3788747",
+      "statsbomb__3788748",
+      "statsbomb__3788749",
+      "statsbomb__3788750",
+      "statsbomb__3788751",
+      "statsbomb__3788752",
+      "statsbomb__3788753",
+      "statsbomb__3788754",
+      "statsbomb__3788755",
+      "statsbomb__3788756",
+      "statsbomb__3788757",
+      "statsbomb__3788758",
+      "statsbomb__3788759",
+      "statsbomb__3788760",
+      "statsbomb__3788761",
+      "statsbomb__3788762",
+      "statsbomb__3788763",
+      "statsbomb__3788764",
+      "statsbomb__3788765",
+      "statsbomb__3788766",
+      "statsbomb__3788767",
+      "statsbomb__3788768",
+      "statsbomb__3788769",
+      "statsbomb__3788770",
+      "statsbomb__3788771",
+      "statsbomb__3788772",
+      "statsbomb__3788773",
+      "statsbomb__3788774",
+      "statsbomb__3788775",
+      "statsbomb__3788776",
+      "statsbomb__3794685",
+      "statsbomb__3794686",
+      "statsbomb__3794687",
+      "statsbomb__3794688",
+      "statsbomb__3794689",
+      "statsbomb__3794690",
+      "statsbomb__3794691",
+      "statsbomb__3794692",
+      "statsbomb__3795107",
+      "statsbomb__3795108",
+      "statsbomb__3795109",
+      "statsbomb__3795187",
+      "statsbomb__3795220",
+      "statsbomb__3795221",
+      "statsbomb__3795506",
+      "statsbomb__3835319",
+      "statsbomb__3835320",
+      "statsbomb__3835321",
+      "statsbomb__3835322",
+      "statsbomb__3835323",
+      "statsbomb__3835324",
+      "statsbomb__3835325",
+      "statsbomb__3835326",
+      "statsbomb__3835327",
+      "statsbomb__3835328",
+      "statsbomb__3835329",
+      "statsbomb__3835330",
+      "statsbomb__3835331",
+      "statsbomb__3835332",
+      "statsbomb__3835333",
+      "statsbomb__3835334",
+      "statsbomb__3835335",
+      "statsbomb__3835336",
+      "statsbomb__3835337",
+      "statsbomb__3835338",
+      "statsbomb__3835339",
+      "statsbomb__3835340",
+      "statsbomb__3835341",
+      "statsbomb__3835342",
+      "statsbomb__3844384",
+      "statsbomb__3844385",
+      "statsbomb__3844386",
+      "statsbomb__3844387",
+      "statsbomb__3845507",
+      "statsbomb__3847567",
+      "statsbomb__3857254",
+      "statsbomb__3857255",
+      "statsbomb__3857256",
+      "statsbomb__3857257",
+      "statsbomb__3857258",
+      "statsbomb__3857259",
+      "statsbomb__3857260",
+      "statsbomb__3857261",
+      "statsbomb__3857262",
+      "statsbomb__3857263",
+      "statsbomb__3857264",
+      "statsbomb__3857265",
+      "statsbomb__3857266",
+      "statsbomb__3857267",
+      "statsbomb__3857268",
+      "statsbomb__3857269",
+      "statsbomb__3857270",
+      "statsbomb__3857271",
+      "statsbomb__3857272",
+      "statsbomb__3857273",
+      "statsbomb__3857274",
+      "statsbomb__3857275",
+      "statsbomb__3857276",
+      "statsbomb__3857277",
+      "statsbomb__3857278",
+      "statsbomb__3857279",
+      "statsbomb__3857280",
+      "statsbomb__3857281",
+      "statsbomb__3857282",
+      "statsbomb__3857283",
+      "statsbomb__3857284",
+      "statsbomb__3857285",
+      "statsbomb__3857286",
+      "statsbomb__3857287",
+      "statsbomb__3857288",
+      "statsbomb__3857289",
+      "statsbomb__3857290",
+      "statsbomb__3857291",
+      "statsbomb__3857292",
+      "statsbomb__3857293",
+      "statsbomb__3857294",
+      "statsbomb__3857295",
+      "statsbomb__3857296",
+      "statsbomb__3857297",
+      "statsbomb__3857298",
+      "statsbomb__3857299",
+      "statsbomb__3857300",
+      "statsbomb__3857301",
+      "statsbomb__3869117",
+      "statsbomb__3869118",
+      "statsbomb__3869151",
+      "statsbomb__3869152",
+      "statsbomb__3869219",
+      "statsbomb__3869220",
+      "statsbomb__3869253",
+      "statsbomb__3869254",
+      "statsbomb__3869321",
+      "statsbomb__3869354",
+      "statsbomb__3869420",
+      "statsbomb__3869486",
+      "statsbomb__3869519",
+      "statsbomb__3869552",
+      "statsbomb__3869684",
+      "statsbomb__3869685",
+      "statsbomb__3893787",
+      "statsbomb__3893788",
+      "statsbomb__3893789",
+      "statsbomb__3893790",
+      "statsbomb__3893791",
+      "statsbomb__3893792",
+      "statsbomb__3893793",
+      "statsbomb__3893794",
+      "statsbomb__3893795",
+      "statsbomb__3893796",
+      "statsbomb__3893797",
+      "statsbomb__3893798",
+      "statsbomb__3893799",
+      "statsbomb__3893800",
+      "statsbomb__3893801",
+      "statsbomb__3893802",
+      "statsbomb__3893803",
+      "statsbomb__3893804",
+      "statsbomb__3893805",
+      "statsbomb__3893806",
+      "statsbomb__3893807",
+      "statsbomb__3893808",
+      "statsbomb__3893809",
+      "statsbomb__3893810",
+      "statsbomb__3893811",
+      "statsbomb__3893812",
+      "statsbomb__3893813",
+      "statsbomb__3893814",
+      "statsbomb__3893815",
+      "statsbomb__3893816",
+      "statsbomb__3893817",
+      "statsbomb__3893818",
+      "statsbomb__3893819",
+      "statsbomb__3893820",
+      "statsbomb__3893821",
+      "statsbomb__3893822",
+      "statsbomb__3893823",
+      "statsbomb__3893824",
+      "statsbomb__3893825",
+      "statsbomb__3893826",
+      "statsbomb__3893827",
+      "statsbomb__3893828",
+      "statsbomb__3893829",
+      "statsbomb__3893830",
+      "statsbomb__3893831",
+      "statsbomb__3893832",
+      "statsbomb__3893833",
+      "statsbomb__3893834",
+      "statsbomb__3901733",
+      "statsbomb__3901734",
+      "statsbomb__3901735",
+      "statsbomb__3901736",
+      "statsbomb__3901796",
+      "statsbomb__3901797",
+      "statsbomb__3901832",
+      "statsbomb__3901833",
+      "statsbomb__3902239",
+      "statsbomb__3902240",
+      "statsbomb__3902967",
+      "statsbomb__3902968",
+      "statsbomb__3904628",
+      "statsbomb__3904629",
+      "statsbomb__3906389",
+      "statsbomb__3906390",
+      "statsbomb__3930158",
+      "statsbomb__3930159",
+      "statsbomb__3930160",
+      "statsbomb__3930161",
+      "statsbomb__3930162",
+      "statsbomb__3930163",
+      "statsbomb__3930164",
+      "statsbomb__3930165",
+      "statsbomb__3930166",
+      "statsbomb__3930167",
+      "statsbomb__3930168",
+      "statsbomb__3930169",
+      "statsbomb__3930170",
+      "statsbomb__3930171",
+      "statsbomb__3930172",
+      "statsbomb__3930173",
+      "statsbomb__3930174",
+      "statsbomb__3930175",
+      "statsbomb__3930176",
+      "statsbomb__3930177",
+      "statsbomb__3930178",
+      "statsbomb__3930179",
+      "statsbomb__3930180",
+      "statsbomb__3930181",
+      "statsbomb__3930182",
+      "statsbomb__3930183",
+      "statsbomb__3930184",
+      "statsbomb__3938637",
+      "statsbomb__3938638",
+      "statsbomb__3938639",
+      "statsbomb__3938640",
+      "statsbomb__3938641",
+      "statsbomb__3938642",
+      "statsbomb__3938643",
+      "statsbomb__3938644",
+      "statsbomb__3938645",
+      "statsbomb__3940878",
+      "statsbomb__3940983",
+      "statsbomb__3941017",
+      "statsbomb__3941018",
+      "statsbomb__3941019",
+      "statsbomb__3941020",
+      "statsbomb__3941021",
+      "statsbomb__3941022",
+      "statsbomb__3942226",
+      "statsbomb__3942227",
+      "statsbomb__3942349",
+      "statsbomb__3942382",
+      "statsbomb__3942752",
+      "statsbomb__3942819",
+      "statsbomb__3943043",
+      "statsbomb__3986784",
+      "statsbomb__3986793",
+      "statsbomb__3986797",
+      "statsbomb__3986808",
+      "statsbomb__3986810",
+      "statsbomb__3986817",
+      "statsbomb__3986830",
+      "statsbomb__3986832",
+      "statsbomb__3986842",
+      "statsbomb__3986848",
+      "statsbomb__3986852",
+      "statsbomb__3986862",
+      "statsbomb__3986868",
+      "statsbomb__3998836",
+      "statsbomb__3998837",
+      "statsbomb__3998838",
+      "statsbomb__3998839",
+      "statsbomb__3998840",
+      "statsbomb__3998841",
+      "statsbomb__3998842",
+      "statsbomb__3998843",
+      "statsbomb__3998844",
+      "statsbomb__3998845",
+      "statsbomb__3998846",
+      "statsbomb__3998847",
+      "statsbomb__3998848",
+      "statsbomb__3998849",
+      "statsbomb__3998850",
+      "statsbomb__3998851",
+      "statsbomb__3998852",
+      "statsbomb__3998853",
+      "statsbomb__3998854",
+      "statsbomb__3998855",
+      "statsbomb__3998856",
+      "statsbomb__3998857",
+      "statsbomb__3998858",
+      "statsbomb__3998859",
+      "statsbomb__4018354",
+      "statsbomb__4018355",
+      "statsbomb__4018356",
+      "statsbomb__4018357",
+      "statsbomb__4020005",
+      "statsbomb__4020077",
+      "statsbomb__4020846",
+      "statsbomb__4034729",
+      "statsbomb__4047502",
+      "statsbomb__4047505",
+      "statsbomb__4047527",
+      "statsbomb__4047534",
+      "statsbomb__4047542",
+      "statsbomb__4047552",
+      "statsbomb__4047555",
+      "statsbomb__4047569",
+      "statsbomb__4047574",
+      "statsbomb__4047584",
+      "statsbomb__4047596",
+      "statsbomb__4047599",
+      "statsbomb__4047613",
+      "statsbomb__4047620",
+      "statsbomb__4047623",
+      "statsbomb__4047626",
+      "statsbomb__4047648",
+      "statsbomb__4047652",
+      "statsbomb__4047657",
+      "statsbomb__4047663",
+      "statsbomb__4047675",
+      "statsbomb__4047680"
+    ],
+    "stems_sha256": "64601f610f2143a97f7e0c8263458738fb42c53d774f36f891cc926d0adf5a54"
+  },
+  "sb360": {
+    "identity": {
+      "flat": {
+        "corpus_match_ids_sha256": "32b0991014955d92518d7e3fe7de4bc9b038f0a76aeb734658f87417a75a4d15",
+        "corpus_n_matches": 30
+      },
+      "pergame": {
+        "corpus_match_ids_sha256": "bba4fbd139852d0893aa165991d7d0e913bbb4d7fd141082fb43d0575226d554",
+        "corpus_n_matches": 30
+      }
+    },
+    "n_units": 30,
+    "of": "tracking",
+    "public_ids": null,
+    "recorded_at": "2026-12-29T23:59:05+00:00",
+    "stems": [
+      "statsbomb__3986784",
+      "statsbomb__3986793",
+      "statsbomb__3986797",
+      "statsbomb__3986808",
+      "statsbomb__3986810",
+      "statsbomb__3986817",
+      "statsbomb__3986830",
+      "statsbomb__3986832",
+      "statsbomb__3986842",
+      "statsbomb__3986848",
+      "statsbomb__3986852",
+      "statsbomb__3986862",
+      "statsbomb__3986868",
+      "statsbomb__4034729",
+      "statsbomb__4047502",
+      "statsbomb__4047505",
+      "statsbomb__4047527",
+      "statsbomb__4047534",
+      "statsbomb__4047542",
+      "statsbomb__4047552",
+      "statsbomb__4047555",
+      "statsbomb__4047569",
+      "statsbomb__4047574",
+      "statsbomb__4047584",
+      "statsbomb__4047596",
+      "statsbomb__4047599",
+      "statsbomb__4047613",
+      "statsbomb__4047620",
+      "statsbomb__4047623",
+      "statsbomb__4047626"
+    ],
+    "stems_sha256": "04de9d734db004b9f8ceeb5a5402334e74e3af17593aa0389980fcdea3512d4c"
+  },
+  "sb_open": {
+    "competitions": [
+      [
+        2,
+        27
+      ],
+      [
+        2,
+        44
+      ],
+      [
+        7,
+        27
+      ],
+      [
+        7,
+        108
+      ],
+      [
+        7,
+        235
+      ],
+      [
+        9,
+        27
+      ],
+      [
+        9,
+        281
+      ],
+      [
+        11,
+        1
+      ],
+      [
+        11,
+        2
+      ],
+      [
+        11,
+        4
+      ],
+      [
+        11,
+        21
+      ],
+      [
+        11,
+        22
+      ],
+      [
+        11,
+        23
+      ],
+      [
+        11,
+        24
+      ],
+      [
+        11,
+        25
+      ],
+      [
+        11,
+        26
+      ],
+      [
+        11,
+        27
+      ],
+      [
+        11,
+        37
+      ],
+      [
+        11,
+        38
+      ],
+      [
+        11,
+        39
+      ],
+      [
+        11,
+        40
+      ],
+      [
+        11,
+        41
+      ],
+      [
+        11,
+        42
+      ],
+      [
+        11,
+        90
+      ],
+      [
+        11,
+        278
+      ],
+      [
+        12,
+        27
+      ],
+      [
+        12,
+        86
+      ],
+      [
+        16,
+        1
+      ],
+      [
+        16,
+        2
+      ],
+      [
+        16,
+        4
+      ],
+      [
+        16,
+        21
+      ],
+      [
+        16,
+        22
+      ],
+      [
+        16,
+        23
+      ],
+      [
+        16,
+        24
+      ],
+      [
+        16,
+        25
+      ],
+      [
+        16,
+        26
+      ],
+      [
+        16,
+        27
+      ],
+      [
+        16,
+        37
+      ],
+      [
+        16,
+        39
+      ],
+      [
+        16,
+        41
+      ],
+      [
+        16,
+        44
+      ],
+      [
+        16,
+        71
+      ],
+      [
+        16,
+        76
+      ],
+      [
+        16,
+        276
+      ],
+      [
+        16,
+        277
+      ],
+      [
+        35,
+        75
+      ],
+      [
+        37,
+        4
+      ],
+      [
+        37,
+        42
+      ],
+      [
+        37,
+        90
+      ],
+      [
+        37,
+        281
+      ],
+      [
+        43,
+        3
+      ],
+      [
+        43,
+        51
+      ],
+      [
+        43,
+        54
+      ],
+      [
+        43,
+        55
+      ],
+      [
+        43,
+        106
+      ],
+      [
+        43,
+        269
+      ],
+      [
+        43,
+        270
+      ],
+      [
+        43,
+        272
+      ],
+      [
+        44,
+        107
+      ],
+      [
+        49,
+        3
+      ],
+      [
+        49,
+        107
+      ],
+      [
+        53,
+        106
+      ],
+      [
+        53,
+        315
+      ],
+      [
+        55,
+        43
+      ],
+      [
+        55,
+        282
+      ],
+      [
+        72,
+        30
+      ],
+      [
+        72,
+        107
+      ],
+      [
+        81,
+        48
+      ],
+      [
+        81,
+        275
+      ],
+      [
+        87,
+        84
+      ],
+      [
+        87,
+        268
+      ],
+      [
+        87,
+        279
+      ],
+      [
+        116,
+        68
+      ],
+      [
+        131,
+        281
+      ],
+      [
+        135,
+        281
+      ],
+      [
+        182,
+        281
+      ],
+      [
+        223,
+        282
+      ],
+      [
+        1238,
+        108
+      ],
+      [
+        1267,
+        107
+      ],
+      [
+        1470,
+        274
+      ]
+    ],
+    "identity": {
+      "open": {
+        "corpus_match_ids_sha256": "f0446a673cf837060ea5f282414547411a6869536eb3191974d9aba6e5be8a56",
+        "corpus_n_matches": 3961
+      }
+    },
+    "kind": "statsbomb_open",
+    "n_units": 3961,
+    "recorded_at": "2026-12-17T15:51:45+00:00",
+    "repo": "statsbomb/open-data",
+    "revision": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
+    "snapshot": {
+      "bytes": 12462025889,
+      "n_files": 8428,
+      "revision": "f6b52a0b241556cf4df13945d7c7aaf1c82c924f",
+      "source_revision": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
+      "unreadable": [
+        "statsbomb_open/3845506.360.json"
+      ]
+    },
+    "units_sha256": "5c662c4da0f11cb08f467819b55ff105e457913b122ece5535b64a296b8deff7"
+  },
+  "tc3": {
+    "identity": {
+      "flat": {
+        "corpus_match_ids_sha256": "7958d6670b2b34c0799b296106379247a2203c75df5f01b50b0be0ecd4a56d08",
+        "corpus_n_matches": 179
+      },
+      "pergame": {
+        "corpus_match_ids_sha256": "0bc80e2b89c4c136e4065e50cf3e9651f247f8bfb0af178474b99baf387bbbf0",
+        "corpus_n_matches": 179
+      }
+    },
+    "n_units": 179,
+    "of": "tracking",
+    "public_ids": [
+      [
+        "gradientsports",
+        "10504"
+      ],
+      [
+        "gradientsports",
+        "10505"
+      ],
+      [
+        "gradientsports",
+        "10506"
+      ],
+      [
+        "gradientsports",
+        "10507"
+      ],
+      [
+        "gradientsports",
+        "10508"
+      ],
+      [
+        "gradientsports",
+        "10509"
+      ],
+      [
+        "gradientsports",
+        "10510"
+      ],
+      [
+        "gradientsports",
+        "10511"
+      ],
+      [
+        "gradientsports",
+        "10512"
+      ],
+      [
+        "gradientsports",
+        "10513"
+      ],
+      [
+        "gradientsports",
+        "10514"
+      ],
+      [
+        "gradientsports",
+        "10515"
+      ],
+      [
+        "gradientsports",
+        "10516"
+      ],
+      [
+        "gradientsports",
+        "10517"
+      ],
+      [
+        "gradientsports",
+        "3812"
+      ],
+      [
+        "gradientsports",
+        "3813"
+      ],
+      [
+        "gradientsports",
+        "3814"
+      ],
+      [
+        "gradientsports",
+        "3815"
+      ],
+      [
+        "gradientsports",
+        "3816"
+      ],
+      [
+        "gradientsports",
+        "3817"
+      ],
+      [
+        "gradientsports",
+        "3818"
+      ],
+      [
+        "gradientsports",
+        "3819"
+      ],
+      [
+        "gradientsports",
+        "3820"
+      ],
+      [
+        "gradientsports",
+        "3821"
+      ],
+      [
+        "gradientsports",
+        "3822"
+      ],
+      [
+        "gradientsports",
+        "3823"
+      ],
+      [
+        "gradientsports",
+        "3824"
+      ],
+      [
+        "gradientsports",
+        "3825"
+      ],
+      [
+        "gradientsports",
+        "3826"
+      ],
+      [
+        "gradientsports",
+        "3827"
+      ],
+      [
+        "gradientsports",
+        "3828"
+      ],
+      [
+        "gradientsports",
+        "3829"
+      ],
+      [
+        "gradientsports",
+        "3830"
+      ],
+      [
+        "gradientsports",
+        "3831"
+      ],
+      [
+        "gradientsports",
+        "3832"
+      ],
+      [
+        "gradientsports",
+        "3833"
+      ],
+      [
+        "gradientsports",
+        "3834"
+      ],
+      [
+        "gradientsports",
+        "3835"
+      ],
+      [
+        "gradientsports",
+        "3836"
+      ],
+      [
+        "gradientsports",
+        "3837"
+      ],
+      [
+        "gradientsports",
+        "3838"
+      ],
+      [
+        "gradientsports",
+        "3839"
+      ],
+      [
+        "gradientsports",
+        "3840"
+      ],
+      [
+        "gradientsports",
+        "3841"
+      ],
+      [
+        "gradientsports",
+        "3842"
+      ],
+      [
+        "gradientsports",
+        "3843"
+      ],
+      [
+        "gradientsports",
+        "3844"
+      ],
+      [
+        "gradientsports",
+        "3845"
+      ],
+      [
+        "gradientsports",
+        "3846"
+      ],
+      [
+        "gradientsports",
+        "3847"
+      ],
+      [
+        "gradientsports",
+        "3848"
+      ],
+      [
+        "gradientsports",
+        "3849"
+      ],
+      [
+        "gradientsports",
+        "3850"
+      ],
+      [
+        "gradientsports",
+        "3851"
+      ],
+      [
+        "gradientsports",
+        "3852"
+      ],
+      [
+        "gradientsports",
+        "3853"
+      ],
+      [
+        "gradientsports",
+        "3854"
+      ],
+      [
+        "gradientsports",
+        "3855"
+      ],
+      [
+        "gradientsports",
+        "3856"
+      ],
+      [
+        "gradientsports",
+        "3857"
+      ],
+      [
+        "gradientsports",
+        "3858"
+      ],
+      [
+        "gradientsports",
+        "3859"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WMX"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WN1"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WOH"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WOY"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WPY"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WQQ"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WR9"
+      ],
+      [
+        "skillcorner",
+        "1886347"
+      ],
+      [
+        "skillcorner",
+        "1899585"
+      ],
+      [
+        "skillcorner",
+        "1925299"
+      ],
+      [
+        "skillcorner",
+        "1953632"
+      ],
+      [
+        "skillcorner",
+        "1996435"
+      ],
+      [
+        "skillcorner",
+        "2006229"
+      ],
+      [
+        "skillcorner",
+        "2011166"
+      ],
+      [
+        "skillcorner",
+        "2013725"
+      ],
+      [
+        "skillcorner",
+        "2015213"
+      ],
+      [
+        "skillcorner",
+        "2017461"
+      ]
+    ],
+    "recorded_at": "2026-12-29T23:59:00+00:00",
+    "stems": [
+      "gradientsports__10502",
+      "gradientsports__10503",
+      "gradientsports__10504",
+      "gradientsports__10505",
+      "gradientsports__10506",
+      "gradientsports__10507",
+      "gradientsports__10508",
+      "gradientsports__10509",
+      "gradientsports__10510",
+      "gradientsports__10511",
+      "gradientsports__10512",
+      "gradientsports__10513",
+      "gradientsports__10514",
+      "gradientsports__10515",
+      "gradientsports__10516",
+      "gradientsports__10517",
+      "gradientsports__3812",
+      "gradientsports__3813",
+      "gradientsports__3814",
+      "gradientsports__3815",
+      "gradientsports__3816",
+      "gradientsports__3817",
+      "gradientsports__3818",
+      "gradientsports__3819",
+      "gradientsports__3820",
+      "gradientsports__3821",
+      "gradientsports__3822",
+      "gradientsports__3823",
+      "gradientsports__3824",
+      "gradientsports__3825",
+      "gradientsports__3826",
+      "gradientsports__3827",
+      "gradientsports__3828",
+      "gradientsports__3829",
+      "gradientsports__3830",
+      "gradientsports__3831",
+      "gradientsports__3832",
+      "gradientsports__3833",
+      "gradientsports__3834",
+      "gradientsports__3835",
+      "gradientsports__3836",
+      "gradientsports__3837",
+      "gradientsports__3838",
+      "gradientsports__3839",
+      "gradientsports__3840",
+      "gradientsports__3841",
+      "gradientsports__3842",
+      "gradientsports__3843",
+      "gradientsports__3844",
+      "gradientsports__3845",
+      "gradientsports__3846",
+      "gradientsports__3847",
+      "gradientsports__3848",
+      "gradientsports__3849",
+      "gradientsports__3850",
+      "gradientsports__3851",
+      "gradientsports__3852",
+      "gradientsports__3853",
+      "gradientsports__3854",
+      "gradientsports__3855",
+      "gradientsports__3856",
+      "gradientsports__3857",
+      "gradientsports__3858",
+      "gradientsports__3859",
+      "idsse__DFL-MAT-J03WMX",
+      "idsse__DFL-MAT-J03WN1",
+      "idsse__DFL-MAT-J03WOH",
+      "idsse__DFL-MAT-J03WOY",
+      "idsse__DFL-MAT-J03WPY",
+      "idsse__DFL-MAT-J03WQQ",
+      "idsse__DFL-MAT-J03WR9",
+      "skillcorner__1021404",
+      "skillcorner__1036527",
+      "skillcorner__1048195",
+      "skillcorner__1064327",
+      "skillcorner__1096879",
+      "skillcorner__1103734",
+      "skillcorner__1114154",
+      "skillcorner__1121546",
+      "skillcorner__1129394",
+      "skillcorner__1137151",
+      "skillcorner__1146865",
+      "skillcorner__1184210",
+      "skillcorner__1193411",
+      "skillcorner__1204769",
+      "skillcorner__1227667",
+      "skillcorner__1234494",
+      "skillcorner__1242274",
+      "skillcorner__1281971",
+      "skillcorner__1287842",
+      "skillcorner__1301584",
+      "skillcorner__1307205",
+      "skillcorner__1314538",
+      "skillcorner__1320692",
+      "skillcorner__1340201",
+      "skillcorner__1365685",
+      "skillcorner__1374493",
+      "skillcorner__1380976",
+      "skillcorner__1385604",
+      "skillcorner__1392898",
+      "skillcorner__1397483",
+      "skillcorner__1404020",
+      "skillcorner__1414465",
+      "skillcorner__1422928",
+      "skillcorner__1429036",
+      "skillcorner__1434991",
+      "skillcorner__1443283",
+      "skillcorner__1463749",
+      "skillcorner__1481937",
+      "skillcorner__1486704",
+      "skillcorner__1492545",
+      "skillcorner__1498966",
+      "skillcorner__1506182",
+      "skillcorner__1512139",
+      "skillcorner__1517179",
+      "skillcorner__1524305",
+      "skillcorner__1528510",
+      "skillcorner__1534700",
+      "skillcorner__1543050",
+      "skillcorner__1552423",
+      "skillcorner__1562415",
+      "skillcorner__1654689",
+      "skillcorner__1669552",
+      "skillcorner__1677766",
+      "skillcorner__1683776",
+      "skillcorner__1712797",
+      "skillcorner__1720493",
+      "skillcorner__1730478",
+      "skillcorner__1738618",
+      "skillcorner__1751837",
+      "skillcorner__1759946",
+      "skillcorner__1766915",
+      "skillcorner__1800127",
+      "skillcorner__1807855",
+      "skillcorner__1816744",
+      "skillcorner__1839445",
+      "skillcorner__1846846",
+      "skillcorner__1876077",
+      "skillcorner__1882238",
+      "skillcorner__1886347",
+      "skillcorner__1889287",
+      "skillcorner__1895402",
+      "skillcorner__1899585",
+      "skillcorner__1900259",
+      "skillcorner__1906819",
+      "skillcorner__1913641",
+      "skillcorner__1925299",
+      "skillcorner__1927275",
+      "skillcorner__1948187",
+      "skillcorner__1953632",
+      "skillcorner__1974997",
+      "skillcorner__1980444",
+      "skillcorner__1985247",
+      "skillcorner__1992355",
+      "skillcorner__1996435",
+      "skillcorner__1997707",
+      "skillcorner__2002290",
+      "skillcorner__2002870",
+      "skillcorner__2003226",
+      "skillcorner__2003902",
+      "skillcorner__2004424",
+      "skillcorner__2005298",
+      "skillcorner__2005893",
+      "skillcorner__2006229",
+      "skillcorner__2006572",
+      "skillcorner__2007191",
+      "skillcorner__2007530",
+      "skillcorner__2008992",
+      "skillcorner__2010130",
+      "skillcorner__2010755",
+      "skillcorner__2011166",
+      "skillcorner__2011428",
+      "skillcorner__2011844",
+      "skillcorner__2012431",
+      "skillcorner__2012892",
+      "skillcorner__2013725",
+      "skillcorner__2014987",
+      "skillcorner__2015213",
+      "skillcorner__2017461"
+    ],
+    "stems_sha256": "b800cc9e852c0d65ac6f34287d22244abd6c8db686e6470b47d1c1d664772a77"
+  },
+  "tracking": {
+    "generation": "0e6b53e6dd9d28b2",
+    "home_teams": true,
+    "identity": {
+      "flat": {
+        "corpus_match_ids_sha256": "9d4c97d43d52665c00e7a10bc718e20bf65ced934cfd71b60727767714239170",
+        "corpus_n_matches": 1293
+      },
+      "pergame": {
+        "corpus_match_ids_sha256": "03bf11b7946864c279705053bc37d307c9022ed5e830f90f24b640c11515e3fe",
+        "corpus_n_matches": 1293
+      }
+    },
+    "kind": "flat_tc3",
+    "n_units": 1293,
+    "provider_id_kinds": {
+      "gradientsports": "str",
+      "idsse": "str",
+      "skillcorner": "str",
+      "statsbomb": "str"
+    },
+    "public_ids": [
+      [
+        "gradientsports",
+        "10504"
+      ],
+      [
+        "gradientsports",
+        "10505"
+      ],
+      [
+        "gradientsports",
+        "10506"
+      ],
+      [
+        "gradientsports",
+        "10507"
+      ],
+      [
+        "gradientsports",
+        "10508"
+      ],
+      [
+        "gradientsports",
+        "10509"
+      ],
+      [
+        "gradientsports",
+        "10510"
+      ],
+      [
+        "gradientsports",
+        "10511"
+      ],
+      [
+        "gradientsports",
+        "10512"
+      ],
+      [
+        "gradientsports",
+        "10513"
+      ],
+      [
+        "gradientsports",
+        "10514"
+      ],
+      [
+        "gradientsports",
+        "10515"
+      ],
+      [
+        "gradientsports",
+        "10516"
+      ],
+      [
+        "gradientsports",
+        "10517"
+      ],
+      [
+        "gradientsports",
+        "3812"
+      ],
+      [
+        "gradientsports",
+        "3813"
+      ],
+      [
+        "gradientsports",
+        "3814"
+      ],
+      [
+        "gradientsports",
+        "3815"
+      ],
+      [
+        "gradientsports",
+        "3816"
+      ],
+      [
+        "gradientsports",
+        "3817"
+      ],
+      [
+        "gradientsports",
+        "3818"
+      ],
+      [
+        "gradientsports",
+        "3819"
+      ],
+      [
+        "gradientsports",
+        "3820"
+      ],
+      [
+        "gradientsports",
+        "3821"
+      ],
+      [
+        "gradientsports",
+        "3822"
+      ],
+      [
+        "gradientsports",
+        "3823"
+      ],
+      [
+        "gradientsports",
+        "3824"
+      ],
+      [
+        "gradientsports",
+        "3825"
+      ],
+      [
+        "gradientsports",
+        "3826"
+      ],
+      [
+        "gradientsports",
+        "3827"
+      ],
+      [
+        "gradientsports",
+        "3828"
+      ],
+      [
+        "gradientsports",
+        "3829"
+      ],
+      [
+        "gradientsports",
+        "3830"
+      ],
+      [
+        "gradientsports",
+        "3831"
+      ],
+      [
+        "gradientsports",
+        "3832"
+      ],
+      [
+        "gradientsports",
+        "3833"
+      ],
+      [
+        "gradientsports",
+        "3834"
+      ],
+      [
+        "gradientsports",
+        "3835"
+      ],
+      [
+        "gradientsports",
+        "3836"
+      ],
+      [
+        "gradientsports",
+        "3837"
+      ],
+      [
+        "gradientsports",
+        "3838"
+      ],
+      [
+        "gradientsports",
+        "3839"
+      ],
+      [
+        "gradientsports",
+        "3840"
+      ],
+      [
+        "gradientsports",
+        "3841"
+      ],
+      [
+        "gradientsports",
+        "3842"
+      ],
+      [
+        "gradientsports",
+        "3843"
+      ],
+      [
+        "gradientsports",
+        "3844"
+      ],
+      [
+        "gradientsports",
+        "3845"
+      ],
+      [
+        "gradientsports",
+        "3846"
+      ],
+      [
+        "gradientsports",
+        "3847"
+      ],
+      [
+        "gradientsports",
+        "3848"
+      ],
+      [
+        "gradientsports",
+        "3849"
+      ],
+      [
+        "gradientsports",
+        "3850"
+      ],
+      [
+        "gradientsports",
+        "3851"
+      ],
+      [
+        "gradientsports",
+        "3852"
+      ],
+      [
+        "gradientsports",
+        "3853"
+      ],
+      [
+        "gradientsports",
+        "3854"
+      ],
+      [
+        "gradientsports",
+        "3855"
+      ],
+      [
+        "gradientsports",
+        "3856"
+      ],
+      [
+        "gradientsports",
+        "3857"
+      ],
+      [
+        "gradientsports",
+        "3858"
+      ],
+      [
+        "gradientsports",
+        "3859"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WMX"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WN1"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WOH"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WOY"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WPY"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WQQ"
+      ],
+      [
+        "idsse",
+        "DFL-MAT-J03WR9"
+      ],
+      [
+        "skillcorner",
+        "1874553"
+      ],
+      [
+        "skillcorner",
+        "1886347"
+      ],
+      [
+        "skillcorner",
+        "1899585"
+      ],
+      [
+        "skillcorner",
+        "1925299"
+      ],
+      [
+        "skillcorner",
+        "1927964"
+      ],
+      [
+        "skillcorner",
+        "1953632"
+      ],
+      [
+        "skillcorner",
+        "1959846"
+      ],
+      [
+        "skillcorner",
+        "1986691"
+      ],
+      [
+        "skillcorner",
+        "1996435"
+      ],
+      [
+        "skillcorner",
+        "1996436"
+      ],
+      [
+        "skillcorner",
+        "2006229"
+      ],
+      [
+        "skillcorner",
+        "2006363"
+      ],
+      [
+        "skillcorner",
+        "2007448"
+      ],
+      [
+        "skillcorner",
+        "2007721"
+      ],
+      [
+        "skillcorner",
+        "2010085"
+      ],
+      [
+        "skillcorner",
+        "2011166"
+      ],
+      [
+        "skillcorner",
+        "2013725"
+      ],
+      [
+        "skillcorner",
+        "2015213"
+      ],
+      [
+        "skillcorner",
+        "2016236"
+      ],
+      [
+        "skillcorner",
+        "2017461"
+      ]
+    ],
+    "recorded_at": "2026-12-29T23:49:21+00:00",
+    "repo": "karstenskyt/hf-refit-tracking",
+    "revision": "54e738d0d0fcb367f821aa37c4981dccc78e4b06",
     "units": [
+      {
+        "game": "10502",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10502"
+      },
+      {
+        "game": "10503",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10503"
+      },
+      {
+        "game": "10504",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10504"
+      },
+      {
+        "game": "10505",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10505"
+      },
+      {
+        "game": "10506",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10506"
+      },
+      {
+        "game": "10507",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10507"
+      },
+      {
+        "game": "10508",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10508"
+      },
+      {
+        "game": "10509",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10509"
+      },
+      {
+        "game": "10510",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10510"
+      },
+      {
+        "game": "10511",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10511"
+      },
+      {
+        "game": "10512",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10512"
+      },
+      {
+        "game": "10513",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10513"
+      },
+      {
+        "game": "10514",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10514"
+      },
+      {
+        "game": "10515",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10515"
+      },
+      {
+        "game": "10516",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10516"
+      },
+      {
+        "game": "10517",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__10517"
+      },
+      {
+        "game": "3812",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3812"
+      },
+      {
+        "game": "3813",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3813"
+      },
+      {
+        "game": "3814",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3814"
+      },
+      {
+        "game": "3815",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3815"
+      },
+      {
+        "game": "3816",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3816"
+      },
+      {
+        "game": "3817",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3817"
+      },
+      {
+        "game": "3818",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3818"
+      },
+      {
+        "game": "3819",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3819"
+      },
+      {
+        "game": "3820",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3820"
+      },
+      {
+        "game": "3821",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3821"
+      },
+      {
+        "game": "3822",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3822"
+      },
+      {
+        "game": "3823",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3823"
+      },
+      {
+        "game": "3824",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3824"
+      },
+      {
+        "game": "3825",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3825"
+      },
+      {
+        "game": "3826",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3826"
+      },
+      {
+        "game": "3827",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3827"
+      },
+      {
+        "game": "3828",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3828"
+      },
+      {
+        "game": "3829",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3829"
+      },
+      {
+        "game": "3830",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3830"
+      },
+      {
+        "game": "3831",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3831"
+      },
+      {
+        "game": "3832",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3832"
+      },
+      {
+        "game": "3833",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3833"
+      },
+      {
+        "game": "3834",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3834"
+      },
+      {
+        "game": "3835",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3835"
+      },
+      {
+        "game": "3836",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3836"
+      },
+      {
+        "game": "3837",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3837"
+      },
+      {
+        "game": "3838",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3838"
+      },
+      {
+        "game": "3839",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3839"
+      },
+      {
+        "game": "3840",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3840"
+      },
+      {
+        "game": "3841",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3841"
+      },
+      {
+        "game": "3842",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3842"
+      },
+      {
+        "game": "3843",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3843"
+      },
+      {
+        "game": "3844",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3844"
+      },
+      {
+        "game": "3845",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3845"
+      },
+      {
+        "game": "3846",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3846"
+      },
+      {
+        "game": "3847",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3847"
+      },
+      {
+        "game": "3848",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3848"
+      },
+      {
+        "game": "3849",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3849"
+      },
+      {
+        "game": "3850",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3850"
+      },
+      {
+        "game": "3851",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3851"
+      },
+      {
+        "game": "3852",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3852"
+      },
+      {
+        "game": "3853",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3853"
+      },
+      {
+        "game": "3854",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3854"
+      },
+      {
+        "game": "3855",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3855"
+      },
+      {
+        "game": "3856",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3856"
+      },
+      {
+        "game": "3857",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3857"
+      },
+      {
+        "game": "3858",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3858"
+      },
+      {
+        "game": "3859",
+        "source_provider": "gradientsports",
+        "stem": "gradientsports__3859"
+      },
       {
         "game": "DFL-MAT-J03WMX",
         "source_provider": "sportec",
@@ -6280,1803 +9115,28 @@
       }
     ]
   },
-  "sb360": {
-    "generation": "68ec96cdee1f32ec",
-    "home_teams": false,
-    "identity": {
-      "flat": {
-        "corpus_match_ids_sha256": "32b0991014955d92518d7e3fe7de4bc9b038f0a76aeb734658f87417a75a4d15",
-        "corpus_n_matches": 30
-      },
-      "pergame": {
-        "corpus_match_ids_sha256": "bba4fbd139852d0893aa165991d7d0e913bbb4d7fd141082fb43d0575226d554",
-        "corpus_n_matches": 30
-      }
-    },
-    "kind": "flat_tc3",
-    "n_units": 30,
-    "provider_id_kinds": {
-      "statsbomb": "str"
-    },
-    "public_ids": null,
-    "recorded_at": "2026-12-24T00:25:06+00:00",
-    "repo": "karstenskyt/hf-refit-sb360",
-    "revision": "1b5ded3d4888b2c0bc4a331be98ca9e72fa9fb57",
-    "units": [
-      {
-        "game": "3986784",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986784"
-      },
-      {
-        "game": "3986793",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986793"
-      },
-      {
-        "game": "3986797",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986797"
-      },
-      {
-        "game": "3986808",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986808"
-      },
-      {
-        "game": "3986810",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986810"
-      },
-      {
-        "game": "3986817",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986817"
-      },
-      {
-        "game": "3986830",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986830"
-      },
-      {
-        "game": "3986832",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986832"
-      },
-      {
-        "game": "3986842",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986842"
-      },
-      {
-        "game": "3986848",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986848"
-      },
-      {
-        "game": "3986852",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986852"
-      },
-      {
-        "game": "3986862",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986862"
-      },
-      {
-        "game": "3986868",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__3986868"
-      },
-      {
-        "game": "4034729",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4034729"
-      },
-      {
-        "game": "4047502",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047502"
-      },
-      {
-        "game": "4047505",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047505"
-      },
-      {
-        "game": "4047527",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047527"
-      },
-      {
-        "game": "4047534",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047534"
-      },
-      {
-        "game": "4047542",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047542"
-      },
-      {
-        "game": "4047552",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047552"
-      },
-      {
-        "game": "4047555",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047555"
-      },
-      {
-        "game": "4047569",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047569"
-      },
-      {
-        "game": "4047574",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047574"
-      },
-      {
-        "game": "4047584",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047584"
-      },
-      {
-        "game": "4047596",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047596"
-      },
-      {
-        "game": "4047599",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047599"
-      },
-      {
-        "game": "4047613",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047613"
-      },
-      {
-        "game": "4047620",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047620"
-      },
-      {
-        "game": "4047623",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047623"
-      },
-      {
-        "game": "4047626",
-        "source_provider": "snapshot",
-        "stem": "statsbomb__4047626"
-      }
-    ]
-  },
-  "sb_open": {
-    "competitions": [
-      [
-        2,
-        27
-      ],
-      [
-        2,
-        44
-      ],
-      [
-        7,
-        27
-      ],
-      [
-        7,
-        108
-      ],
-      [
-        7,
-        235
-      ],
-      [
-        9,
-        27
-      ],
-      [
-        9,
-        281
-      ],
-      [
-        11,
-        1
-      ],
-      [
-        11,
-        2
-      ],
-      [
-        11,
-        4
-      ],
-      [
-        11,
-        21
-      ],
-      [
-        11,
-        22
-      ],
-      [
-        11,
-        23
-      ],
-      [
-        11,
-        24
-      ],
-      [
-        11,
-        25
-      ],
-      [
-        11,
-        26
-      ],
-      [
-        11,
-        27
-      ],
-      [
-        11,
-        37
-      ],
-      [
-        11,
-        38
-      ],
-      [
-        11,
-        39
-      ],
-      [
-        11,
-        40
-      ],
-      [
-        11,
-        41
-      ],
-      [
-        11,
-        42
-      ],
-      [
-        11,
-        90
-      ],
-      [
-        11,
-        278
-      ],
-      [
-        12,
-        27
-      ],
-      [
-        12,
-        86
-      ],
-      [
-        16,
-        1
-      ],
-      [
-        16,
-        2
-      ],
-      [
-        16,
-        4
-      ],
-      [
-        16,
-        21
-      ],
-      [
-        16,
-        22
-      ],
-      [
-        16,
-        23
-      ],
-      [
-        16,
-        24
-      ],
-      [
-        16,
-        25
-      ],
-      [
-        16,
-        26
-      ],
-      [
-        16,
-        27
-      ],
-      [
-        16,
-        37
-      ],
-      [
-        16,
-        39
-      ],
-      [
-        16,
-        41
-      ],
-      [
-        16,
-        44
-      ],
-      [
-        16,
-        71
-      ],
-      [
-        16,
-        76
-      ],
-      [
-        16,
-        276
-      ],
-      [
-        16,
-        277
-      ],
-      [
-        35,
-        75
-      ],
-      [
-        37,
-        4
-      ],
-      [
-        37,
-        42
-      ],
-      [
-        37,
-        90
-      ],
-      [
-        37,
-        281
-      ],
-      [
-        43,
-        3
-      ],
-      [
-        43,
-        51
-      ],
-      [
-        43,
-        54
-      ],
-      [
-        43,
-        55
-      ],
-      [
-        43,
-        106
-      ],
-      [
-        43,
-        269
-      ],
-      [
-        43,
-        270
-      ],
-      [
-        43,
-        272
-      ],
-      [
-        44,
-        107
-      ],
-      [
-        49,
-        3
-      ],
-      [
-        49,
-        107
-      ],
-      [
-        53,
-        106
-      ],
-      [
-        53,
-        315
-      ],
-      [
-        55,
-        43
-      ],
-      [
-        55,
-        282
-      ],
-      [
-        72,
-        30
-      ],
-      [
-        72,
-        107
-      ],
-      [
-        81,
-        48
-      ],
-      [
-        81,
-        275
-      ],
-      [
-        87,
-        84
-      ],
-      [
-        87,
-        268
-      ],
-      [
-        87,
-        279
-      ],
-      [
-        116,
-        68
-      ],
-      [
-        131,
-        281
-      ],
-      [
-        135,
-        281
-      ],
-      [
-        182,
-        281
-      ],
-      [
-        223,
-        282
-      ],
-      [
-        1238,
-        108
-      ],
-      [
-        1267,
-        107
-      ],
-      [
-        1470,
-        274
-      ]
-    ],
-    "identity": {
-      "open": {
-        "corpus_match_ids_sha256": "f0446a673cf837060ea5f282414547411a6869536eb3191974d9aba6e5be8a56",
-        "corpus_n_matches": 3961
-      }
-    },
-    "kind": "statsbomb_open",
-    "n_units": 3961,
-    "recorded_at": "2026-12-17T15:51:45+00:00",
-    "repo": "statsbomb/open-data",
-    "revision": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
-    "snapshot": {
-      "bytes": 12462025889,
-      "n_files": 8428,
-      "revision": "f6b52a0b241556cf4df13945d7c7aaf1c82c924f",
-      "source_revision": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
-      "unreadable": [
-        "statsbomb_open/3845506.360.json"
-      ]
-    },
-    "units_sha256": "5c662c4da0f11cb08f467819b55ff105e457913b122ece5535b64a296b8deff7"
-  },
-  "tc3": {
-    "generation": "770ea08a8abb82ae",
-    "home_teams": true,
-    "identity": {
-      "flat": {
-        "corpus_match_ids_sha256": "7958d6670b2b34c0799b296106379247a2203c75df5f01b50b0be0ecd4a56d08",
-        "corpus_n_matches": 179
-      },
-      "pergame": {
-        "corpus_match_ids_sha256": "0bc80e2b89c4c136e4065e50cf3e9651f247f8bfb0af178474b99baf387bbbf0",
-        "corpus_n_matches": 179
-      }
-    },
-    "kind": "flat_tc3",
-    "n_units": 179,
-    "provider_id_kinds": {
-      "gradientsports": "str",
-      "idsse": "str",
-      "skillcorner": "str"
-    },
-    "public_ids": [
-      [
-        "gradientsports",
-        "10504"
-      ],
-      [
-        "gradientsports",
-        "10505"
-      ],
-      [
-        "gradientsports",
-        "10506"
-      ],
-      [
-        "gradientsports",
-        "10507"
-      ],
-      [
-        "gradientsports",
-        "10508"
-      ],
-      [
-        "gradientsports",
-        "10509"
-      ],
-      [
-        "gradientsports",
-        "10510"
-      ],
-      [
-        "gradientsports",
-        "10511"
-      ],
-      [
-        "gradientsports",
-        "10512"
-      ],
-      [
-        "gradientsports",
-        "10513"
-      ],
-      [
-        "gradientsports",
-        "10514"
-      ],
-      [
-        "gradientsports",
-        "10515"
-      ],
-      [
-        "gradientsports",
-        "10516"
-      ],
-      [
-        "gradientsports",
-        "10517"
-      ],
-      [
-        "gradientsports",
-        "3812"
-      ],
-      [
-        "gradientsports",
-        "3813"
-      ],
-      [
-        "gradientsports",
-        "3814"
-      ],
-      [
-        "gradientsports",
-        "3815"
-      ],
-      [
-        "gradientsports",
-        "3816"
-      ],
-      [
-        "gradientsports",
-        "3817"
-      ],
-      [
-        "gradientsports",
-        "3818"
-      ],
-      [
-        "gradientsports",
-        "3819"
-      ],
-      [
-        "gradientsports",
-        "3820"
-      ],
-      [
-        "gradientsports",
-        "3821"
-      ],
-      [
-        "gradientsports",
-        "3822"
-      ],
-      [
-        "gradientsports",
-        "3823"
-      ],
-      [
-        "gradientsports",
-        "3824"
-      ],
-      [
-        "gradientsports",
-        "3825"
-      ],
-      [
-        "gradientsports",
-        "3826"
-      ],
-      [
-        "gradientsports",
-        "3827"
-      ],
-      [
-        "gradientsports",
-        "3828"
-      ],
-      [
-        "gradientsports",
-        "3829"
-      ],
-      [
-        "gradientsports",
-        "3830"
-      ],
-      [
-        "gradientsports",
-        "3831"
-      ],
-      [
-        "gradientsports",
-        "3832"
-      ],
-      [
-        "gradientsports",
-        "3833"
-      ],
-      [
-        "gradientsports",
-        "3834"
-      ],
-      [
-        "gradientsports",
-        "3835"
-      ],
-      [
-        "gradientsports",
-        "3836"
-      ],
-      [
-        "gradientsports",
-        "3837"
-      ],
-      [
-        "gradientsports",
-        "3838"
-      ],
-      [
-        "gradientsports",
-        "3839"
-      ],
-      [
-        "gradientsports",
-        "3840"
-      ],
-      [
-        "gradientsports",
-        "3841"
-      ],
-      [
-        "gradientsports",
-        "3842"
-      ],
-      [
-        "gradientsports",
-        "3843"
-      ],
-      [
-        "gradientsports",
-        "3844"
-      ],
-      [
-        "gradientsports",
-        "3845"
-      ],
-      [
-        "gradientsports",
-        "3846"
-      ],
-      [
-        "gradientsports",
-        "3847"
-      ],
-      [
-        "gradientsports",
-        "3848"
-      ],
-      [
-        "gradientsports",
-        "3849"
-      ],
-      [
-        "gradientsports",
-        "3850"
-      ],
-      [
-        "gradientsports",
-        "3851"
-      ],
-      [
-        "gradientsports",
-        "3852"
-      ],
-      [
-        "gradientsports",
-        "3853"
-      ],
-      [
-        "gradientsports",
-        "3854"
-      ],
-      [
-        "gradientsports",
-        "3855"
-      ],
-      [
-        "gradientsports",
-        "3856"
-      ],
-      [
-        "gradientsports",
-        "3857"
-      ],
-      [
-        "gradientsports",
-        "3858"
-      ],
-      [
-        "gradientsports",
-        "3859"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WMX"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WN1"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WOH"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WOY"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WPY"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WQQ"
-      ],
-      [
-        "idsse",
-        "DFL-MAT-J03WR9"
-      ],
-      [
-        "skillcorner",
-        "1886347"
-      ],
-      [
-        "skillcorner",
-        "1899585"
-      ],
-      [
-        "skillcorner",
-        "1925299"
-      ],
-      [
-        "skillcorner",
-        "1953632"
-      ],
-      [
-        "skillcorner",
-        "1996435"
-      ],
-      [
-        "skillcorner",
-        "2006229"
-      ],
-      [
-        "skillcorner",
-        "2011166"
-      ],
-      [
-        "skillcorner",
-        "2013725"
-      ],
-      [
-        "skillcorner",
-        "2015213"
-      ],
-      [
-        "skillcorner",
-        "2017461"
-      ]
-    ],
-    "recorded_at": "2026-12-29T10:47:32+00:00",
-    "repo": "karstenskyt/hf-refit-tc3",
-    "revision": "556d0e524588c2ffbe7b471953589165eea65a89",
-    "units": [
-      {
-        "game": "10502",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10502"
-      },
-      {
-        "game": "10503",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10503"
-      },
-      {
-        "game": "10504",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10504"
-      },
-      {
-        "game": "10505",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10505"
-      },
-      {
-        "game": "10506",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10506"
-      },
-      {
-        "game": "10507",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10507"
-      },
-      {
-        "game": "10508",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10508"
-      },
-      {
-        "game": "10509",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10509"
-      },
-      {
-        "game": "10510",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10510"
-      },
-      {
-        "game": "10511",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10511"
-      },
-      {
-        "game": "10512",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10512"
-      },
-      {
-        "game": "10513",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10513"
-      },
-      {
-        "game": "10514",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10514"
-      },
-      {
-        "game": "10515",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10515"
-      },
-      {
-        "game": "10516",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10516"
-      },
-      {
-        "game": "10517",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__10517"
-      },
-      {
-        "game": "3812",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3812"
-      },
-      {
-        "game": "3813",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3813"
-      },
-      {
-        "game": "3814",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3814"
-      },
-      {
-        "game": "3815",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3815"
-      },
-      {
-        "game": "3816",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3816"
-      },
-      {
-        "game": "3817",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3817"
-      },
-      {
-        "game": "3818",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3818"
-      },
-      {
-        "game": "3819",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3819"
-      },
-      {
-        "game": "3820",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3820"
-      },
-      {
-        "game": "3821",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3821"
-      },
-      {
-        "game": "3822",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3822"
-      },
-      {
-        "game": "3823",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3823"
-      },
-      {
-        "game": "3824",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3824"
-      },
-      {
-        "game": "3825",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3825"
-      },
-      {
-        "game": "3826",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3826"
-      },
-      {
-        "game": "3827",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3827"
-      },
-      {
-        "game": "3828",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3828"
-      },
-      {
-        "game": "3829",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3829"
-      },
-      {
-        "game": "3830",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3830"
-      },
-      {
-        "game": "3831",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3831"
-      },
-      {
-        "game": "3832",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3832"
-      },
-      {
-        "game": "3833",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3833"
-      },
-      {
-        "game": "3834",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3834"
-      },
-      {
-        "game": "3835",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3835"
-      },
-      {
-        "game": "3836",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3836"
-      },
-      {
-        "game": "3837",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3837"
-      },
-      {
-        "game": "3838",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3838"
-      },
-      {
-        "game": "3839",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3839"
-      },
-      {
-        "game": "3840",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3840"
-      },
-      {
-        "game": "3841",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3841"
-      },
-      {
-        "game": "3842",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3842"
-      },
-      {
-        "game": "3843",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3843"
-      },
-      {
-        "game": "3844",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3844"
-      },
-      {
-        "game": "3845",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3845"
-      },
-      {
-        "game": "3846",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3846"
-      },
-      {
-        "game": "3847",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3847"
-      },
-      {
-        "game": "3848",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3848"
-      },
-      {
-        "game": "3849",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3849"
-      },
-      {
-        "game": "3850",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3850"
-      },
-      {
-        "game": "3851",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3851"
-      },
-      {
-        "game": "3852",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3852"
-      },
-      {
-        "game": "3853",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3853"
-      },
-      {
-        "game": "3854",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3854"
-      },
-      {
-        "game": "3855",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3855"
-      },
-      {
-        "game": "3856",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3856"
-      },
-      {
-        "game": "3857",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3857"
-      },
-      {
-        "game": "3858",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3858"
-      },
-      {
-        "game": "3859",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports__3859"
-      },
-      {
-        "game": "DFL-MAT-J03WMX",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WMX"
-      },
-      {
-        "game": "DFL-MAT-J03WN1",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WN1"
-      },
-      {
-        "game": "DFL-MAT-J03WOH",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOH"
-      },
-      {
-        "game": "DFL-MAT-J03WOY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOY"
-      },
-      {
-        "game": "DFL-MAT-J03WPY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WPY"
-      },
-      {
-        "game": "DFL-MAT-J03WQQ",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WQQ"
-      },
-      {
-        "game": "DFL-MAT-J03WR9",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WR9"
-      },
-      {
-        "game": "1021404",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1021404"
-      },
-      {
-        "game": "1036527",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1036527"
-      },
-      {
-        "game": "1048195",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1048195"
-      },
-      {
-        "game": "1064327",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1064327"
-      },
-      {
-        "game": "1096879",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1096879"
-      },
-      {
-        "game": "1103734",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1103734"
-      },
-      {
-        "game": "1114154",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1114154"
-      },
-      {
-        "game": "1121546",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1121546"
-      },
-      {
-        "game": "1129394",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1129394"
-      },
-      {
-        "game": "1137151",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1137151"
-      },
-      {
-        "game": "1146865",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1146865"
-      },
-      {
-        "game": "1184210",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1184210"
-      },
-      {
-        "game": "1193411",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1193411"
-      },
-      {
-        "game": "1204769",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1204769"
-      },
-      {
-        "game": "1227667",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1227667"
-      },
-      {
-        "game": "1234494",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1234494"
-      },
-      {
-        "game": "1242274",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1242274"
-      },
-      {
-        "game": "1281971",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1281971"
-      },
-      {
-        "game": "1287842",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1287842"
-      },
-      {
-        "game": "1301584",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1301584"
-      },
-      {
-        "game": "1307205",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1307205"
-      },
-      {
-        "game": "1314538",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1314538"
-      },
-      {
-        "game": "1320692",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1320692"
-      },
-      {
-        "game": "1340201",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1340201"
-      },
-      {
-        "game": "1365685",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1365685"
-      },
-      {
-        "game": "1374493",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1374493"
-      },
-      {
-        "game": "1380976",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1380976"
-      },
-      {
-        "game": "1385604",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1385604"
-      },
-      {
-        "game": "1392898",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1392898"
-      },
-      {
-        "game": "1397483",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1397483"
-      },
-      {
-        "game": "1404020",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1404020"
-      },
-      {
-        "game": "1414465",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1414465"
-      },
-      {
-        "game": "1422928",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1422928"
-      },
-      {
-        "game": "1429036",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1429036"
-      },
-      {
-        "game": "1434991",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1434991"
-      },
-      {
-        "game": "1443283",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1443283"
-      },
-      {
-        "game": "1463749",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1463749"
-      },
-      {
-        "game": "1481937",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1481937"
-      },
-      {
-        "game": "1486704",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1486704"
-      },
-      {
-        "game": "1492545",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1492545"
-      },
-      {
-        "game": "1498966",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1498966"
-      },
-      {
-        "game": "1506182",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1506182"
-      },
-      {
-        "game": "1512139",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1512139"
-      },
-      {
-        "game": "1517179",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1517179"
-      },
-      {
-        "game": "1524305",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1524305"
-      },
-      {
-        "game": "1528510",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1528510"
-      },
-      {
-        "game": "1534700",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1534700"
-      },
-      {
-        "game": "1543050",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1543050"
-      },
-      {
-        "game": "1552423",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1552423"
-      },
-      {
-        "game": "1562415",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1562415"
-      },
-      {
-        "game": "1654689",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1654689"
-      },
-      {
-        "game": "1669552",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1669552"
-      },
-      {
-        "game": "1677766",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1677766"
-      },
-      {
-        "game": "1683776",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1683776"
-      },
-      {
-        "game": "1712797",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1712797"
-      },
-      {
-        "game": "1720493",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1720493"
-      },
-      {
-        "game": "1730478",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1730478"
-      },
-      {
-        "game": "1738618",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1738618"
-      },
-      {
-        "game": "1751837",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1751837"
-      },
-      {
-        "game": "1759946",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1759946"
-      },
-      {
-        "game": "1766915",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1766915"
-      },
-      {
-        "game": "1800127",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1800127"
-      },
-      {
-        "game": "1807855",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1807855"
-      },
-      {
-        "game": "1816744",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1816744"
-      },
-      {
-        "game": "1839445",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1839445"
-      },
-      {
-        "game": "1846846",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1846846"
-      },
-      {
-        "game": "1876077",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1876077"
-      },
-      {
-        "game": "1882238",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1882238"
-      },
-      {
-        "game": "1886347",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1886347"
-      },
-      {
-        "game": "1889287",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1889287"
-      },
-      {
-        "game": "1895402",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1895402"
-      },
-      {
-        "game": "1899585",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1899585"
-      },
-      {
-        "game": "1900259",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1900259"
-      },
-      {
-        "game": "1906819",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1906819"
-      },
-      {
-        "game": "1913641",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1913641"
-      },
-      {
-        "game": "1925299",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1925299"
-      },
-      {
-        "game": "1927275",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1927275"
-      },
-      {
-        "game": "1948187",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1948187"
-      },
-      {
-        "game": "1953632",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1953632"
-      },
-      {
-        "game": "1974997",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1974997"
-      },
-      {
-        "game": "1980444",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1980444"
-      },
-      {
-        "game": "1985247",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1985247"
-      },
-      {
-        "game": "1992355",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1992355"
-      },
-      {
-        "game": "1996435",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1996435"
-      },
-      {
-        "game": "1997707",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1997707"
-      },
-      {
-        "game": "2002290",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2002290"
-      },
-      {
-        "game": "2002870",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2002870"
-      },
-      {
-        "game": "2003226",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2003226"
-      },
-      {
-        "game": "2003902",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2003902"
-      },
-      {
-        "game": "2004424",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2004424"
-      },
-      {
-        "game": "2005298",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2005298"
-      },
-      {
-        "game": "2005893",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2005893"
-      },
-      {
-        "game": "2006229",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2006229"
-      },
-      {
-        "game": "2006572",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2006572"
-      },
-      {
-        "game": "2007191",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2007191"
-      },
-      {
-        "game": "2007530",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2007530"
-      },
-      {
-        "game": "2008992",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2008992"
-      },
-      {
-        "game": "2010130",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2010130"
-      },
-      {
-        "game": "2010755",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2010755"
-      },
-      {
-        "game": "2011166",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011166"
-      },
-      {
-        "game": "2011428",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011428"
-      },
-      {
-        "game": "2011844",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011844"
-      },
-      {
-        "game": "2012431",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2012431"
-      },
-      {
-        "game": "2012892",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2012892"
-      },
-      {
-        "game": "2013725",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2013725"
-      },
-      {
-        "game": "2014987",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2014987"
-      },
-      {
-        "game": "2015213",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2015213"
-      },
-      {
-        "game": "2017461",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2017461"
-      }
-    ]
-  },
   "xcross_probe": {
-    "generation": null,
-    "home_teams": null,
     "identity": {
       "flat": {
+        "corpus_match_ids_sha256": "0408567bee6baa2dba2551852d7f09e41b86f9c65b95089721ac0520948e9d22",
+        "corpus_n_matches": 2
+      },
+      "pergame": {
         "corpus_match_ids_sha256": "4bf9fe9b73c8c867f91f390526b575b5d2c9342929afb342d9d0dcf0254fa2c8",
         "corpus_n_matches": 2
-      },
-      "pergame": {
-        "corpus_match_ids_sha256": "839ca1da9fca6653bca2e49e37a50b9a01bdbe593a5950b29d8614b5a388ea5c",
-        "corpus_n_matches": 2
       }
     },
-    "kind": "pergame",
     "n_units": 2,
-    "provider_id_kinds": {
-      "gradientsports": "str"
-    },
+    "of": "tracking",
     "public_ids": null,
-    "recorded_at": "2026-12-29T10:46:25+00:00",
-    "repo": "karstenskyt/hf-refit-xcross-probe",
-    "revision": "f3f738ef9e61b9de7559a8e148bebb00b792d835",
-    "units": [
-      {
-        "game": "gradientsports-10502",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports-10502"
-      },
-      {
-        "game": "gradientsports-10503",
-        "source_provider": "gradientsports",
-        "stem": "gradientsports-10503"
-      }
-    ]
+    "recorded_at": "2026-12-29T23:59:06+00:00",
+    "stems": [
+      "gradientsports__10502",
+      "gradientsports__10503"
+    ],
+    "stems_sha256": "4a9030436de90156f93bdee8d5bcc1a0f8b63182a506148f28bacfd90f06d60c"
   },
   "xshot115": {
-    "generation": "1224730d2cd14a6b",
-    "home_teams": true,
     "identity": {
       "flat": {
         "corpus_match_ids_sha256": "b2b351d3f7fc51aba28d9ae1b552ec6d4c5f4c60cfd1e03a1493b3e7423ea409",
@@ -8087,12 +9147,8 @@
         "corpus_n_matches": 115
       }
     },
-    "kind": "flat_tc3",
     "n_units": 115,
-    "provider_id_kinds": {
-      "idsse": "str",
-      "skillcorner": "str"
-    },
+    "of": "tracking",
     "public_ids": [
       [
         "idsse",
@@ -8163,590 +9219,127 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-29T10:46:40+00:00",
-    "repo": "karstenskyt/hf-refit-xshot115",
-    "revision": "471f6d49290061e697b9ed41a9e8fd6ed5facf03",
-    "units": [
-      {
-        "game": "DFL-MAT-J03WMX",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WMX"
-      },
-      {
-        "game": "DFL-MAT-J03WN1",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WN1"
-      },
-      {
-        "game": "DFL-MAT-J03WOH",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOH"
-      },
-      {
-        "game": "DFL-MAT-J03WOY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOY"
-      },
-      {
-        "game": "DFL-MAT-J03WPY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WPY"
-      },
-      {
-        "game": "DFL-MAT-J03WQQ",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WQQ"
-      },
-      {
-        "game": "DFL-MAT-J03WR9",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WR9"
-      },
-      {
-        "game": "1021404",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1021404"
-      },
-      {
-        "game": "1036527",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1036527"
-      },
-      {
-        "game": "1048195",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1048195"
-      },
-      {
-        "game": "1064327",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1064327"
-      },
-      {
-        "game": "1096879",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1096879"
-      },
-      {
-        "game": "1103734",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1103734"
-      },
-      {
-        "game": "1114154",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1114154"
-      },
-      {
-        "game": "1121546",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1121546"
-      },
-      {
-        "game": "1129394",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1129394"
-      },
-      {
-        "game": "1137151",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1137151"
-      },
-      {
-        "game": "1146865",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1146865"
-      },
-      {
-        "game": "1184210",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1184210"
-      },
-      {
-        "game": "1193411",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1193411"
-      },
-      {
-        "game": "1204769",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1204769"
-      },
-      {
-        "game": "1227667",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1227667"
-      },
-      {
-        "game": "1234494",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1234494"
-      },
-      {
-        "game": "1242274",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1242274"
-      },
-      {
-        "game": "1281971",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1281971"
-      },
-      {
-        "game": "1287842",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1287842"
-      },
-      {
-        "game": "1301584",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1301584"
-      },
-      {
-        "game": "1307205",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1307205"
-      },
-      {
-        "game": "1314538",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1314538"
-      },
-      {
-        "game": "1320692",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1320692"
-      },
-      {
-        "game": "1340201",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1340201"
-      },
-      {
-        "game": "1365685",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1365685"
-      },
-      {
-        "game": "1374493",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1374493"
-      },
-      {
-        "game": "1380976",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1380976"
-      },
-      {
-        "game": "1385604",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1385604"
-      },
-      {
-        "game": "1392898",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1392898"
-      },
-      {
-        "game": "1397483",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1397483"
-      },
-      {
-        "game": "1404020",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1404020"
-      },
-      {
-        "game": "1414465",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1414465"
-      },
-      {
-        "game": "1422928",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1422928"
-      },
-      {
-        "game": "1429036",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1429036"
-      },
-      {
-        "game": "1434991",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1434991"
-      },
-      {
-        "game": "1443283",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1443283"
-      },
-      {
-        "game": "1463749",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1463749"
-      },
-      {
-        "game": "1481937",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1481937"
-      },
-      {
-        "game": "1486704",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1486704"
-      },
-      {
-        "game": "1492545",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1492545"
-      },
-      {
-        "game": "1498966",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1498966"
-      },
-      {
-        "game": "1506182",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1506182"
-      },
-      {
-        "game": "1512139",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1512139"
-      },
-      {
-        "game": "1517179",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1517179"
-      },
-      {
-        "game": "1524305",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1524305"
-      },
-      {
-        "game": "1528510",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1528510"
-      },
-      {
-        "game": "1534700",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1534700"
-      },
-      {
-        "game": "1543050",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1543050"
-      },
-      {
-        "game": "1552423",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1552423"
-      },
-      {
-        "game": "1562415",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1562415"
-      },
-      {
-        "game": "1654689",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1654689"
-      },
-      {
-        "game": "1669552",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1669552"
-      },
-      {
-        "game": "1677766",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1677766"
-      },
-      {
-        "game": "1683776",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1683776"
-      },
-      {
-        "game": "1712797",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1712797"
-      },
-      {
-        "game": "1720493",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1720493"
-      },
-      {
-        "game": "1730478",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1730478"
-      },
-      {
-        "game": "1738618",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1738618"
-      },
-      {
-        "game": "1751837",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1751837"
-      },
-      {
-        "game": "1759946",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1759946"
-      },
-      {
-        "game": "1766915",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1766915"
-      },
-      {
-        "game": "1800127",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1800127"
-      },
-      {
-        "game": "1807855",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1807855"
-      },
-      {
-        "game": "1816744",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1816744"
-      },
-      {
-        "game": "1839445",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1839445"
-      },
-      {
-        "game": "1846846",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1846846"
-      },
-      {
-        "game": "1876077",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1876077"
-      },
-      {
-        "game": "1882238",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1882238"
-      },
-      {
-        "game": "1886347",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1886347"
-      },
-      {
-        "game": "1889287",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1889287"
-      },
-      {
-        "game": "1895402",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1895402"
-      },
-      {
-        "game": "1899585",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1899585"
-      },
-      {
-        "game": "1900259",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1900259"
-      },
-      {
-        "game": "1906819",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1906819"
-      },
-      {
-        "game": "1913641",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1913641"
-      },
-      {
-        "game": "1925299",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1925299"
-      },
-      {
-        "game": "1927275",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1927275"
-      },
-      {
-        "game": "1948187",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1948187"
-      },
-      {
-        "game": "1953632",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1953632"
-      },
-      {
-        "game": "1974997",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1974997"
-      },
-      {
-        "game": "1980444",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1980444"
-      },
-      {
-        "game": "1985247",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1985247"
-      },
-      {
-        "game": "1992355",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1992355"
-      },
-      {
-        "game": "1996435",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1996435"
-      },
-      {
-        "game": "1997707",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1997707"
-      },
-      {
-        "game": "2002290",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2002290"
-      },
-      {
-        "game": "2002870",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2002870"
-      },
-      {
-        "game": "2003226",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2003226"
-      },
-      {
-        "game": "2003902",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2003902"
-      },
-      {
-        "game": "2004424",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2004424"
-      },
-      {
-        "game": "2005298",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2005298"
-      },
-      {
-        "game": "2005893",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2005893"
-      },
-      {
-        "game": "2006229",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2006229"
-      },
-      {
-        "game": "2006572",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2006572"
-      },
-      {
-        "game": "2007191",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2007191"
-      },
-      {
-        "game": "2007530",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2007530"
-      },
-      {
-        "game": "2008992",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2008992"
-      },
-      {
-        "game": "2010130",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2010130"
-      },
-      {
-        "game": "2010755",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2010755"
-      },
-      {
-        "game": "2011166",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011166"
-      },
-      {
-        "game": "2011428",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011428"
-      },
-      {
-        "game": "2011844",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011844"
-      },
-      {
-        "game": "2012431",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2012431"
-      },
-      {
-        "game": "2012892",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2012892"
-      },
-      {
-        "game": "2013725",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2013725"
-      },
-      {
-        "game": "2014987",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2014987"
-      },
-      {
-        "game": "2015213",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2015213"
-      },
-      {
-        "game": "2017461",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2017461"
-      }
-    ]
+    "recorded_at": "2026-12-29T23:59:02+00:00",
+    "stems": [
+      "idsse__DFL-MAT-J03WMX",
+      "idsse__DFL-MAT-J03WN1",
+      "idsse__DFL-MAT-J03WOH",
+      "idsse__DFL-MAT-J03WOY",
+      "idsse__DFL-MAT-J03WPY",
+      "idsse__DFL-MAT-J03WQQ",
+      "idsse__DFL-MAT-J03WR9",
+      "skillcorner__1021404",
+      "skillcorner__1036527",
+      "skillcorner__1048195",
+      "skillcorner__1064327",
+      "skillcorner__1096879",
+      "skillcorner__1103734",
+      "skillcorner__1114154",
+      "skillcorner__1121546",
+      "skillcorner__1129394",
+      "skillcorner__1137151",
+      "skillcorner__1146865",
+      "skillcorner__1184210",
+      "skillcorner__1193411",
+      "skillcorner__1204769",
+      "skillcorner__1227667",
+      "skillcorner__1234494",
+      "skillcorner__1242274",
+      "skillcorner__1281971",
+      "skillcorner__1287842",
+      "skillcorner__1301584",
+      "skillcorner__1307205",
+      "skillcorner__1314538",
+      "skillcorner__1320692",
+      "skillcorner__1340201",
+      "skillcorner__1365685",
+      "skillcorner__1374493",
+      "skillcorner__1380976",
+      "skillcorner__1385604",
+      "skillcorner__1392898",
+      "skillcorner__1397483",
+      "skillcorner__1404020",
+      "skillcorner__1414465",
+      "skillcorner__1422928",
+      "skillcorner__1429036",
+      "skillcorner__1434991",
+      "skillcorner__1443283",
+      "skillcorner__1463749",
+      "skillcorner__1481937",
+      "skillcorner__1486704",
+      "skillcorner__1492545",
+      "skillcorner__1498966",
+      "skillcorner__1506182",
+      "skillcorner__1512139",
+      "skillcorner__1517179",
+      "skillcorner__1524305",
+      "skillcorner__1528510",
+      "skillcorner__1534700",
+      "skillcorner__1543050",
+      "skillcorner__1552423",
+      "skillcorner__1562415",
+      "skillcorner__1654689",
+      "skillcorner__1669552",
+      "skillcorner__1677766",
+      "skillcorner__1683776",
+      "skillcorner__1712797",
+      "skillcorner__1720493",
+      "skillcorner__1730478",
+      "skillcorner__1738618",
+      "skillcorner__1751837",
+      "skillcorner__1759946",
+      "skillcorner__1766915",
+      "skillcorner__1800127",
+      "skillcorner__1807855",
+      "skillcorner__1816744",
+      "skillcorner__1839445",
+      "skillcorner__1846846",
+      "skillcorner__1876077",
+      "skillcorner__1882238",
+      "skillcorner__1886347",
+      "skillcorner__1889287",
+      "skillcorner__1895402",
+      "skillcorner__1899585",
+      "skillcorner__1900259",
+      "skillcorner__1906819",
+      "skillcorner__1913641",
+      "skillcorner__1925299",
+      "skillcorner__1927275",
+      "skillcorner__1948187",
+      "skillcorner__1953632",
+      "skillcorner__1974997",
+      "skillcorner__1980444",
+      "skillcorner__1985247",
+      "skillcorner__1992355",
+      "skillcorner__1996435",
+      "skillcorner__1997707",
+      "skillcorner__2002290",
+      "skillcorner__2002870",
+      "skillcorner__2003226",
+      "skillcorner__2003902",
+      "skillcorner__2004424",
+      "skillcorner__2005298",
+      "skillcorner__2005893",
+      "skillcorner__2006229",
+      "skillcorner__2006572",
+      "skillcorner__2007191",
+      "skillcorner__2007530",
+      "skillcorner__2008992",
+      "skillcorner__2010130",
+      "skillcorner__2010755",
+      "skillcorner__2011166",
+      "skillcorner__2011428",
+      "skillcorner__2011844",
+      "skillcorner__2012431",
+      "skillcorner__2012892",
+      "skillcorner__2013725",
+      "skillcorner__2014987",
+      "skillcorner__2015213",
+      "skillcorner__2017461"
+    ],
+    "stems_sha256": "28cc268b692b60829fb29681be1658c4c5da13c204e59bc4e140ce667039433f"
   },
   "xshot17": {
-    "generation": "f6b04fc6ba794ff9",
-    "home_teams": true,
     "identity": {
       "flat": {
         "corpus_match_ids_sha256": "7387888dc51bebbe23d88c957d937f58a3ed2919a5f28f37546bdaaf4862c343",
@@ -8757,12 +9350,8 @@
         "corpus_n_matches": 17
       }
     },
-    "kind": "flat_tc3",
     "n_units": 17,
-    "provider_id_kinds": {
-      "idsse": "str",
-      "skillcorner": "str"
-    },
+    "of": "tracking",
     "public_ids": [
       [
         "idsse",
@@ -8833,95 +9422,26 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-29T10:46:29+00:00",
-    "repo": "karstenskyt/hf-refit-xshot17",
-    "revision": "872658a6125ffa16569449dc7e7866d420428332",
-    "units": [
-      {
-        "game": "DFL-MAT-J03WMX",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WMX"
-      },
-      {
-        "game": "DFL-MAT-J03WN1",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WN1"
-      },
-      {
-        "game": "DFL-MAT-J03WOH",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOH"
-      },
-      {
-        "game": "DFL-MAT-J03WOY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WOY"
-      },
-      {
-        "game": "DFL-MAT-J03WPY",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WPY"
-      },
-      {
-        "game": "DFL-MAT-J03WQQ",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WQQ"
-      },
-      {
-        "game": "DFL-MAT-J03WR9",
-        "source_provider": "sportec",
-        "stem": "idsse__DFL-MAT-J03WR9"
-      },
-      {
-        "game": "1886347",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1886347"
-      },
-      {
-        "game": "1899585",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1899585"
-      },
-      {
-        "game": "1925299",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1925299"
-      },
-      {
-        "game": "1953632",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1953632"
-      },
-      {
-        "game": "1996435",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__1996435"
-      },
-      {
-        "game": "2006229",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2006229"
-      },
-      {
-        "game": "2011166",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2011166"
-      },
-      {
-        "game": "2013725",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2013725"
-      },
-      {
-        "game": "2015213",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2015213"
-      },
-      {
-        "game": "2017461",
-        "source_provider": "skillcorner",
-        "stem": "skillcorner__2017461"
-      }
-    ]
+    "recorded_at": "2026-12-29T23:59:03+00:00",
+    "stems": [
+      "idsse__DFL-MAT-J03WMX",
+      "idsse__DFL-MAT-J03WN1",
+      "idsse__DFL-MAT-J03WOH",
+      "idsse__DFL-MAT-J03WOY",
+      "idsse__DFL-MAT-J03WPY",
+      "idsse__DFL-MAT-J03WQQ",
+      "idsse__DFL-MAT-J03WR9",
+      "skillcorner__1886347",
+      "skillcorner__1899585",
+      "skillcorner__1925299",
+      "skillcorner__1953632",
+      "skillcorner__1996435",
+      "skillcorner__2006229",
+      "skillcorner__2011166",
+      "skillcorner__2013725",
+      "skillcorner__2015213",
+      "skillcorner__2017461"
+    ],
+    "stems_sha256": "1b41f30df9814567cb51d76b384e8f5d57b69b813cf91866f69dfed27d3f2c0e"
   }
 }

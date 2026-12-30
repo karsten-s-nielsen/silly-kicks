@@ -197,12 +197,17 @@ def check_api(api: Any) -> Check:
 
 def check_datasets(names: list[str], *, api: Any) -> Check:
     """Check 5: every staged dataset is a private repo (ADR-132, fail-closed), exists at its pinned revision and
-    matches its lock record."""
+    matches its lock record. A selection is a list in the lock, so its store is checked, once for all its selections."""
     from scripts.hf_jobs.datasets import declared, locked, require_private, staged_repos
 
-    bad = []
-    for name in sorted(set(names)):
-        d = declared()[name]
+    sets, bad = declared(), []
+    for name in sorted({n for n in names if sets[n].of}):
+        try:
+            locked(name)
+        except (KeyError, ValueError) as exc:
+            bad.append(str(exc))
+    for name in sorted({sets[n].store for n in names}):
+        d = sets[name]
         private_bad = []
         for repo in staged_repos(d):
             try:
@@ -225,15 +230,11 @@ def check_datasets(names: list[str], *, api: Any) -> Check:
             bad.append(f"{name}: revision {rec['revision'][:12]} unreadable ({exc})")
             continue
         for u in rec["units"]:
-            want = (
-                f"shards/{rec['generation']}/{u['stem']}.parquet"
-                if d.kind == "flat_tc3"
-                else f"{u['stem']}/frames.parquet"
-            )
+            want = f"shards/{rec['generation']}/{u['stem']}.parquet"
             if want not in files:
                 bad.append(f"{name}: {want} missing at the pinned revision")
                 break
-        if d.kind == "flat_tc3" and rec.get("home_teams", True) and "home_teams.json" not in files:
+        if rec.get("home_teams", True) and "home_teams.json" not in files:
             bad.append(f"{name}: home_teams.json missing")
     return Check("datasets", not bad, "; ".join(bad) or "every dataset matches its lock")
 
@@ -345,19 +346,17 @@ def assemble_report(
     checks: list[Check],
     *,
     now: str | None = None,
-    jobs: tuple[str, ...] | None = None,
+    selection: tuple[str, ...] | None = None,
 ) -> dict:
-    report = {
+    return {
         "campaign": campaign,
         "commit": commit,
         "campaign_sha256": campaign_sha256,
         "created_at": now or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "checks": [dataclasses.asdict(c) for c in checks],
         "ok": all(c.ok for c in checks),
+        **({"selection": list(selection)} if selection else {}),  # the fits that it was made for; no key: every fit
     }
-    if jobs:
-        report["jobs"] = list(jobs)  # a selection's report names it; a report without one keeps its bytes
-    return report
 
 
 def report_rel(campaign: str, commit: str, selection: tuple[str, ...] | None) -> str:

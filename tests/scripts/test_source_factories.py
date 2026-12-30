@@ -26,7 +26,12 @@ def test_pining_source_refs_are_list_match_refs(monkeypatch):
     monkeypatch.setattr(lp, "load_match", lambda *a, **k: None)
 
     refs, _load = lp.pining_source(
-        ["skillcorner"], match_ids={"skillcorner": ["1"]}, max_per_provider=3, token="T", base_url="B"
+        ["skillcorner"],
+        match_ids={"skillcorner": ["1"]},
+        max_per_provider=3,
+        cache_dir="C",
+        token="T",
+        base_url="B",
     )
     assert refs is sentinel
     assert seen == {
@@ -35,6 +40,7 @@ def test_pining_source_refs_are_list_match_refs(monkeypatch):
         "max_per_provider": 3,
         "token": "T",
         "base_url": "B",
+        "cache_dir": pathlib.Path("C"),
     }
 
 

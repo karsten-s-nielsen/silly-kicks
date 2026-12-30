@@ -1,5 +1,6 @@
 """Guards for the memory-aware parallel launcher (sizing, backpressure, orchestration)."""
 
+import subprocess
 import sys
 import threading
 import time
@@ -67,6 +68,28 @@ def test_relaunches_a_worker_that_exits_nonzero_until_shards_complete(tmp_path):
     assert {p.stem for p in shard_root.glob("*.done")} == {"a", "b", "c"}
     assert res.relaunched >= 1  # subset w0 relaunched after the 137 exit
     assert res.completed == 3
+
+
+def test_no_worker_outlives_a_run_that_fails(tmp_path, monkeypatch):
+    started, popen = [], subprocess.Popen
+    monkeypatch.setattr(pl.subprocess, "Popen", lambda *a, **k: started.append(popen(*a, **k)) or started[-1])
+    code = "import sys, time; sys.exit(1) if sys.argv[1] == 'bad' else time.sleep(60)"
+    with pytest.raises(RuntimeError, match="worker bad failed"):
+        pl.run_parallel(
+            cmd_template=[sys.executable, "-c", code, "{worker}"],
+            subsets={"long": ["y"], "bad": ["x"]},
+            cap_bytes=1 << 40,
+            backend="none",
+            peak_rss_bytes=1,
+            headroom_bytes=0,
+            done_marker=lambda i: tmp_path / i,
+            max_relaunch=0,
+            shard_root=tmp_path,
+            nproc=2,
+            poll_interval=0.05,
+            mem_available_bytes=10**12,
+        )
+    assert len(started) == 2 and all(p.poll() is not None for p in started)
 
 
 @pytest.mark.repo_guard

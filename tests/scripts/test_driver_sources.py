@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from scripts import _driver_sources as S
-from scripts._toy_corpora import build_flat_corpus, build_pergame_corpus
+from scripts._toy_corpora import build_flat_corpus
 
 
 def test_flat_refs_list_units_and_their_files(tmp_path):
@@ -24,12 +24,14 @@ def test_flat_refs_list_units_and_their_files(tmp_path):
     assert refs[0].source_provider == "skillcorner" and refs[0].key == (refs[0].provider, refs[0].game)
 
 
-def test_pergame_refs_skip_dot_directories(tmp_path):
-    build_pergame_corpus(tmp_path / "toyprobe", n_games=2, provider="gradientsports")
-    (tmp_path / "toyprobe" / ".cache").mkdir()  # what `hf download --local-dir` leaves behind
-    (tmp_path / "toyprobe" / ".cache" / "frames.parquet").write_bytes(b"")
-    refs = S.staged_pergame_refs(tmp_path, "toyprobe")
-    assert len(refs) == 2 and all(not r.stem.startswith(".") for r in refs)
+def test_a_selection_is_read_from_the_folder_of_its_store(one_store):
+    assert S.dataset_dir("/d", "part") == S.dataset_dir("/d", "store") == pathlib.Path("/d/store")
+    refs = S.staged_flat_refs("/d", "part")  # its own matches, in the generation of the store
+    assert [r.files[0] for r in refs] == ["shards/g/skillcorner__1.parquet", "shards/g/skillcorner__2.parquet"]
+
+
+def test_a_dataset_with_no_record_keeps_its_own_folder(one_store):
+    assert S.dataset_dir("/d", "toy") == pathlib.Path("/d/toy") and S.dataset_dir("/d", None) == pathlib.Path("/d")
 
 
 @pytest.mark.repo_guard

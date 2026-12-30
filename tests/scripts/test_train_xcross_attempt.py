@@ -4,11 +4,12 @@ xcross signs ``score_differential`` from HOME's perspective, so the first-non-ba
 heuristic flips the sign on a match whose frames lead with the away team. A staged flat dataset carries
 no meta.json, so its ``home_teams.json`` (a ``{game_id: home_team_id}`` map) must override the heuristic.
 Falls back to the first team when the map is absent or lacks the game. ADR-128: the loader is the
-``extract`` stage's `_load_match`; the held-out probe pass never applies the training map.
+``extract`` stage's `_load_match`; the held-out probe pass takes the map of its own data set.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -65,7 +66,7 @@ def _loaded(tmp_path: Path, home_map: dict | None, **game):
 def test_home_map_overrides_first_team(tmp_path):
     prov, mid, *_, home = _loaded(tmp_path, {"g7": "HOME"})
     assert prov == "skillcorner"
-    assert mid == "skillcorner-g7"  # the repackaged per-game dir name (the legacy `_source_key` match id)
+    assert mid == "skillcorner-g7"  # provider and game with a dash (the legacy `_source_key` match id)
     assert home == "HOME"
 
 
@@ -91,23 +92,51 @@ def test_falls_back_when_game_absent_from_map(tmp_path):
     assert home == "AWAY"
 
 
-def test_the_probe_dataset_skips_dot_directories(tmp_path):
-    """The 4.138.0 crash: an ``hf download`` ``.cache/`` beside the probe game dirs became a "game". The
-    probe stage's refs come from `staged_pergame_refs`, which never treats a dot-directory as a unit."""
+def _probe(tmp_path: Path):
+    """The toy probe of two matches, and a context that reads it."""
     from scripts._stages import LocalStore, make_context
     from scripts._toy_corpora import build_xcross_probe_corpus
     from tests.scripts._stage_harness import PROV, params_from_args
 
     probe = build_xcross_probe_corpus(tmp_path / "data" / "probe", n_games=2, episodes=1)
+    args = ["--dataset", "toy", "--probe-dataset", "probe", "--arms-json", '{"arms": {"public": ["x"]}}']
+    params = params_from_args(xc.PIPELINE, args)
+    ctx = make_context(xc.PIPELINE, params, PROV, store=LocalStore(tmp_path / "s"), data_root=tmp_path / "data")
+    return probe, ctx
+
+
+def test_the_probe_dataset_skips_dot_directories(tmp_path):
+    """The 4.138.0 crash: an ``hf download`` ``.cache/`` beside the probe game dirs became a "game"."""
+    probe, ctx = _probe(tmp_path)
     (probe / ".cache" / "huggingface").mkdir(parents=True)
     (probe / ".cache" / "frames.parquet").write_bytes(b"not a parquet")
-    args = ["--dataset", "toy", "--probe-dataset", "probe", "--arms-json", '{"arms": {"public": ["x"]}}']
-    ctx = make_context(
-        xc.PIPELINE,
-        params_from_args(xc.PIPELINE, args),
-        PROV,
-        store=LocalStore(tmp_path / "s"),
-        data_root=tmp_path / "data",
-    )
-    refs = xc._probe_refs(ctx)
-    assert [r.mid for r in refs] == ["gradientsports-200", "gradientsports-201"]
+    (probe / "shards" / ".cache").mkdir()
+    assert [r.mid for r in xc._probe_refs(ctx)] == ["gradientsports-200", "gradientsports-201"]
+
+
+def test_the_probe_rows_of_the_flat_layout_are_those_of_the_old_one(tmp_path):
+    """The hashes come from the layout of one folder for each match, at the commit before it went. They are over the
+    text of the values, so one hash holds on both pandas."""
+
+    def digest(df) -> str:
+        text = df.reindex(sorted(df.columns), axis=1).to_csv(index=False, lineterminator="\n")
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+    probe, ctx = _probe(tmp_path)
+    assert (probe / "home_teams.json").is_file() and len(list((probe / "shards").glob("*/*.parquet"))) == 2
+    got = {}
+    for ref in xc._probe_refs(ctx):
+        item = xc._load_match(ref, ctx)
+        got[ref.mid] = (item[4], digest(xc._extract_work(item, ctx)), digest(xc._probe_work(item, ctx)))
+    assert got == {
+        "gradientsports-200": ("1", "a7b9638c2f8cdb0b", "1aca5532c1da7c92"),
+        "gradientsports-201": ("1", "a498dfcfbce7df2e", "b5afff687a373f3d"),
+    }
+
+
+def test_a_probe_match_takes_the_home_team_of_the_map_of_its_own_data_set(tmp_path):
+    probe, ctx = _probe(tmp_path)
+    (tmp_path / "data" / "toy").mkdir()
+    (tmp_path / "data" / "toy" / "home_teams.json").write_text('{"200": "T"}', encoding="utf-8")
+    (probe / "home_teams.json").write_text('{"200": "P"}', encoding="utf-8")
+    assert [xc._load_match(ref, ctx)[4] for ref in xc._probe_refs(ctx)] == ["P", "1"]

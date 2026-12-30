@@ -7,7 +7,7 @@ import pathlib
 
 import pytest
 
-from scripts._toy_corpora import TOY_GENERATION, build_flat_corpus, build_pergame_corpus
+from scripts._toy_corpora import TOY_GENERATION, build_flat_corpus
 
 
 def _digest(root) -> dict[str, str]:
@@ -24,13 +24,6 @@ def test_flat_corpus_is_byte_deterministic_and_staged_shaped(tmp_path):
     assert "_actions/sportec__101.parquet" in names and "home_teams.json" in names
     other = build_flat_corpus(tmp_path / "c", n_games=3, providers=("skillcorner", "sportec"), seed=5)
     assert _digest(other) != _digest(a)
-
-
-def test_pergame_corpus_is_byte_deterministic(tmp_path):
-    a = build_pergame_corpus(tmp_path / "a", n_games=2, provider="gradientsports")
-    b = build_pergame_corpus(tmp_path / "b", n_games=2, provider="gradientsports")
-    assert _digest(a) == _digest(b)
-    assert {"gradientsports-100/frames.parquet", "gradientsports-101/shots.parquet"} <= set(_digest(a))
 
 
 # ---- fixture fidelity, measured on what the builders WRITE (Reviewer B CCHC-IMPL-15) --------------------
@@ -52,13 +45,10 @@ class _LocalFs:
 
 
 def _toy_rec(root):
-    from scripts._driver_sources import staged_flat_refs, staged_pergame_refs
+    from scripts._driver_sources import staged_flat_refs
 
-    if (root / "shards").is_dir():
-        refs = staged_flat_refs(root.parent, root.name)
-        return {"kind": "flat_tc3", "generation": TOY_GENERATION, "units": [{"stem": r.stem} for r in refs]}
-    refs = staged_pergame_refs(root.parent, root.name)
-    return {"kind": "pergame", "units": [{"stem": r.stem, "source_provider": r.source_provider} for r in refs]}
+    refs = staged_flat_refs(root.parent, root.name)
+    return {"kind": "flat_tc3", "generation": TOY_GENERATION, "units": [{"stem": r.stem} for r in refs]}
 
 
 def _campaign_datasets_by_module() -> dict[str, set[str]]:
@@ -66,7 +56,7 @@ def _campaign_datasets_by_module() -> dict[str, set[str]]:
     from scripts.hf_jobs.registry import spec_for
 
     out: dict[str, set[str]] = {}
-    for job in load_toml(pathlib.Path("scripts/hf_jobs/campaigns/cycle1.toml"))["jobs"]:
+    for job in load_toml(pathlib.Path("scripts/hf_jobs/campaigns/refit.toml"))["jobs"]:
         spec = spec_for(job["job"])
         module = getattr(spec, "pipeline", "") or getattr(spec, "module", "")
         out.setdefault(module, set()).add(job["dataset"])

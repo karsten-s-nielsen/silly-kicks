@@ -78,16 +78,8 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 #: The models whose public eval reads StatsBomb open data; the others score their own extract rows (public) and
 #: have an owner eval over the staged corpus.
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
-#: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
-_CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "0363fa93052e256a4613f91fc526ef56812b5d8ce5b03d81c0147c00ecca09c5",
-    "cycle6_refit.toml": "0d9f72dbf553fece6e57d28a89d88f6235a4522709f2c5a1d0330923c0d18e57",
-    "exact_filter_refit.toml": "9fb9c0cf4bb0e50696b59997fbcdfbe8f056a917f2535555a369ef9f97340eea",
-    "keeper_save_refit.toml": "ac9735d6d2e318c854b568fe55a84c75543a07e707697a73a4554917c5fb6e6e",
-    "no_time_refit.toml": "d603b21a26dc5629306c495d0abbcea31d07bbb6c1f4f218f4b00661a6b1917e",
-    "tf46_refit.toml": "0bf8aef58777411620e9237049b55f1a2fb1560b8becd0caad19a9131256798d",
-    "xg_fit.toml": "dcff03ff961d85719004e0a4c4451017893e1eca5cac3400e2d9ae5f1bced377",
-}
+#: sha256 of ``repr(campaign.instances(<the campaign file>, "0" * 40))``.
+_CAMPAIGN = "e6b986a2700fcb949a6b8fa2e918cf2a7ad6af530e7a8e7d30ec8ad6213635d4"
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {
     "ghost_gk": "9bbcb0822fd69e4206e1b2de08650a90efd74186b02b9de939ad25943ecdb73f",
@@ -151,10 +143,9 @@ def test_the_eval_routes_are_pinned(name: str, tmp_path: pathlib.Path, monkeypat
         assert owner_empty.startswith("no frame shards under ")
 
 
-@pytest.mark.parametrize("toml", sorted(_CAMPAIGN))
-def test_the_campaign_instances_are_pinned(toml: str) -> None:
-    path = REPO / "scripts" / "hf_jobs" / "campaigns" / toml
-    assert _sha(repr(campaign.instances(campaign.load_campaign(path), "0" * 40))) == _CAMPAIGN[toml]
+def test_the_campaign_instances_are_pinned() -> None:
+    (path,) = (REPO / "scripts" / "hf_jobs" / "campaigns").glob("*.toml")
+    assert _sha(repr(campaign.instances(campaign.load_campaign(path), "0" * 40))) == _CAMPAIGN
 
 
 def test_the_mirror_card_rows_are_pinned() -> None:
