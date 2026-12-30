@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (behaviour notice)
 
-> **`corners` takes ids as text alone** (ADR-155). A table with whole-number, `Int64` or nullable `string` ids gives a
-> `TypeError` now, and the message names the repair: `silly_kicks.typed_ids.to_typed_ids(table)`, one time for each table,
-> before the first call. Tables of `silly_kicks.bridge` go in as they are.
+> **This release breaks a caller of `corners` whose ids are not text** (ADR-155). A table with whole-number, `Int64` or
+> nullable `string` ids gives a `TypeError` now, and the message names the repair:
+> `silly_kicks.typed_ids.to_typed_ids(table)`, one time for each table, before the first call. **The ids that come back are
+> text then too: a compare with an own number finds no row, and it raises nothing** (see the table). Tables of
+> `silly_kicks.bridge` go in as they are.
 >
 > **Two more producers give text:** the event id of Gradient Sports and Wyscout in `bridge.to_actions`, and the player ids
 > that `snapshot_to_tracking_frames` makes.
@@ -23,11 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 | `apply_actor_identities_to_frames`, `apply_keeper_identities_to_frames`, `run_tracking_features(identity="roster")`, on frames with text `player_id` | a whole-number id went in as a number, beside texts | it goes in as text | compare the stamped id with text |
 | a public function of `corners`, with ids that are not text; also `gi`, `possessions`, `contacts`, and the team of `FrameSnapshots.nearest`, `shown`, `canonical` and `canonical_pair` | worked | `TypeError` | `to_typed_ids` for a table, text for a team |
 | the same, for a column with **no id** in it and a number or time dtype, or with `NaT`; a table with no rows too. `corners.assign(game_id=np.nan)` makes one | worked, or a merge raised | `TypeError` | the same call. The answer is then the one of before |
+| the ids in each output of `corners`, for a caller who had number ids | numbers | text | make the own ids text before they stand beside an output: `to_typed_ids` for an own or a stored table, `"366"` for a value. **`== 366`, `isin([366])` and `map({366: name})` find nothing and raise nothing** |
 | the row order of `identify_corners` and of each step after it, for games that were whole numbers | 9, 10 | `"10"`, `"9"` | set tables side by side by `game_id` and `corner_id`, never by the place of a row |
 | `add_corner_windows`, a corner whose `game_id` is `None` | read the rows of all games, or raised a `ValueError` | reads no row, as for `nan` and `pd.NA` | nothing |
 | `add_corner_windows`, a missing game whose mark is not `nan`, `None` or `pd.NA` (`NaT`, for example) | `first_possession_time` missing | after `to_typed_ids`, the value of the other marks | nothing |
 | `add_corner_gk` with `actions`, a corner with no attacking team, pandas 2 | `TypeError` | a table; that corner has no named intervention, as on pandas 3 | nothing |
-| `original_event_id` in the output of `identify_corners` | a missing one was `pd.NA` | it keeps the mark of the actions | read it with `isna()` |
+| `original_event_id` in the output of `identify_corners` | a missing one was `pd.NA` | it has the mark of the actions, or `nan` on pandas 3 | read it with `isna()` |
 | `game_id` in the output of `compute_corner_run_encoding`, when each game is `nan` | `float64` | `object`; the ids stay missing | nothing |
 
 No value of a corner changes for a caller of the bridge. The other packages still take each spelling of an id (ADR-019). They

@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.167.0: `corners` reads ids as text alone (ADR-155).** This release breaks a caller with whole-number ids: a public function of `corners` raises a `TypeError`, and one call of `silly_kicks.typed_ids.to_typed_ids` for each table repairs it. Tables of the bridge go in as they are. The event id of Gradient Sports and Wyscout in `bridge.to_actions` is text now, and so are the player ids that `snapshot_to_tracking_frames` makes: a tie by the lowest made id can go to another player. The other packages take each spelling of an id until their cycle (the row "Id cycles 2 to 9"). No model is fit again, and no value of a corner changes for a user of the bridge.
+**Current — 4.167.0: `corners` reads ids as text alone (ADR-155).** This release breaks a caller with whole-number ids: a public function of `corners` raises a `TypeError`, and one call of `silly_kicks.typed_ids.to_typed_ids` for each table repairs it. The ids that come back are text then too. Tables of the bridge go in as they are. The event id of Gradient Sports and Wyscout in `bridge.to_actions` is text now, and so are the player ids that `snapshot_to_tracking_frames` makes: a tie by the lowest made id can go to another player. The other packages take each spelling of an id until their cycle (the row "Id cycles 2 to 9"). No model is fit again, and no value of a corner changes for a user of the bridge.
 
 ---
 

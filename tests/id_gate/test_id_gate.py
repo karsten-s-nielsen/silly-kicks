@@ -1,15 +1,15 @@
 """The id gate (ADR-019): every public callable that takes a table runs under the id variants of ``_variants.py``.
 
-Three rules, each a test:
+Five rules, each a test:
 
-1. **Enrolment.** Each entry of the population (``_population.py``) is a provider-module callable, a record, an entry
-   of ``not_yet_exercised.txt``, or it runs and is exercised (``test_entry``). A new public callable that takes a
-   table cannot join the list: the list has a ceiling.
+1. **Enrolment.** Each entry of the population (``_population.py``) runs and is exercised (``test_entry``), is derived
+   (a provider-module callable, a record), or stands on ``not_yet_exercised.txt``, which takes no new name.
 2. **No new red case.** A (function, variant) case that is not equal fails unless it is on ``still_red.txt``
    (``test_entry``), or unless the callable's contract explains it (:func:`by_contract`).
-3. **The lists only shrink.** A listed case that is equal now fails; a listed function that left the population, is
-   derived, or runs now fails; a name on ``NON_TABLE_NAMES`` that no unannotated public parameter uses fails; a list
-   above its ceiling fails.
+3. **The lists only shrink.** Red: a listed case that is equal now; a listed function that left the population, is
+   derived or runs now; a ``NON_TABLE_NAMES`` name that no unannotated public parameter uses; a list above its ceiling.
+4. **Nothing hidden.** A part of a result that the gate cannot read fails (``test_entry``).
+5. **A strict package refuses** each case of ``REFUSED`` (ADR-155): an equal answer fails (``test_entry``).
 
 The positive controls and the plants below show that the gate catches what it is for (ADR-051/056).
 """

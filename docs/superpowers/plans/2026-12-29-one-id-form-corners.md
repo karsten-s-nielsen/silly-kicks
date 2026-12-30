@@ -28,7 +28,7 @@
 - **A red stops the line and goes to the supervisor before a fix.** That holds for a red with no known cause, for a failed gate, and for each red in Tasks 7 to 10. A red that a step names as expected is no stop.
 - **Local test runs name the changed and the new test files alone, by path** (spec 9). The full CI of Task 9 is the gate for each other file. Never the full suite and never a test directory, on any machine. A run that passes about 10 minutes stops and goes to the supervisor. Run the long files alone: two at a time made each of them slower in the dry run.
 - The lint trio at CI scope with the real exit codes: `ruff check`, `ruff format --check`, `pyright`. Name the files in the command, never in a shell variable.
-- `==`, `!=` and `isin` on a Series are the compares of an id in a strict package. Not permitted: `.eq` and `.ne` between two Series, a compare of two numpy arrays, a bare mark in an `if`, `is None` on an id. A missing id gets one mark before it is a key of a dictionary (spec 3.1).
+- `==`, `!=` and `isin` on a Series are the compares of an id in a strict package. A list for `isin` holds no missing id. Not permitted: `.eq` and `.ne` between two Series, a compare of two numpy arrays, a bare mark in an `if`, `is None` on an id. A missing id gets one mark before it is a key of a dictionary (spec 3.1).
 - No converter changes. No schema changes. No stored file of the staged sets changes. No model is fit.
 - The scope is that of spec 2.2. What spec 2.3 names stays as it is, and its cycle owns it.
 - `AGENTS.md` does not grow: 28,226 of 28,228 bytes are in use (with LF).

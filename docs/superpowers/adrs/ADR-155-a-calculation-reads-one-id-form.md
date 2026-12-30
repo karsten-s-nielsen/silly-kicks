@@ -32,12 +32,13 @@ An id column has a text dtype: `object`, the `str` of pandas 3, or a category of
 
 ### A missing id
 
-`nan`, `None` and `pd.NA` all mark a missing id, and a strict function gives each mark the same answer. An output keeps the mark of its input. The table was measured on pandas 2.3.3 and 3.1.2:
+`nan`, `None` and `pd.NA` all mark a missing id, and a strict function gives each mark the same answer. The mark in an output is no promise: the key of a `groupby`, and a `str` column that pandas 3 makes, hold `nan` for each mark. Read a missing id there with `isna()`. The table was measured on pandas 2.3.3 and 3.1.2, on `object` columns, with a missing id on both sides:
 
 | What the code does | `nan` | `None` | `pd.NA` | The rule |
 |---|---|---|---|---|
-| `==`, `!=` or `isin` on a Series | equals nothing | equals nothing | equals nothing | use this |
-| `Series.eq(Series)`, `Series.ne(Series)` | equals nothing | equals nothing | `TypeError` | not for ids |
+| `==` or `!=` on a Series | equals nothing | equals nothing | equals nothing | use this |
+| `isin` on a Series, with a missing id in the list | finds the same mark | finds the same mark | finds the same mark | drop the missing ids of the list first; a category or a `str` column finds each mark |
+| `Series.eq(Series)`, `Series.ne(Series)` | equals nothing | equals another `None` | `TypeError` | not for ids |
 | numpy array `==` numpy array | equals nothing | equals another `None` | `TypeError` | not for ids |
 | `mark == "7"` in an `if` | false | false | `TypeError` | not for ids |
 | a key of a dictionary | finds the same mark alone | finds the same mark alone | finds the same mark alone | one mark before it is a key |
@@ -69,7 +70,7 @@ Until a package moves, ADR-019 holds for it. Each cycle has its own spec.
 
 ## Consequences
 
-- **A caller with number ids gets a `TypeError` from `corners`.** One call of `to_typed_ids` for each table repairs it. A user of the bridge changes nothing.
+- **A caller with number ids gets a `TypeError` from `corners`.** One call of `to_typed_ids` for each table repairs it. The ids that come back are text then too, so own ids beside them must be text. A user of the bridge changes nothing.
 - **No value of a corner changes for a user of the bridge.** The change log names the answers for a missing id that change.
 - **The package does not get shorter.** The gain is one form, and a wrong form is an error in place of a wrong value. The tolerance for a missing id (ADR-003) stays for good.
 

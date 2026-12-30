@@ -661,9 +661,9 @@ def apply_keeper_identities_to_frames(
     ``is_goalkeeper`` row so the match succeeds. Callers apply it only where the frame ids are NOT
     already real (the roster/SB360 path).
 
-    Returns a COPY with the bridged ``player_id``; a row is left UNCHANGED where the map has no entry
-    for its ``(game, period, team)`` or the resolved ``gk_id`` is NA. PURE -- ``frames`` is never
-    mutated. Identifier keys route through ``id_compat`` (ADR-019); the ``is_goalkeeper`` / ``is_ball``
+    Returns a COPY with the bridged ``player_id`` (as text in a column of text); a row is left UNCHANGED
+    where the map has no entry for its ``(game, period, team)`` or the resolved ``gk_id`` is NA. PURE -- ``frames``
+    is never mutated. Identifier keys route through ``id_compat`` (ADR-019); the ``is_goalkeeper`` / ``is_ball``
     masks use ``astype("boolean").fillna(False)`` to avoid the string-qualifier ``astype(bool)`` trap.
 
     Examples
@@ -754,7 +754,7 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     Returns
     -------
     pd.DataFrame
-        A copy of ``frames`` with the real ``player_id`` stamped on each ``is_actor`` row.
+        A copy of ``frames`` with the real ``player_id`` stamped on each ``is_actor`` row (as text in a column of text).
 
     Examples
     --------

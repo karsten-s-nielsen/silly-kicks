@@ -84,8 +84,9 @@ So the run encoding has no proof on a committed match. The made tables of `tests
 
 | What the code does with an id | `nan` | `None` | `pd.NA` | The rule |
 |---|---|---|---|---|
-| `Series == text`, `Series == Series`, `Series == one missing id`, `!=`, `isin` | equals nothing | equals nothing | equals nothing | **use this** |
-| `Series.eq(Series)`, `Series.ne(Series)` | equals nothing | equals nothing | **`TypeError`** | not for ids: the operator |
+| `Series == text`, `Series == Series`, `Series == one missing id`, `!=` | equals nothing | equals nothing | equals nothing | **use this** |
+| `isin`, with a missing id in the list | **finds the same mark** | **finds the same mark** | **finds the same mark** | drop the missing ids of the list first |
+| `Series.eq(Series)`, `Series.ne(Series)` | equals nothing | **equals another `None`** | **`TypeError`** | not for ids: the operator |
 | numpy array `==` numpy array | equals nothing | **equals another `None`** | **`TypeError`** | not for ids |
 | `mark == "7"` in an `if` | false | false | **`TypeError`** | not for ids |
 | a key of a dictionary | **finds the same mark alone** | **finds the same mark alone** | **finds the same mark alone** | one mark for a missing id before it is a key |
@@ -193,7 +194,7 @@ The check stands at the head of each public function that takes an id: `identify
 | `add_corner_windows`, a missing game with another mark than `nan`, `None` and `pd.NA` in each table (`NaT`, for example) | `first_possession_time` is missing | after the adapter, the value for each other mark of a missing id | nothing |
 | `compute_corner_run_encoding`, games that are all `nan` | the output has `game_id` as `float64` | as `object`. The ids stay missing, and no value changes | nothing |
 | `add_corner_gk` with `actions` and a corner with no attacking team, on pandas 2 | `TypeError` | a table. That corner has no named intervention, as on pandas 3 today | nothing |
-| `identify_corners`, `original_event_id` in the output | text, missing is `pd.NA` | as the actions give it; missing keeps the mark of the actions | read a missing id with `isna()` |
+| `identify_corners`, `original_event_id` in the output | text, missing is `pd.NA` | as the actions give it; missing has the mark of the actions, or `nan` on pandas 3 | read a missing id with `isna()` |
 
 **No change:** text ids, with the default text dtype of pandas 3, and a category of text ids. All other columns and all values, but for the tie above.
 
