@@ -163,7 +163,13 @@ ADAPTER = TrainerAdapter(
     estimated_positions=None,  # with them: what its fit does with a position that the provider estimated
 )
 """
-_DRIVER_ENTRY = """    "{name}": DriverSpec("{name}", "scripts.{module}", "rebaseline", "docs/research/{name}"),
+_DRIVER_ENTRY = """    "{name}": DriverSpec(
+        "{name}",
+        "scripts.{module}",
+        "rebaseline",
+        "docs/research/{name}",
+        ("{name}.json",),
+    ),
 """
 _TOY_PARAMS = """    "scripts.{module}": ("--dataset", "toy{name}"),
 """

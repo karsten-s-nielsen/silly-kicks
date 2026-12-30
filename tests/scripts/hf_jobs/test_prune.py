@@ -11,22 +11,15 @@ import types
 import pytest
 
 from scripts.hf_jobs import prune as P
-from scripts.hf_jobs.campaign import CampaignJob
 
 HEAD = "aaaaaaa" + "0" * 33
 OLD = "bbbbbbb"
 OLDER = "ccccccc"
 
 
-def _campaign(name: str = "cycle1"):
-    return types.SimpleNamespace(
-        name=name,
-        bucket="org/scratch",
-        jobs=(
-            CampaignJob("xsuccess", "public", "sb_open", ("default",)),
-            CampaignJob("ghost_gk", "owner", "tc3", ("default", "full")),
-        ),
-    )
+def _campaign():
+    """The campaign of today: `prune` reads its bucket, and finds the stores of each campaign name in it."""
+    return types.SimpleNamespace(name="refit", bucket="org/scratch")
 
 
 class _Bucket:
@@ -72,9 +65,14 @@ class _Bucket:
                 self.deleted.append(p)
         self.empty -= {p.split("/")[0] for p in delete}
 
-    def list_jobs(self, labels=None):
-        assert labels == {"campaign": "cycle1"}
-        return self.jobs
+    def list_jobs(self, labels):
+        assert list(labels) == ["campaign"]  # one name at a time: a job of another name is not in the answer
+        return [j for j in self.jobs if j.labels["campaign"] == labels["campaign"]]
+
+
+def _job(campaign: str, commit7: str, stage: str):
+    labels = {"campaign": campaign, "commit": commit7 + "1" * 33}
+    return types.SimpleNamespace(labels=labels, status=types.SimpleNamespace(stage=stage))
 
 
 def _world() -> _Bucket:
@@ -84,8 +82,7 @@ def _world() -> _Bucket:
     b.add(f"cycle1-{OLD}-ghost_gk-owner", 0)  # a run key with zero files
     b.add(f"cycle1-{OLDER}-xsuccess-public", 2)
     b.add(f"cycle1-{OLDER}-ghost_gk-owner-r1", 2)  # a replica store
-    b.add(f"cycle1b-{OLD}-xsuccess-public", 5)  # another campaign whose name starts with this one's
-    b.add(f"cycle1-{OLD}-unknown_job-public", 5)  # not a job of this campaign
+    b.add(f"cycle1-{OLD}-unknown_job-public", 5)  # not a job of the registry
     b.add("_campaign", 2)
     b.add("_staged", 2)
     b.add("_canary", 2)
@@ -104,7 +101,7 @@ def _run(b: _Bucket, *, delete: bool = False, approved=(), manifest=None, lines=
     )
 
 
-def test_listing_holds_only_this_campaigns_run_keys():
+def test_listing_holds_only_run_keys():
     got = P.run_keys_by_commit(_campaign(), _world())
     keys = sorted(r["run_key"] for rows in got.values() for r in rows)
     assert keys == [
@@ -115,9 +112,49 @@ def test_listing_holds_only_this_campaigns_run_keys():
         f"cycle1-{OLDER}-xsuccess-public",
     ]
     assert got[OLD] == [
-        {"run_key": f"cycle1-{OLD}-ghost_gk-owner", "files": 0, "bytes": 0},
-        {"run_key": f"cycle1-{OLD}-xsuccess-public", "files": 4, "bytes": 40},
+        {"run_key": f"cycle1-{OLD}-ghost_gk-owner", "campaign": "cycle1", "files": 0, "bytes": 0},
+        {"run_key": f"cycle1-{OLD}-xsuccess-public", "campaign": "cycle1", "files": 4, "bytes": 40},
     ]
+
+
+def test_prune_lists_a_store_of_an_old_campaign_name():
+    """The file of an old campaign is gone, and its stores are found by the form of their name."""
+    b = _Bucket()
+    names = ("cycle1", "tf46_refit", "xg_fit", "refit", "a_name_of_no_file")
+    for name in names:
+        b.add(f"{name}-{OLD}-xg-public", 1)
+    assert [r["run_key"] for r in _run(b)["listing"][OLD]] == sorted(f"{name}-{OLD}-xg-public" for name in names)
+
+
+def test_the_listing_of_prune_names_the_campaign_of_each_store():
+    """One commit can hold the stores of two campaigns, and the owner approves by commit."""
+    b, lines = _world(), []
+    b.add(f"tf46_refit-{OLD}-xcross_attempt-sc_extended", 1)
+    rows = _run(b, lines=lines)["listing"][OLD]
+    assert [r["campaign"] for r in rows] == ["cycle1", "cycle1", "tf46_refit"]
+    assert [ln.split()[1:4] for ln in lines if f" {OLD} " in ln] == [
+        [OLD, "campaign", f"{r['campaign']}:"] for r in rows
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "_campaign",
+        "_staged",
+        "_canary",
+        "refit-abc-ghost_gk-owner",
+        "x-0123456-no_such_job-owner",
+        "refit-0123456-ghost_gk",
+        "refit-0123456-ghost_gk-owner-r",
+        "refit-0123456-ghost_gk-owner-r1-x",
+        "x/refit-0123456-ghost_gk-owner",
+    ],
+)
+def test_a_folder_that_is_no_run_store_is_never_listed(name):
+    b = _Bucket()
+    b.empty.add(name)
+    assert P.run_keys_by_commit(_campaign(), b) == {}
 
 
 def test_listing_excludes_head():
@@ -132,15 +169,16 @@ def test_delete_removes_exactly_the_approved_commit():
     gone = {p for p in before if p not in b.files}
     assert gone == {p for p in before if p.startswith(f"cycle1-{OLD}-xsuccess-public/")}
     assert out["ok"] is True
-    assert out["deleted"][OLD] == [
-        {"run_key": f"cycle1-{OLD}-ghost_gk-owner", "files": 0, "bytes": 0, "files_left": 0},
-        {"run_key": f"cycle1-{OLD}-xsuccess-public", "files": 4, "bytes": 40, "files_left": 0},
+    assert [(r["run_key"], r["files"], r["bytes"], r["files_left"]) for r in out["deleted"][OLD]] == [
+        (f"cycle1-{OLD}-ghost_gk-owner", 0, 0, 0),
+        (f"cycle1-{OLD}-xsuccess-public", 4, 40, 0),
     ]
 
 
 def test_a_run_key_with_zero_files_is_listed_and_deleted_without_an_error():
     out = _run(_world(), delete=True, approved=[OLD])
-    assert {"run_key": f"cycle1-{OLD}-ghost_gk-owner", "files": 0, "bytes": 0, "files_left": 0} in out["deleted"][OLD]
+    (row,) = (r for r in out["deleted"][OLD] if r["run_key"] == f"cycle1-{OLD}-ghost_gk-owner")
+    assert (row["files"], row["bytes"], row["files_left"]) == (0, 0, 0)
 
 
 def test_a_replica_run_key_is_listed():
@@ -163,14 +201,21 @@ def test_delete_of_head_refuses():
 
 def test_delete_with_a_live_job_refuses():
     b = _world()
-    b.jobs = [
-        types.SimpleNamespace(labels={"commit": OLD + "1" * 33}, status=types.SimpleNamespace(stage="RUNNING")),
-        types.SimpleNamespace(labels={"commit": OLDER + "1" * 33}, status=types.SimpleNamespace(stage="COMPLETED")),
-    ]
+    b.jobs = [_job("cycle1", OLD, "RUNNING"), _job("cycle1", OLDER, "COMPLETED")]
     with pytest.raises(P.PruneRefusedError, match="non-terminal"):
         _run(b, delete=True, approved=[OLD])
     assert b.deleted == []
     assert _run(b, delete=True, approved=[OLDER])["ok"] is True  # a terminal job does not block
+
+
+def test_a_running_job_under_an_old_name_protects_its_commit():
+    """The ground of the old rule "never another campaign's keys": it asked for the jobs of its own name alone."""
+    b = _world()
+    b.add(f"tf46_refit-{OLD}-xcross_attempt-sc_extended", 1)
+    b.jobs = [_job("tf46_refit", OLD, "RUNNING")]
+    with pytest.raises(P.PruneRefusedError, match="non-terminal"):
+        _run(b, delete=True, approved=[OLD])
+    assert b.deleted == []
 
 
 def test_delete_of_an_unknown_commit_refuses():

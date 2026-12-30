@@ -271,9 +271,8 @@ def _extract_declare(p) -> dict:
 
 class _PergameRef(NamedTuple):
     """A staged unit seen as the legacy per-game item. ``(prov, mid)`` is the legacy `_source_key`: the
-    shard's ``source_provider`` and the per-game directory name (training: the repackaged
-    ``{provider}-{game}``; probe: the staged per-game directory), so unit keys and arm keys stay
-    byte-identical to the 4.138.0 runs. ``home_map`` says whether the dataset's home map applies."""
+    shard's ``source_provider`` and the per-game name ``{provider}-{game}``, so unit keys and arm keys stay
+    byte-identical to the 4.138.0 runs. ``dataset_param`` names the parameter that holds its dataset."""
 
     prov: str
     mid: str
@@ -282,28 +281,23 @@ class _PergameRef(NamedTuple):
     dataset_param: str
 
 
-def _extract_refs(ctx) -> list[_PergameRef]:
+def _extract_refs(ctx, param: str = "dataset") -> list[_PergameRef]:
     from scripts._driver_sources import staged_flat_refs
     from scripts.hf_jobs.datasets import pergame_name
 
-    refs = staged_flat_refs(ctx.data_root, ctx.params["dataset"])
-    return [_PergameRef(r.source_provider, pergame_name(r.provider, r.game), r.stem, r.files, "dataset") for r in refs]
+    refs = staged_flat_refs(ctx.data_root, ctx.params[param])
+    return [_PergameRef(r.source_provider, pergame_name(r.provider, r.game), r.stem, r.files, param) for r in refs]
 
 
 def _probe_refs(ctx) -> list[_PergameRef]:
-    """The probe dataset's per-game units (`staged_pergame_refs` skips dot-directories such as an
-    ``hf download`` ``.cache/`` -- the 4.138.0 crash)."""
-    from scripts._driver_sources import staged_pergame_refs
-
-    refs = staged_pergame_refs(ctx.data_root, ctx.params["probe_dataset"])
-    return [_PergameRef(r.source_provider, r.stem, r.stem, r.files, "probe_dataset") for r in refs]
+    return _extract_refs(ctx, "probe_dataset")
 
 
 def _load_match(ref: _PergameRef, ctx):
     """``(prov, mid, actions, frames, home)`` exactly as the legacy `_iter_matches_from_dir` built it.
 
-    xcross USES home to sign score_differential (PA-H1), so the training dataset's ``home_teams.json``
-    overrides the first-team heuristic (keyed by game_id; TF-65 C2). The probe pass never had a map.
+    xcross USES home to sign score_differential (PA-H1), so the ``home_teams.json`` of the match's dataset
+    overrides the first-team heuristic (keyed by game_id; TF-65 C2).
     An action whose time source the trainer does not name has no time, for the extract and for the probe."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
 
@@ -313,7 +307,7 @@ def _load_match(ref: _PergameRef, ctx):
     XCROSS_TRAINING.require_stoppage_state(frames, ref.prov)
     actions, _ = only_named_times(read_dataset_parquet(root / ref.files[1]), SPEC.time_sources, provider=ref.prov)
     home = None
-    home_map = home_map_or_none(ctx) if ref.dataset_param == "dataset" else None
+    home_map = home_map_or_none(ctx, ref.dataset_param)
     if home_map is not None:
         gids = frames["game_id"].dropna()
         if len(gids):

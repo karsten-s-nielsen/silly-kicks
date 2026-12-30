@@ -1306,6 +1306,41 @@ def _main_args():
     return dict(load=lambda _f: _campaign(), make_api=lambda: (_FakeApi(), "tok"), head=lambda: _COMMIT)
 
 
+_ON_FITS = ["preflight", "launch", "resume", "status", "cancel", "retrieve", "verify", "adopt", "compare"]
+
+
+@pytest.mark.parametrize("command", _ON_FITS)
+def test_a_command_on_fits_needs_the_choice(command, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["camp.toml", command, "--staging", "x", "--baseline", "y"], **_no_api_args())
+    assert exc.value.code == 2 and f"{command} needs --jobs" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("given", [[], ["--mode", "other"]], ids=["none", "another"])
+def test_verify_needs_a_mode(given, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["camp.toml", "verify", "--jobs", "all", "--staging", "x", *given], **_no_api_args())
+    says = "invalid choice: 'other'" if given else "verify needs --mode refit|rematerialize"
+    assert exc.value.code == 2 and says in capsys.readouterr().err
+
+
+def test_verify_gets_the_mode_of_the_command(monkeypatch, tmp_path) -> None:
+    from scripts.hf_jobs import adopt
+
+    seen: list = []
+    monkeypatch.setattr(adopt, "verify", lambda c, commit, **k: (seen.append(k["mode"]), {})[1])
+    argv = ["camp.toml", "verify", "--jobs", "all", "--staging", str(tmp_path), "--mode"]
+    assert [main([*argv, mode], **_main_args()) for mode in ("refit", "rematerialize")] == [0, 0]
+    assert seen == ["refit", "rematerialize"]
+
+
+@pytest.mark.parametrize("command", ["prune", "publish"])
+def test_a_command_on_no_fit_refuses_the_choice(command, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["camp.toml", command, "--jobs", "all"], **_no_api_args())
+    assert exc.value.code == 2 and f"{command} takes no --jobs" in capsys.readouterr().err
+
+
 def test_main_launch_routes_to_run_loop() -> None:
     seen: dict = {}
 
@@ -1313,7 +1348,7 @@ def test_main_launch_routes_to_run_loop() -> None:
         seen.update(commit=commit, poll_s=poll_s, replica=replica)
         return 7
 
-    rc = main(["camp.toml", "launch", "--poll-s", "5"], runner=fake_runner, **_main_args())
+    rc = main(["camp.toml", "launch", "--jobs", "all", "--poll-s", "5"], runner=fake_runner, **_main_args())
     assert rc == 7 and seen == {"commit": _COMMIT, "poll_s": 5.0, "replica": None}
 
 
@@ -1325,6 +1360,7 @@ def test_main_launch_routes_to_run_loop() -> None:
         ("campaign", "cmd_status", ["status"], [], 0),
         ("campaign", "cmd_cancel", ["cancel"], [], 0),
         ("adopt", "retrieve", ["retrieve", "--staging", "STAGING"], {}, 0),
+        ("adopt", "adopt", ["adopt", "--staging", "STAGING", "--replica", "2"], {}, 0),
     ],
 )
 def test_main_routes_each_command(monkeypatch, tmp_path, module, attr, argv, ret, rc) -> None:
@@ -1332,14 +1368,15 @@ def test_main_routes_each_command(monkeypatch, tmp_path, module, attr, argv, ret
 
     seen: list = []
     target = importlib.import_module(f"scripts.hf_jobs.{module}")
-    monkeypatch.setattr(target, attr, lambda *a, **k: (seen.append(attr), ret)[1])
+    monkeypatch.setattr(target, attr, lambda *a, **k: (seen.append((attr, k.get("replica"))), ret)[1])
     argv = [str(tmp_path) if a == "STAGING" else a for a in argv]
-    assert main(["camp.toml", *argv], **_main_args()) == rc and seen == [attr]
+    assert main(["camp.toml", *argv, "--jobs", "all"], **_main_args()) == rc
+    assert seen == [(attr, 2 if "--replica" in argv else None)]
 
 
 def test_main_adopt_family_requires_staging() -> None:
     with pytest.raises(SystemExit, match="staging"):
-        main(["camp.toml", "retrieve"], **_main_args())
+        main(["camp.toml", "retrieve", "--jobs", "all"], **_main_args())
 
 
 def test_package_main_routes_campaign_to_the_driver(monkeypatch) -> None:
@@ -2115,7 +2152,7 @@ def test_main_compare_exits_by_the_result(monkeypatch, tmp_path, capsys) -> None
             "baseline": "adopted",
             "baseline_run_key": rk,
         },
-        "census-public/default": {"census_ok": True, "certification": {"basis": "rebaseline"}},
+        "census-public/default": {"driver_ok": True, "certification": {"basis": "rebaseline"}},
     }
     seen: dict = {}
 
@@ -2125,6 +2162,7 @@ def test_main_compare_exits_by_the_result(monkeypatch, tmp_path, capsys) -> None
 
     monkeypatch.setattr(adopt, "compare_staging", fake)
     argv = ["camp.toml", "compare", "--staging", str(tmp_path / "new"), "--baseline", str(tmp_path / "old")]
+    argv += ["--jobs", "all"]
     assert main(argv, **_no_api_args()) == 0
     assert f"xsuccess-public/default IDENTICAL (baseline: adopted copy of {rk})\n" in capsys.readouterr().out
     # HFU launch top-up spec §14.2 (D6): `--baseline` more than once reaches `compare_staging` in its order
@@ -2145,14 +2183,14 @@ def test_main_compare_exits_by_the_result(monkeypatch, tmp_path, capsys) -> None
     assert main(argv, **_no_api_args()) == 1
     assert "xsuccess-public/default DIFFERENT: present in only one staging folder\n" in capsys.readouterr().out
     rows["xsuccess-public/default"] = {"identical": True, "differences": [], "baseline": "retrieved"}
-    rows["census-public/default"] = {"census_ok": False, "certification": None}
+    rows["census-public/default"] = {"driver_ok": False, "certification": None}
     assert main(argv, **_no_api_args()) == 1
-    assert "census-public/default census verdict NOT ok" in capsys.readouterr().out
+    assert "census-public/default driver verdict NOT ok" in capsys.readouterr().out
 
 
 def test_main_compare_needs_a_baseline(tmp_path) -> None:
     with pytest.raises(SystemExit, match="baseline"):
-        main(["camp.toml", "compare", "--staging", str(tmp_path)], **_no_api_args())
+        main(["camp.toml", "compare", "--jobs", "all", "--staging", str(tmp_path)], **_no_api_args())
 
 
 # ---- the `prune` command (HFU fit-units spec C3) -----------------------------------------------------
@@ -2353,6 +2391,6 @@ def test_main_applies_the_job_selection_before_every_command(monkeypatch) -> Non
 
     seen: list = []
     monkeypatch.setattr(C, "cmd_status", lambda camp, *a, **k: (seen.append(camp), [])[1])
-    real = C.load_campaign("scripts/hf_jobs/campaigns/cycle1.toml")
+    real = C.load_campaign("scripts/hf_jobs/campaigns/refit.toml")
     assert main(["camp.toml", "status", "--jobs", "ghost_gk"], **{**_main_args(), "load": lambda _f: real}) == 0
-    assert seen[0].selection == ("ghost_gk",) and {j.job for j in seen[0].jobs} == {"ghost_gk"}
+    assert {j.job for j in seen[0].jobs} == {"ghost_gk"} and len(seen[0].selection) == 5

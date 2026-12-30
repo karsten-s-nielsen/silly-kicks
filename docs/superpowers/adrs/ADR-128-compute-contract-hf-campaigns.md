@@ -651,3 +651,35 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   other than that of its own record. `tests/test_model_cards_match_bundles.py` fails for a card that calls its data open
   when the model is not public, and for the opposite. The card of the receiver failed both.
 - **The card hashes in `docs/artifacts/observed.json` are those of the adoption.** A later edit of a card leaves them.
+
+## Amendment (2026-12-29): one store of the tracking matches, one campaign file, a choice of fits
+
+- **One store.** All 1,293 tracking matches that a fit reads are in one repository, `karstenskyt/hf-refit-tracking`. Before,
+  six repositories held the same matches up to four times. The names `tc3`, `xshot115`, `xshot17`, `corners`, `sb360` and
+  `xcross_probe` are selections of it (`of = "tracking"`). A job mounts the store once and reads its selection alone.
+- **The lock writes out the list of matches of each selection.** A rule ("the store without Gradient Sports") would be
+  shorter, but a new match in the store would then enter a fit with no line in the diff. The price is 1,572 lines of the lock.
+- **The hash of the list stands at two places,** because a list can change while the revision of the store does not: in the
+  identity of each stage (`stems_sha256`), so another list gives another generation, and in the check of `adopt`, which
+  refuses a fit whose job read another list. A test holds the hash of each list.
+- **One campaign file,** `refit.toml`, with every fit of the manifest, the two xG fits and two drivers. It takes the place of
+  seven files. `--jobs` names the fits (`job`, `job-tier`, `job-tier/variant` or `all`), and each command on fits needs it.
+- **The mode of ADR-130 is a choice of `verify`** (`--mode refit|rematerialize`). `verify.json` names it, and `adopt` writes it
+  into `observed.json`.
+- **The verdict on a driver reads the files that a run writes** (`DriverSpec.outputs`), because a committed folder also holds
+  written texts. This extends P15: a driver with no code baseline (`REBASELINE_FROM`) stops at each difference, and a driver
+  with no committed report stops and says so. Before, `verify` stopped with an error on two of the three drivers.
+- **`prune` finds a run store by the form of its name,** under any campaign name, and it asks for running jobs under each
+  name that it lists. Before, it read the names from the campaign file, so an old store needed its old file.
+- **What goes:** the layout `pergame` with its reader and `repackage.py`; `stage_corpus` and `corpus_manifest`.
+  `datasets upload` takes their place: one commit on the head that it checked, and a comparison of each hash after it.
+- **The proof.** Store: revision `54e738d0d0fcb367f821aa37c4981dccc78e4b06`, generation `0e6b53e6dd9d28b2`, staged from `8b005720`. Each of its 3,810 files was compared
+  with the files of the staging before (made by `d73014a1` and `4995c894`): 3,481 equal by hash, 327 by value (the ids
+  are text now), the two maps entry by entry, 0 unequal. The hash of the list of all hashes is `b8a98dd32f036a684490d34f426d2f1e7b42a217fcfd561653ea0536a449d098`. The arguments of the
+  75 fits of the seven old files are equal in the new file.
+  Six fits, one for each way into the store, ran from `0a12590a` on 2026-12-30: 73 jobs, 3.51 job hours, at most 25 mounts
+  of the store at a time, no mount fault. Without the fields that name the run, the two keeper models, the receiver and the
+  report on the keeper at corners are equal to the last ones. xShot and xCross are equal too, the weights included, but for
+  one field of `metrics.json`: the count of all actions by the source of their time. ADR-154 took actions away after their
+  last fits (xShot: `event` 11,155, before 11,198; xCross: `derived` 45,022, before 45,082, and `event` 131,061, before
+  131,701).

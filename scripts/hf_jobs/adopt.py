@@ -404,21 +404,17 @@ def expectation_violations(a: mf.Artifact, fresh: pathlib.Path, record: Mapping[
     fresh_a = dataclasses.replace(a, training_commit=commit, corpus=corpus, naming=naming)
     bad += mf.violations(fresh_a, read=_dir_reader(fresh))
     if a.dataset is not None and a.dataset in _declared():
-        pinned = locked(a.dataset)["revision"]
-        read = {
-            (ti or {}).get("dataset", {}).get("revision")
-            for ti in (record.get("token_inputs") or {}).values()
-            if (ti or {}).get("dataset") and (ti or {})["dataset"].get("name") == a.dataset
-        }
+        rec = locked(a.dataset)
+        idents = [(ti or {}).get("dataset") or {} for ti in (record.get("token_inputs") or {}).values()]
+        idents = [i for i in idents if i.get("name") == a.dataset]
+        read, pinned = {i.get("revision") for i in idents}, rec["revision"]
         if read != {pinned}:
             bad.append(f"{a.id}: the job read dataset {a.dataset} at {sorted(map(str, read))}, pinned {pinned}")
-        snap = (locked(a.dataset).get("snapshot") or {}).get("revision")
+        if "of" in rec and {i.get("stems_sha256") for i in idents} != {rec["stems_sha256"]}:
+            bad.append(f"{a.id}: the job read another list of matches of {a.dataset} than the lock holds")
+        snap = (rec.get("snapshot") or {}).get("revision")
         if snap is not None:  # the staged open-data copy the job read (HFU spec 14.7)
-            seen = {
-                (ti or {})["dataset"].get("snapshot")
-                for ti in (record.get("token_inputs") or {}).values()
-                if (ti or {}).get("dataset") and (ti or {})["dataset"].get("name") == a.dataset
-            }
+            seen = {i.get("snapshot") for i in idents}
             if seen != {snap}:
                 bad.append(f"{a.id}: the job read snapshot {sorted(map(str, seen))}, locked {snap}")
     for fname in ("metadata.json", "metrics.json"):
@@ -544,24 +540,28 @@ def _integrity(
 
 
 def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..., Any]) -> dict:
-    """A rebaseline driver (decisions P3, P15): its output vs the committed one, provenance removed. A
-    difference is classified by the code of the driver's declared input modules at ``dd7ed4f`` and at the
+    """A rebaseline driver (decisions P3, P15): its ``outputs`` vs the committed ones, provenance removed. A
+    difference is classified by the code of the driver's declared input modules at `REBASELINE_FROM` and at the
     campaign commit (:func:`_code_delta`, docstrings removed): none changed -> an environment delta
     (reported); else a code delta, which STOPS for an owner ruling -- unless the driver declares a ``tolerance``
-    and every difference is within it (:func:`_within_tolerance`, HFU spec 17.4)."""
+    and every difference is within it (:func:`_within_tolerance`, HFU spec 17.4). A driver that is not in
+    `REBASELINE_FROM` STOPS at each difference, and a driver with no committed report yet STOPS."""
     from importlib import import_module
 
     from scripts.hf_jobs.identity import artifact_identity, compare
 
     committed = REPO_ROOT / spec.output_rel
+    stop = {"ok": False, "basis": "rebaseline", "identical": False, "delta": "unknown"}
+    if not any((committed / name).is_file() for name in spec.outputs):  # registered before its first run
+        return {**stop, "diffs": [f"{spec.output_rel}: no committed report"]}
     reports = tuple(sorted(p.name for p in committed.iterdir() if p.suffix == ".json"))
-    diffs = compare(
-        artifact_identity(committed, json_files=reports),
-        artifact_identity(fresh, json_files=reports),
-        same_commit=False,
-    )
+    old = artifact_identity(committed, json_files=reports)
+    old = {part: {n: sha for n, sha in shas.items() if n in spec.outputs} for part, shas in old.items()}
+    diffs = compare(old, artifact_identity(fresh, json_files=reports), same_commit=False)
     if not diffs:
         return {"ok": True, "basis": "rebaseline", "identical": True, "diffs": []}
+    if spec.name not in REBASELINE_FROM:
+        return {**stop, "diffs": diffs}
     contract = import_module(spec.module).input_contract()
     modules = sorted({*contract.get("extractors", []), *contract.get("models", [])})
     paths = [m.replace(".", "/") + ".py" for m in modules]
@@ -576,13 +576,15 @@ def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..
         "changed_modules": changed,
     }
     if spec.tolerance is not None:  # HFU spec 17.4: within the owner-ratified tolerance passes
-        within, notes = _within_tolerance(committed, fresh, spec.tolerance)
+        within, notes = _within_tolerance(committed, fresh, spec.tolerance, spec.outputs)
         out |= {"ok": out["ok"] or within, "within_tolerance": within, "tolerance_notes": notes}
     return out
 
 
-def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping[str, Any]) -> tuple[bool, list[str]]:
-    """A rebaseline's outputs compared within ``tol`` (HFU spec 17.4): ``(ok, notes)``, the notes being the
+def _within_tolerance(
+    committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping[str, Any], outputs: Sequence[str]
+) -> tuple[bool, list[str]]:
+    """A rebaseline's ``outputs`` compared within ``tol`` (HFU spec 17.4): ``(ok, notes)``, the notes being the
     failures, else the measured differences. JSON after the provenance keys, field by field: every number within
     ``tol["rel"]`` relative (zero only equals zero; NaN equals only NaN; an infinity only itself), a dotted
     ``tol["abs"]`` field within its absolute bound, ``tol["uncompared"]`` top-level keys skipped,
@@ -628,7 +630,7 @@ def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping
         elif a != b:
             bad.append(f"{path}: {a!r} != {b!r}")
 
-    names = sorted(p.name for p in committed.iterdir() if p.is_file())
+    names = sorted(p.name for p in committed.iterdir() if p.name in outputs)
     if names != sorted(p.name for p in fresh.iterdir() if p.is_file()):
         return False, ["the file sets differ"]
     for name in names:
@@ -789,13 +791,18 @@ def verify(
     commit: str,
     *,
     staging: pathlib.Path,
+    mode: str,
     replica: int | None = None,
     run: Callable[..., Any] = subprocess.run,
     workers: int = 4,
 ) -> dict:
     """Steps 2-4 for every retrieved instance; writes ``<staging>/verify.json``. ``ok`` per instance. Up to
     ``workers`` instances at once (HFU spec 17.5): each ``[verify]`` line prints when its instance ends; the report
-    is in instance order."""
+    is in instance order.
+
+    ``mode`` (ADR-130): ``rematerialize`` (the fresh run must reproduce the committed model: the `_integrity` check)
+    or ``refit`` (new data replaces the model on purpose: each arm passes on its own acceptance gates, and the
+    comparison with the committed model is reported, not gated). The report names it, and `adopt` records it."""
     import concurrent.futures
 
     staging = _outside_repo(staging)
@@ -806,7 +813,7 @@ def verify(
     def one(item: tuple[int, Instance]) -> dict | None:
         i, inst = item
         return _verify_one(
-            inst, i, len(insts), commit=commit, staging=staging, man=man, observed=observed, run=run, mode=c.mode
+            inst, i, len(insts), commit=commit, staging=staging, man=man, observed=observed, run=run, mode=mode
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -814,6 +821,7 @@ def verify(
     report: dict[str, Any] = {
         "commit": commit,
         "campaign": c.name,
+        "mode": mode,
         "instances": {inst.id: row for inst, row in zip(insts, rows, strict=True) if row is not None},
     }
     (staging / "verify.json").write_text(
@@ -832,7 +840,7 @@ def _verify_one(
     man: mf.Manifest,
     observed: Mapping[str, Any],
     run: Callable[..., Any],
-    mode: str = "rematerialize",
+    mode: str,
 ) -> dict | None:
     """:func:`verify` for instance ``i`` of ``n``: its report row, or ``None`` when it was not retrieved. Every
     file it writes is this instance's own (the head-to-head, the open-data cache, the integrity verdict)."""
@@ -1035,7 +1043,7 @@ def _copy_tree(src: pathlib.Path, dest: pathlib.Path, root: pathlib.Path) -> lis
     return written
 
 
-def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str) -> dict:
+def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str, mode: str) -> dict:
     from scripts.hf_jobs.identity import artifact_identity
 
     metrics = _read_json(d / "metrics.json") if (d / "metrics.json").is_file() else {}
@@ -1045,6 +1053,7 @@ def _observed_entry(d: pathlib.Path, c_name: str, commit: str, now: str) -> dict
         "metrics_summary": metrics,
         "env": metrics.get("env") or meta.get("env") or {},
         "campaign": f"{c_name}@{commit[:7]}",
+        "mode": mode,
         "adopted_at": now,
     }
 
@@ -1065,8 +1074,9 @@ def _sibling_cards(man: mf.Manifest, adopted: Iterable[str]) -> set[str]:
     return {a.card for a in man.artifacts.values() if a.card and ({a.mirror_of, a.wheel_sibling} & ids)}
 
 
-def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, commit: str) -> str:
-    lines = [f"### Re-fit weights (campaign {c_name}, commit {commit[:7]}) -- DRAFT for a human edit", ""]
+def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, commit: str, mode: str) -> str:
+    head = f"campaign {c_name}, commit {commit[:7]}, verified as {mode}"
+    lines = [f"### Re-fit weights ({head}) -- DRAFT for a human edit", ""]
     for aid in adopted:
         a = man.artifacts[aid]
         lines.append(
@@ -1098,6 +1108,7 @@ def adopt(
     commit: str,
     *,
     staging: pathlib.Path,
+    replica: int | None = None,
     now: str | None = None,
     run: Callable[..., Any] = subprocess.run,
     git: Callable[[], Mapping[str, Any]] | None = None,
@@ -1106,10 +1117,11 @@ def adopt(
 ) -> dict:
     """Spec 5.7 steps 5-10 over a verified staging dir; never commits. Refuses (writing nothing) on a dirty
     tree (the provenance check, then the root's own ``git status``), a HEAD other than the campaign commit, a
-    ``verify.json`` of another commit, or any instance that did not verify. A failure in the write phase restores
-    the tree (HFU spec 18.3); the local gate runs after it, outside the rollback. Idempotent: a second run over the
-    same staging dir writes nothing -- over an uncommitted adoption it refuses at the root status, over a committed
-    one at the campaign commit (the adoption commit moved HEAD), and the write phase itself is a fixed point."""
+    ``verify.json`` of another commit, with no mode or with other fits than ``c``, or any instance that did not verify.
+    A failure in the write phase restores the tree (HFU spec 18.3); the local gate runs after it, outside the rollback.
+    Idempotent: a second run over the same staging dir writes nothing -- over an uncommitted adoption it refuses at the
+    root status, over a committed one at the campaign commit (the adoption commit moved HEAD), and the write phase
+    itself is a fixed point."""
     from scripts._provenance import git_provenance, require_clean_tree
 
     root = pathlib.Path(root).resolve()
@@ -1127,9 +1139,17 @@ def adopt(
     rep = _read_json(staging / "verify.json")
     if rep.get("commit") != commit:
         raise AdoptionRefusedError(f"verify.json is for commit {rep.get('commit')}, not {commit}")
+    if not rep.get("mode"):  # the trace of the rule that passed the fits (ADR-130)
+        raise AdoptionRefusedError("verify.json names no mode: run verify again, with --mode")
     bad = sorted(k for k, v in rep["instances"].items() if not v.get("ok"))
     if bad:
         raise AdoptionRefusedError(f"instances that did not verify: {bad}")
+    chosen, verified = {i.id for i in instances(c, commit, replica=replica)}, set(rep["instances"])
+    if chosen != verified:
+        raise AdoptionRefusedError(
+            f"--jobs is not what verify.json holds: not verified {sorted(chosen - verified)}, not chosen "
+            f"{sorted(verified - chosen)}. Give adopt the fits (and the --replica) that verify.json holds"
+        )
     now = now or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
     try:
         adopted, written, draft = _write_phase(c, commit, rep, staging=staging, now=now, run=run, root=root)
@@ -1180,9 +1200,9 @@ def _write_phase(
             a = man.artifacts[aid]
             if a.kind == "wheel":
                 written += _bundle(a, final, root)
-                observed[aid] = _observed_entry(root / a.path, c.name, commit, now)
+                observed[aid] = _observed_entry(root / a.path, c.name, commit, now, rep["mode"])
             else:
-                observed[aid] = _observed_entry(final, c.name, commit, now)
+                observed[aid] = _observed_entry(final, c.name, commit, now, rep["mode"])
             if a.commit_field:  # an artifact that records no commit keeps its entry (HFU spec 18.2)
                 manifest_text = _set_manifest_commit(manifest_text, aid, commit)
             adopted.append(aid)
@@ -1212,7 +1232,7 @@ def _write_phase(
                 dst.write_bytes(v.read_bytes())
                 written.append((VERDICTS / v.name).as_posix())
     draft = staging / "CHANGELOG-draft.md"
-    draft.write_text(_changelog_draft(man, adopted, c.name, commit), encoding="utf-8")
+    draft.write_text(_changelog_draft(man, adopted, c.name, commit, rep["mode"]), encoding="utf-8")
     stray = sorted(p for p in _git_status(run, root) if not _allowed(p, man))
     if stray:
         raise AdoptionRefusedError(f"adopt changed paths outside the allowlist (ADR-037): {stray}")
@@ -1428,7 +1448,7 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
     One entry per ``<job>-<tier>/<variant>`` of the campaign, in campaign order. A trainer instance:
     ``{"identical", "differences", "baseline"}`` under `identity.cross_commit_differences`, where ``baseline`` is
     ``"adopted"`` or ``"retrieved"`` (the form that was read); an instance whose retrieved folder is absent on a
-    side is a difference and names no form. A driver instance (the census): ``{"census_ok", "certification"}`` from
+    side is a difference and names no form. A driver instance: ``{"driver_ok", "certification"}`` from
     ``<staging>/verify.json`` -- ok only when the file exists, names the commit of the staging run keys, and the
     instance's row is ``ok``."""
     from scripts.hf_jobs.identity import cross_commit_differences
@@ -1449,7 +1469,7 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
                 row = (verify or {}).get("instances", {}).get(f"{new_rk.name}/{v}") if new_rk is not None else None
                 commit7 = new_rk.name[len(c.name) + 1 :][:7] if new_rk is not None else ""
                 ok = bool(row and row.get("ok") and str((verify or {}).get("commit", "")).startswith(commit7))
-                out[key] = {"census_ok": ok, "certification": (row or {}).get("certification")}
+                out[key] = {"driver_ok": ok, "certification": (row or {}).get("certification")}
                 continue
             new_dir = new_rk / v if new_rk is not None else None
             holders = [(b, rk / v) for b, rk in old_rks if rk is not None and (rk / v).is_dir()]
@@ -1471,5 +1491,5 @@ def compare_staging(c: Any, *, staging: pathlib.Path, baselines: Sequence[pathli
 
 
 def compare_ok(result: Mapping[str, Mapping[str, Any]]) -> bool:
-    """True when every trainer instance is identical and every driver instance is ``census_ok``."""
-    return all(row.get("identical", row.get("census_ok")) is True for row in result.values())
+    """True when every trainer instance is identical and every driver instance is ``driver_ok``."""
+    return all(row.get("identical", row.get("driver_ok")) is True for row in result.values())

@@ -413,7 +413,7 @@ def test_campaign_passes_the_declared_visibility_not_the_provider_name():
     from scripts.hf_jobs import campaign as C
     from scripts.hf_jobs.datasets import declared, locked
 
-    insts = C.instances(C.load_campaign(pathlib.Path("scripts/hf_jobs/campaigns/cycle1.toml")), "0" * 40)
+    insts = C.instances(C.load_campaign(pathlib.Path("scripts/hf_jobs/campaigns/refit.toml")), "0" * 40)
     recv = next(i for i in insts if i.job == "receiver_model")
     args = list(recv.args)
     # ADR-132: the CLI value maps from the dataset provenance (extended -> restricted)

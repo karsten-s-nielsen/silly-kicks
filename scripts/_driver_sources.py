@@ -22,6 +22,7 @@ import dataclasses
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -80,9 +81,24 @@ class StagedRef:
 
 
 def dataset_dir(data_root, dataset: str | None) -> Path:
-    root = Path(data_root)
-    return root / dataset if dataset else root
+    """The folder of a staged data set: a selection is read from the folder of its store."""
+    from scripts.hf_jobs.datasets import declared
 
+    root = Path(data_root)
+    if not dataset:
+        return root
+    d = declared().get(dataset)
+    return root / (d.store if d else dataset)
+
+
+def stems_sha256(stems: Iterable[str]) -> str:
+    """The hash of a list of matches (``<provider>__<match>``): one value for one set of matches, in any order."""
+    return hashlib.sha256(json.dumps(sorted(stems)).encode()).hexdigest()
+
+
+#: The record of the keeper inputs of a staged tree (``stage_corner_gk_inputs``): the commit, the state of the tree and
+#: the hash of the list of matches.
+CORNER_GK_RECORD = "corner_gk_manifest.json"
 
 #: Dataset-level files every unit of a staged dataset may read (an ItemStage's declared files are its
 #: unit refs' ``files`` plus these; `datasets.stage_files`).
@@ -229,32 +245,12 @@ def staged_flat_refs(data_root, dataset: str | None) -> list[StagedRef]:
     return refs
 
 
-def staged_pergame_refs(data_root, dataset: str | None) -> list[StagedRef]:
-    """Units of a ``pergame`` dataset: ``<game>/frames.parquet`` (+ ``actions.parquet``/``shots.parquet``).
-    Dot-directories are never units (the ``hf download`` ``.cache/`` crash of 4.138.0)."""
-    rec = _lock_units(dataset)
-    if rec is not None:
-        units = [(u["stem"], u["source_provider"]) for u in rec["units"]]
-    else:
-        root = dataset_dir(data_root, dataset)
-        units = [
-            (p.name, _first_provider(p / "frames.parquet"))
-            for p in sorted(root.iterdir())
-            if p.is_dir() and not p.name.startswith(".") and (p / "frames.parquet").is_file()
-        ]
-    return [
-        StagedRef(src, stem, stem, src, (f"{stem}/frames.parquet", f"{stem}/actions.parquet", f"{stem}/shots.parquet"))
-        for stem, src in sorted(units)
-        if not stem.startswith(".")
-    ]
-
-
 def home_teams(data_root, dataset: str | None) -> dict:
     p = dataset_dir(data_root, dataset) / "home_teams.json"
     return read_dataset_json(p) if p.is_file() else {}
 
 
-def home_map_or_none(ctx) -> dict | None:
-    """The run's ``--dataset`` home-team map (its ``home_teams.json``), or None when it has none (cycle 3a: the one
-    copy that ghost_outfield and xCross share)."""
-    return home_teams(ctx.data_root, ctx.params["dataset"]) or None
+def home_map_or_none(ctx, param: str = "dataset") -> dict | None:
+    """The home-team map (``home_teams.json``) of the data set that the parameter ``param`` of the run names, or None
+    when it has none (cycle 3a: the one copy that ghost_outfield and xCross share)."""
+    return home_teams(ctx.data_root, ctx.params[param]) or None

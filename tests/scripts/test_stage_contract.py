@@ -75,6 +75,30 @@ def test_dataset_identity_enters_only_dataset_stages():
     assert t1["a"] != t2["a"] and t1["b"] == t2["b"]
 
 
+def test_another_list_at_the_same_revision_gives_another_token(one_store):
+    p = _p(stages=(s.Stage(name="a", units=lambda c: ["x"], work=lambda k, c: 1, uses_dataset=True),))
+
+    def read():
+        ident = s._dataset_identity({"dataset": "part"}, None)
+        assert ident is not None
+        return ident, s.compute_tokens(p, {"x": 1}, "c", ident)[1]["a"]
+
+    (a, token_a), (again, token_again) = read(), read()
+    one_store(part=[1])
+    b, token_b = read()
+    assert (a, token_a) == (again, token_again)
+    assert (a["name"], a["repo"], a["revision"]) == (b["name"], b["repo"], b["revision"]) and token_a != token_b
+
+
+def test_the_token_of_a_dataset_that_is_no_selection_is_unchanged():
+    assert s._dataset_identity({"dataset": "sb_open"}, None) == {
+        "name": "sb_open",
+        "repo": "statsbomb/open-data",
+        "revision": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
+        "snapshot": "f6b52a0b241556cf4df13945d7c7aaf1c82c924f",
+    }
+
+
 def test_a_second_dataset_keys_only_the_stage_that_reads_it():
     """A stage reading another dataset parameter (xcross's held-out probe) is keyed by THAT identity --
     and only it: the ``--dataset`` stages do not move when the probe dataset changes, and vice versa."""

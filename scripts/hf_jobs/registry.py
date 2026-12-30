@@ -102,6 +102,8 @@ class DriverSpec:
     module: str
     certification: str
     output_rel: str
+    #: The files that a run writes. The folder ``output_rel`` also holds texts and scripts that no run writes.
+    outputs: tuple[str, ...]
     #: The committed recipe's corpus-scope args (HFU spec 14.2): every instance of the driver gets them.
     base_args: tuple[str, ...] = ()
     #: A rebaseline that differs only within this passes (HFU spec 17.4; `adopt._within_tolerance`): ``rel`` for
@@ -129,6 +131,7 @@ DRIVERS: dict[str, DriverSpec] = {
         "scripts.build_territory_ranking_census",
         "rebaseline",
         "docs/research/territory_ranking_census",
+        ("census.json", "ranking.parquet"),
         base_args=("--all-competitions",),  # the committed census scope (HFU spec 14.2, F8)
         # Owner-ratified 2026-11-09 (HFU spec 17.4, F32): launch 6 drifted by icc 3.1e-15 rel, lo 4.5e-6,
         # n_boot_effective 1 (one bootstrap replicate converged), 4,094 ranking values <= 1.27e-14 rel; the P4 pass
@@ -141,10 +144,18 @@ DRIVERS: dict[str, DriverSpec] = {
         },
     ),
     "cross_definition": DriverSpec(
-        "cross_definition", "scripts.build_cross_definition", "rebaseline", "docs/research/cross-definition"
+        "cross_definition",
+        "scripts.build_cross_definition",
+        "rebaseline",
+        "docs/research/cross-definition",
+        ("cross_definition.json",),
     ),
     "validate_corner_gk": DriverSpec(
-        "validate_corner_gk", "scripts.validate_corner_gk", "rebaseline", "docs/research/corner_gk_construct_validity"
+        "validate_corner_gk",
+        "scripts.validate_corner_gk",
+        "rebaseline",
+        "docs/research/corner_gk_construct_validity",
+        ("metrics.json",),
     ),
     # --- scaffold: drivers above ---
 }

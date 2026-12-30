@@ -473,6 +473,8 @@ def _dataset_identity(
             ident = {"name": str(name), "repo": rec.get("repo"), "revision": rec["revision"]}
             if rec.get("snapshot"):  # the staged copy a job reads (HFU spec 14.7)
                 ident["snapshot"] = rec["snapshot"]["revision"]
+            if "of" in rec:  # the revision is that of the store; the list of a selection can change without it
+                ident["stems_sha256"] = rec["stems_sha256"]
             return ident
         except KeyError:
             if os.environ.get("SILLY_KICKS_IN_HF_JOB"):  # in a job every dataset is recorded; never guess

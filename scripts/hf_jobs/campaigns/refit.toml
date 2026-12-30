@@ -1,0 +1,130 @@
+# The one campaign file (ADR-128): every fit of the manifest, the two fits of `xg` and two drivers. `--jobs` names the
+# fits of a run: a job, `job-tier`, `job-tier/variant`, or `all`.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/refit.toml <command> --jobs <fits>
+# The commit is HEAD at preflight (pushed, CI green). Run keys are derived; never hand-picked. The file states what has no
+# default and what differs from the default (`campaign.Campaign`).
+
+[campaign]
+name = "refit"
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+launch_batch = 16
+# Preflight check 7: the private storage of the karstenskyt namespace (1 TB).
+storage_limit_bytes = 1000000000000
+
+# The peak memory of the heavy stages. With no hint the ghost_gk stages run out of memory at 8 workers in 32 GB.
+[campaign.peak_rss_by_stage]
+"ghost_gk/extract" = 8589934592
+"ghost_gk/cache" = 8589934592
+# One `cv` fold of a sweeper trains on the rows whose keeper is not seen too (ADR-069). Alone it peaked at 7.00 GiB
+# (`sweeper`) and 6.69 GiB (`sweeper_position_only`); five side by side do not fit in the box.
+"ghost_gk/cv" = 8589934592
+# One xsuccess fit unit is one xgboost fit on up to 8 M rows. A whole calibrated fit (6 such fits in one process) peaked
+# at 7.26 GiB: the bound of one unit, with a margin.
+"xsuccess/fit" = 8589934592
+
+# The 36 xsuccess fit units run 3 wide (the hint above), so 12 jobs of 3 run all of them at once.
+[campaign.units_per_job_by_stage]
+"xsuccess/fit" = 3
+
+# xsuccess first: it takes the longest (hpo about 2.4 h), and a step launches in the order of this file.
+[[jobs]]
+job = "xsuccess"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "ghost_gk"
+tier = "owner"
+dataset = "tc3"
+variants = ["default", "position_only", "sweeper", "sweeper_position_only", "full"]
+
+[[jobs]]
+job = "ghost_outfield"
+tier = "owner"
+dataset = "tc3"
+variants = ["default", "position_only"]
+
+# `arms` (ADR-132): the arms that a visibility-gated job trains.
+[[jobs]]
+job = "xshot_occurrence"
+tier = "public"
+dataset = "xshot17"
+variants = ["default", "position_only"]
+arms = ["public"]
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "sc_extended"
+dataset = "xshot115"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "sc_extended"
+dataset = "xshot115"
+probe_dataset = "xcross_probe"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]
+
+[[jobs]]
+job = "receiver_model"
+tier = "owner"
+dataset = "sb360"
+pool_dataset = "tc3"
+variants = ["default"]
+
+[[jobs]]
+job = "win_probability"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+# A driver: a table of competitions, no model.
+[[jobs]]
+job = "build_territory_ranking_census"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "match_outcome_dependence"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "pass_completion"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "corner_routines"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]
+
+[[jobs]]
+job = "gk_retention"
+tier = "owner"
+dataset = "tc3"
+variants = ["skillcorner", "default"]
+
+# The library ships no fitted xG model (ADR-152): there is nothing to adopt. `retrieve` brings the result back.
+[[jobs]]
+job = "xg"
+tier = "public"
+dataset = "sb_open"
+variants = ["default", "women"]
+
+# A driver: what the keeper columns of the corner table show. A memo, no model.
+[[jobs]]
+job = "validate_corner_gk"
+tier = "owner"
+dataset = "corners"
+pool_dataset = "tc3"
+variants = ["default"]

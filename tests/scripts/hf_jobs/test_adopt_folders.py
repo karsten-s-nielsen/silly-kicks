@@ -18,7 +18,6 @@ _FOLDERS = {"corners_run_zone": "run_zone", "corners_routine": "routine"}
 
 _CAMPAIGN = """[campaign]
 name = "corners_toy"
-mode = "refit"
 bucket = "karstenskyt/hf-refit-scratch"
 concurrency_cap = 1
 attempts = 1
@@ -50,7 +49,7 @@ def _xg_instance():
     """The xG fit of the committed campaign file: the library ships no fitted model, so the manifest has no artifact."""
     from scripts.hf_jobs import campaign as Camp
 
-    c = Camp.load_campaign(A.REPO_ROOT / "scripts/hf_jobs/campaigns/xg_fit.toml")
+    c = Camp.load_campaign(A.REPO_ROOT / "scripts/hf_jobs/campaigns/refit.toml")
     return c, next(i for i in Camp.instances(c, C) if (i.job, i.variant) == ("xg", "default"))
 
 

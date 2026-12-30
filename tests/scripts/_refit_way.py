@@ -1,7 +1,7 @@
 """The way of a refit after its launch (ADR-130): the result of a fit, `verify`, `adopt`.
 
 `adopt` needs the commit of the launch, so a result that `verify` cannot pass costs a new commit and a new fit. The
-parity test of each job of a refit campaign gives its toy result to :func:`assert_adoptable`, and ``test_adopt.py``
+parity test of each trainer of a shipped model gives its toy result to :func:`assert_adoptable`, and ``test_adopt.py``
 holds that each job has such a test.
 """
 
@@ -27,9 +27,10 @@ _CORPUS_LINE = re.compile(r'^(dataset|corpus) = .*\n|^".*(n_games|n_matches|prov
 
 
 def refit_instances(commit: str = "c" * 40) -> list[tuple[C.Campaign, C.Instance]]:
-    """Each job of each committed campaign in refit mode."""
-    campaigns = [C.load_campaign(p) for p in sorted((REPO / "scripts/hf_jobs/campaigns").glob("*.toml"))]
-    return [(c, inst) for c in campaigns if c.mode == "refit" for inst in C.instances(c, commit)]
+    """Each fit of the campaign file that has an artifact in the manifest, with the campaign of that fit alone."""
+    c, man = C.load_campaign(REPO / "scripts/hf_jobs/campaigns/refit.toml"), M.load()
+    fits = [i for i in C.instances(c, commit) if A.artifacts_for(i, man)]
+    return [(C.select_jobs(c, f"{i.job}-{i.tier}/{i.variant}"), i) for i in fits]
 
 
 def _run(argv, **kw):
@@ -61,7 +62,7 @@ def _filled(metrics: dict, shipped: pathlib.Path) -> dict:
 
 
 def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> None:
-    """The toy result ``out`` of ``module`` passes `verify` with the settings of its refit campaign and `adopt` takes
+    """The toy result ``out`` of ``module`` passes `verify` in the mode ``refit`` and `adopt` takes
     it; with one acceptance gate that fails, `verify` refuses it. Real data decides the verdict of each gate, so the
     toy's own verdicts do not count here."""
     commit = git_provenance()["commit"]
@@ -93,7 +94,7 @@ def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> 
         for name, doc in docs.items():
             doc = {**doc, "acceptance": {**dict.fromkeys(gates, True), **verdicts}}
             (fresh / name).write_text(json.dumps(doc), encoding="utf-8")
-        row = A._verify_one(inst, 1, 1, commit=commit, staging=staging, man=man, observed={}, run=_run, mode=c.mode)
+        row = A._verify_one(inst, 1, 1, commit=commit, staging=staging, man=man, observed={}, run=_run, mode="refit")
         assert row is not None
         return row
 
@@ -101,7 +102,7 @@ def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> 
         assert verify(**{gate: False})["ok"] is False, gate
     good = verify()
     assert good["ok"] is True, good
-    report = {"commit": commit, "campaign": c.name, "instances": {inst.id: good}}
+    report = {"commit": commit, "campaign": c.name, "mode": "refit", "instances": {inst.id: good}}
     (staging / "verify.json").write_text(json.dumps(report), encoding="utf-8")
     clean = {"commit": commit, "dirty": False, "tree_state": "clean", "dirty_files": []}
     done = A.adopt(c, commit, staging=staging, git=lambda: clean, root=tmp_path / "repo", gate=False)

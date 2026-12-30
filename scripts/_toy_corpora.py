@@ -1,12 +1,8 @@
 """Toy staged-layout corpora for the stage-contract parity tests and the scaffolder (ADR-128).
 
 Every builder writes the SAME layout an HF job reads, so a migrated pipeline's toy ``--run-all`` exercises
-the real data path:
-
-* flat (``kind = "flat_tc3"``): ``shards/<generation>/<provider>__<game>.parquet`` (frames),
-  ``_actions/<provider>__<game>.parquet`` (SPADL actions) and ``home_teams.json`` (``{game_id: home}``);
-* per-game (``kind = "pergame"``): ``<provider>-<game>/frames.parquet`` (+ ``actions.parquet``,
-  ``shots.parquet``).
+the real data path: ``shards/<generation>/<provider>__<game>.parquet`` (frames),
+``_actions/<provider>__<game>.parquet`` (SPADL actions) and ``home_teams.json`` (``{game_id: home}``).
 
 Each builder is a pure function of its arguments: two builds with the same arguments are byte-identical
 (asserted in ``tests/scripts/test_toy_corpora.py``). Toy dataset names are never in
@@ -331,32 +327,6 @@ def build_flat_corpus(
     return root
 
 
-def build_pergame_corpus(
-    root: str | pathlib.Path,
-    *,
-    n_games: int,
-    provider: str,
-    seed: int = 0,
-    n_frames: int = 40,
-) -> pathlib.Path:
-    """Write ONE toy per-game dataset IN ``root`` (``<provider>-<game>/frames.parquet`` + actions + shots)."""
-    from scripts.hf_jobs.datasets import pergame_name
-
-    root = pathlib.Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    for g in range(n_games):
-        game = str(100 + g)
-        gdir = root / pergame_name(provider, game)
-        gdir.mkdir(parents=True, exist_ok=True)
-        kind = PROVIDER_ID_KIND[provider]
-        frames = staged_frames(_game_frames(game, provider, n_frames=n_frames, seed=seed), kind)
-        frames.to_parquet(gdir / "frames.parquet", index=False)
-        actions = staged_actions(_game_actions(game, n_frames=n_frames, home=1, away=2), provider)
-        actions.to_parquet(gdir / "actions.parquet", index=False)
-        actions[actions["type_id"] == 11].to_parquet(gdir / "shots.parquet", index=False)
-    return root
-
-
 def build_ghost_corpus(
     root: str | pathlib.Path, *, n_games: int = 6, n_frames: int = 40, heavy_frames: int = 400
 ) -> pathlib.Path:
@@ -629,8 +599,9 @@ def build_xcross_corpus(
     episodes: int = 20,
     heavy_episodes: int | None = 120,
     learnable: bool = True,
+    first_game: int = 100,
 ) -> pathlib.Path:
-    """ONE toy flat xCross dataset IN ``root``: game ``100 + g`` of ``providers[g]``, frames + the cross
+    """ONE toy flat xCross dataset IN ``root``: game ``first_game + g`` of ``providers[g]``, frames + the cross
     actions as ``_actions/`` + ``home_teams.json`` (team 1 is home; xcross signs score_differential from
     HOME). The first game is HEAVY (``heavy_episodes``) for the extract non-vacuity."""
     root = pathlib.Path(root)
@@ -640,7 +611,7 @@ def build_xcross_corpus(
     actions_dir.mkdir(parents=True, exist_ok=True)
     home: dict[str, object] = {}
     for g, provider in enumerate(providers):
-        game = 100 + g
+        game = first_game + g
         kind = PROVIDER_ID_KIND[provider]
         n_ep = heavy_episodes if (heavy_episodes is not None and g == 0) else episodes
         frames, actions = xcross_game(game, episodes=n_ep, learnable=learnable, provider=provider)
@@ -655,21 +626,10 @@ def build_xcross_corpus(
 def build_xcross_probe_corpus(
     root: str | pathlib.Path, *, n_games: int = 3, provider: str = "gradientsports", episodes: int = 6
 ) -> pathlib.Path:
-    """ONE toy PER-GAME probe dataset IN ``root`` (the staged ``xcross_probe`` layout:
-    ``<provider>-<game>/frames.parquet`` + ``actions.parquet``) of ``provider`` games ``200 + g``."""
-    from scripts.hf_jobs.datasets import pergame_name
-
-    root = pathlib.Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    for g in range(n_games):
-        game = 200 + g
-        frames, actions = xcross_game(game, episodes=episodes, provider=provider)
-        kind = PROVIDER_ID_KIND[provider]
-        gdir = root / pergame_name(provider, str(game))
-        gdir.mkdir(parents=True, exist_ok=True)
-        staged_frames(frames, kind).to_parquet(gdir / "frames.parquet", index=False)
-        staged_actions(actions, provider).to_parquet(gdir / "actions.parquet", index=False)
-    return root
+    """ONE toy probe dataset IN ``root``: games ``200 + g`` of ``provider``, in the flat layout."""
+    return build_xcross_corpus(
+        root, providers=(provider,) * n_games, episodes=episodes, heavy_episodes=None, first_game=200
+    )
 
 
 #: The committed raw StatsBomb event fixtures a toy open-data tree is built from.

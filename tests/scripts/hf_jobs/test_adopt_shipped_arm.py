@@ -53,7 +53,7 @@ def xshot187(tmp_path, monkeypatch):
     monkeypatch.setattr(D, "_read_lock", lambda path=D.LOCK: lock if path == D.LOCK else real(path))
     camp = tmp_path / "refit.toml"
     camp.write_text(
-        '[campaign]\nname = "widen"\nmode = "refit"\nbucket = "silly-kicks/hf-refit-scratch"\nconcurrency_cap = 4\n'
+        '[campaign]\nname = "widen"\nbucket = "silly-kicks/hf-refit-scratch"\nconcurrency_cap = 4\n'
         'attempts = 3\n\n[[jobs]]\njob = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\n'
         'variants = ["default"]\narms = ["public", "sc_extended"]\n\n[[jobs]]\njob = "xshot_occurrence"\n'
         'tier = "sc_extended"\ndataset = "xshot187"\nvariants = ["default"]\narms = ["sc_extended"]\n',
@@ -174,5 +174,5 @@ def test_shipped_variant_must_match_shipped_arm(xshot187, tmp_path):
 
 def test_the_adoption_report_prints_the_shipped_arm():
     man = _manifest(wheel_arm="sc_extended")
-    text = A._changelog_draft(man, ["w"], "widen", SHA)
+    text = A._changelog_draft(man, ["w"], "widen", SHA, "refit")
     assert "tier `public`" in text and "shipped arm `sc_extended`" in text

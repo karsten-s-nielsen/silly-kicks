@@ -5,8 +5,10 @@ commit.
 `datasets.lock.json` is written ONLY by `record`, which measures the staged dataset: its revision, its
 unit list, and the expected corpus identity computed with the SAME `_corpus_identity.corpus_identity` the
 in-job trainer uses, over the SAME raw names (INV-9: the expectation exists before any job runs).
-This module runs off-HF (operator, preflight, adopt); in-job code reads only `locked()` through
-`_stages._dataset_identity` and `_driver_sources`.
+A SELECTION (`of = "<store>"`) is a list of matches of a store. A person writes the list, `record_selection` checks it,
+and `declared` and `locked` give the selection the fields of its store, so a reader sees one data set.
+This module runs off-HF (operator, preflight, adopt); in-job code reads `locked()` through `_stages._dataset_identity`
+and `_driver_sources`, and `declared()` for the folder of a data set (`_driver_sources.dataset_dir`).
 """
 
 from __future__ import annotations
@@ -18,18 +20,20 @@ import hashlib
 import json
 import pathlib
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
 DECLARED = HERE / "datasets.toml"
 LOCK = HERE / "datasets.lock.json"
-KINDS = ("flat_tc3", "pergame", "statsbomb_open")
+KINDS = ("flat_tc3", "statsbomb_open")
 ACCESS = ("mount", "download", "open")
 #: ADR-132 (corpus widening spec 6.2): question 1 -- may the RAW data be redistributed?
 RAW = ("redistributable", "restricted")
 #: Question 2 -- can anyone reproduce an artifact from data they can obtain? CHECKED at `record` for tracking data.
 PROVENANCE = ("public", "extended")
+#: What a selection declares itself. The rest comes from its store.
+_OF_A_SELECTION = ("of", "raw", "provenance", "description")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,6 +54,13 @@ class Declared:
     read_concurrency: int | None = None
     #: An open dataset's staged, read-only HF copy of its pinned revision (HFU spec 14.7): jobs mount it.
     snapshot_repo: str | None = None
+    #: A selection's store.
+    of: str | None = None
+
+    @property
+    def store(self) -> str:
+        """The data set whose files a reader of this one reads."""
+        return self.of or self.name
 
 
 def _declared_entry(name: str, d: dict) -> Declared:
@@ -91,11 +102,26 @@ def declared() -> dict[str, Declared]:
     from scripts._toml import load_toml
 
     raw = load_toml(DECLARED)["datasets"]
-    return {n: _declared_entry(n, d) for n, d in raw.items()}
+    return {n: _declared_selection(n, d, raw) if "of" in d else _declared_entry(n, d) for n, d in raw.items()}
+
+
+def _declared_selection(name: str, d: dict, raw: dict) -> Declared:
+    if other := sorted(set(d) - set(_OF_A_SELECTION)):
+        raise ValueError(f"{name}: a selection takes {other} from its store {d['of']!r}")
+    store = raw.get(d["of"], {})
+    if store.get("access") != "mount":  # unknown, a selection itself, or a set that `fetch` reads by its own name
+        raise ValueError(f"{name}: {d['of']!r} is no store of datasets.toml with the access `mount`")
+    own = {k: d[k] for k in _OF_A_SELECTION[1:] if k in d}
+    taken = {k: v for k, v in store.items() if k not in _OF_A_SELECTION}
+    return dataclasses.replace(_declared_entry(name, taken | own), of=d["of"])
 
 
 def _read_lock(path: pathlib.Path = LOCK) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _write_lock(lock: dict, path: pathlib.Path) -> None:
+    path.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 def locked(name: str, *, path: pathlib.Path = LOCK) -> dict:
@@ -104,11 +130,35 @@ def locked(name: str, *, path: pathlib.Path = LOCK) -> dict:
         raise KeyError(
             f"dataset {name!r} has no staging record; run `python -m scripts.hf_jobs datasets record {name}`"
         )
-    return lock[name]
+    rec = lock[name]
+    return rec if "of" not in rec else _composed(name, rec, locked(rec["of"], path=path))
+
+
+def _held(name: str, of: str, store: dict, stems: Sequence[str]) -> list[dict]:
+    """The units of the record ``store`` that the list ``stems`` of the selection ``name`` takes."""
+    wanted = set(stems)
+    units = [u for u in store["units"] if u["stem"] in wanted]
+    if gone := sorted(wanted - {u["stem"] for u in units}):
+        raise ValueError(f"{name}: its store {of!r} does not hold {len(gone)} match(es) of its list: {gone[:5]}")
+    return units
+
+
+def _composed(name: str, rec: dict, store: dict) -> dict:
+    """The record of a flat data set with the matches of a selection: the files of ``store``, the list of ``rec``. The
+    number and the hash come from the units that a reader gets, so a list that a hand changed is refused."""
+    from scripts._driver_sources import stems_sha256
+
+    units = _held(name, rec["of"], store, rec["stems"])
+    if (len(units), stems_sha256(u["stem"] for u in units)) != (rec["n_units"], rec["stems_sha256"]):
+        raise ValueError(f"{name}: the number or the hash in the lock is not that of its list; record it again")
+    out = store | {k: v for k, v in rec.items() if k != "stems"} | {"units": units}
+    providers = {_unit_provider(u) for u in units}
+    out["provider_id_kinds"] = {p: k for p, k in store["provider_id_kinds"].items() if p in providers}
+    return out
 
 
 def pergame_name(provider: str, game: str) -> str:
-    """The per-game directory name the xshot/xcross extraction keys on (`repackage.flat_to_pergame`)."""
+    """The per-game name that the xshot/xcross extraction keys on."""
     return f"{provider}-{game}" if game else provider
 
 
@@ -159,13 +209,11 @@ def _id_kind(arrow_type: str) -> str | None:
 
 
 def _unit_files(rec: dict, stem: str) -> tuple[str, str]:
-    if rec["kind"] == "flat_tc3":
-        return f"shards/{rec['generation']}/{stem}.parquet", f"_actions/{stem}.parquet"
-    return f"{stem}/frames.parquet", f"{stem}/actions.parquet"
+    return f"shards/{rec['generation']}/{stem}.parquet", f"_actions/{stem}.parquet"
 
 
-def _unit_provider(rec: dict, unit: dict) -> str:
-    return unit["stem"].split("__", 1)[0] if rec["kind"] == "flat_tc3" else unit["source_provider"]
+def _unit_provider(unit: dict) -> str:
+    return unit["stem"].split("__", 1)[0]
 
 
 def measure_id_kinds(name: str, rec: dict, *, repo: str, revision: str, fs: Any = None) -> dict[str, str]:
@@ -181,7 +229,7 @@ def measure_id_kinds(name: str, rec: dict, *, repo: str, revision: str, fs: Any 
         fs = HfFileSystem()
     first: dict[str, str] = {}
     for u in rec["units"]:
-        first.setdefault(_unit_provider(rec, u), u["stem"])
+        first.setdefault(_unit_provider(u), u["stem"])
     out: dict[str, str] = {}
     for provider, stem in sorted(first.items()):
         kinds = set()
@@ -204,7 +252,7 @@ def _identities(units: list[dict]) -> dict:
 
     providers = [u["source_provider"] for u in units]
     flat = [u["game"] for u in units]
-    pergame = [pergame_name(u["stem"].split("__", 1)[0], u["game"]) for u in units]
+    pergame = [pergame_name(_unit_provider(u), u["game"]) for u in units]
     return {
         "flat": corpus_identity(providers, flat, all_public=False),
         "pergame": corpus_identity(providers, pergame, all_public=False),
@@ -241,8 +289,12 @@ def record(
 
     ``policy`` (ADR-132) supplies ``check_provenance(name, declared, units)`` and ``public_ids(units)``: the
     launcher-only ``arm_policy`` module. It is INJECTED, never imported here, because the in-job trainers import
-    this module and must stay blind to the corpus taxonomy (the I1 gate, ADR-123 Amendment B)."""
+    this module and must stay blind to the corpus taxonomy (the I1 gate, ADR-123 Amendment B).
+
+    Each selection of ``name`` gets its entry again, from the list that it has."""
     d = declared()[name]
+    if d.of is not None:
+        raise ValueError(f"{name}: a selection takes its matches from a file: --match-ids-json FILE")
     stamp = now or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     if d.kind == "statsbomb_open":
         from scripts._corpus_identity import open_data_identity
@@ -284,13 +336,6 @@ def record(
             stems = [pathlib.PurePosixPath(f).stem for f in shards]
             paths = {s: f"datasets/{d.repo}@{rev}/shards/{gens[0]}/{s}.parquet" for s in stems}
             generation = gens[0]
-        elif d.kind == "pergame":
-            dirs = sorted({f.split("/")[0] for f in files if f.endswith("/frames.parquet") and not f.startswith(".")})
-            if not dirs:
-                raise ValueError(f"{name}: declared kind pergame needs <game>/frames.parquet files")
-            stems = dirs
-            paths = {s: f"datasets/{d.repo}@{rev}/{s}/frames.parquet" for s in stems}
-            generation = None
         else:  # pragma: no cover - guarded by KINDS
             raise ValueError(d.kind)
         if fs is None:
@@ -299,14 +344,13 @@ def record(
             fs = HfFileSystem()
         units = []
         for s in stems:
-            game = s.split("__", 1)[1] if "__" in s else s
-            units.append({"stem": s, "source_provider": _source_provider(fs, paths[s]), "game": game})
+            units.append({"stem": s, "source_provider": _source_provider(fs, paths[s]), "game": s.split("__", 1)[1]})
         entry = {
             "repo": d.repo,
             "revision": rev,
             "kind": d.kind,
             "generation": generation,
-            "home_teams": d.home_teams if d.kind == "flat_tc3" else None,
+            "home_teams": d.home_teams,
             "units": units,
             "n_units": len(units),
             "identity": _identities(units),
@@ -318,8 +362,45 @@ def record(
     for repo in staged_repos(d):  # ADR-132 (spec 6.1)
         require_private(repo, api=api if api is not None else _hf_api())
     lock = _read_lock(lock_path)
-    lock[name] = entry
-    lock_path.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    again = {
+        n: _selection_entry(n, name, entry, r["stems"], policy, stamp) for n, r in lock.items() if r.get("of") == name
+    }
+    _write_lock(lock | {name: entry} | again, lock_path)
+    return entry
+
+
+def _selection_entry(name: str, of: str, store: dict, stems: Sequence[str], policy: Any, stamp: str) -> dict:
+    from scripts._driver_sources import stems_sha256
+
+    units = _held(name, of, store, stems)
+    policy.check_provenance(name, declared()[name], units)
+    return {
+        "of": of,
+        "stems": sorted(u["stem"] for u in units),
+        "stems_sha256": stems_sha256(u["stem"] for u in units),
+        "n_units": len(units),
+        "identity": _identities(units),
+        "public_ids": policy.public_ids(units),
+        "recorded_at": stamp,
+    }
+
+
+def record_selection(
+    name: str,
+    match_ids: Mapping[str, Sequence[str]],
+    *,
+    policy: Any,
+    lock_path: pathlib.Path = LOCK,
+    now: str | None = None,
+) -> dict:
+    """Write the lock entry of the selection ``name`` from ``{provider: [match, ...]}``. It reads the lock alone."""
+    of = declared()[name].of
+    if of is None:
+        raise ValueError(f"{name}: `record` measures a store, and a store takes no list of matches")
+    stems = [f"{provider}__{match}" for provider, ids in match_ids.items() for match in ids]
+    stamp = now or datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    entry = _selection_entry(name, of, locked(of, path=lock_path), stems, policy, stamp)
+    _write_lock(_read_lock(lock_path) | {name: entry}, lock_path)
     return entry
 
 
@@ -464,10 +545,12 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "show":
         print(json.dumps(locked(a.name), indent=2))
     elif a.cmd == "id-kinds":
-        lock = _read_lock()
+        lock = _read_lock(LOCK)
         rec = lock[a.name]
+        if "of" in rec:
+            raise ValueError(f"{a.name}: a selection has no files; measure its store {rec['of']!r}")
         rec["provider_id_kinds"] = measure_id_kinds(a.name, rec, repo=rec["repo"], revision=rec["revision"])
-        LOCK.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        _write_lock(lock, LOCK)
         print(json.dumps(rec["provider_id_kinds"]))
     else:
         rest = [x for x in a.rest if x != "--"]

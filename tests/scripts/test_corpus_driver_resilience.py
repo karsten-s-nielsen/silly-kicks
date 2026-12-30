@@ -50,7 +50,6 @@ _SOURCE_FACTORIES = {
     "open_data_source",
     "events_only_loader",
     "staged_flat_refs",
-    "staged_pergame_refs",
 }
 #: Calling any of these means the driver pulls a corpus. Spec section 5.7: the hand-written set is
 #: REPLACED by the population derived from the loader modules (`_corpus_load_rules.corpus_functions`),
@@ -305,7 +304,7 @@ def test_detection_catches_a_planted_ITEMSTAGE_driver():
 
 
 @pytest.mark.repo_guard
-@pytest.mark.parametrize("factory", ["staged_flat_refs", "staged_pergame_refs"])
+@pytest.mark.parametrize("factory", ["staged_flat_refs"])
 def test_detection_catches_a_planted_STAGED_DATASET_driver(factory):
     """ADR-128 (decision P17): a migrated trainer reads a STAGED dataset through `_driver_sources`, with no
     corpus CLI flag and no stream loader left. Without the staged factories in `_SOURCE_FACTORIES` such a
