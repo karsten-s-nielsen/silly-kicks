@@ -23,9 +23,8 @@ import pandas as pd
 import silly_kicks.spadl.config as spadlconfig
 import silly_kicks.tracking._geometry as _geo
 from scripts._driver import for_each, reconcile
-from scripts._driver_sources import frame_parquets, tree_identity
+from scripts._driver_sources import frame_parquets, read_dataset_parquet, tree_identity
 from scripts._offpitch import OFF_PITCH_MARGIN_M
-from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 
 _LEGACY_BOX_WIDTH = 40.3
@@ -296,10 +295,10 @@ def _measure_one_match(fp: pathlib.Path, data_dir: pathlib.Path, margin_m: float
     example/point counts, so the corpus fractions are computed from summed counts in
     `_aggregate_training_flip`.
     """
-    frames = read_parquet_file(fp)
+    frames = read_dataset_parquet(fp)
     skey = _sidecar_key(fp)
     actions_p = data_dir / "_actions" / f"{skey}.parquet"
-    actions = read_parquet_file(actions_p) if actions_p.is_file() else None
+    actions = read_dataset_parquet(actions_p) if actions_p.is_file() else None
     home = _load_home_team_id(data_dir, skey)
 
     gx = frames["x"].to_numpy(dtype=float)

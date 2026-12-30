@@ -29,7 +29,7 @@ ADR-144 (the off-pitch mark), ADR-145, ADR-146 and ADR-150 (the bridge) and ADR-
   right. The frames have the direction of the match, so a reader that compares the two turns the area first.
 - `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a match of each provider, with the ids of the
   typed tables: DFL `game_id` "DFL-MAT-...", and the Gradient Sports ids (the four tackle id columns
-  among them) as text. SkillCorner: with no `frames` the ball is not known, so no restart has the time of its kick. DFL:
+  among them) as text. `original_event_id` of Gradient Sports and Wyscout is the text of the converter's number (ADR-155). SkillCorner: with no `frames` the ball is not known, so no restart has the time of its kick. DFL:
   with `frames`, each action takes the time of the frame that the elastic alignment gives it, and `time_source` says
   `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file.
 - **One more table of a SkillCorner match** (ADR-146), which `identify_corners` reads. It changes no action:

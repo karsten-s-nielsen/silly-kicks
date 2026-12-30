@@ -5,6 +5,7 @@
 """
 
 import pandas as pd
+import pytest
 
 from silly_kicks.keeper_identity import apply_actor_identities_to_frames
 
@@ -51,3 +52,11 @@ def test_no_actor_rows_returns_pure_copy_unchanged():
     out = apply_actor_identities_to_frames(frames, actions)
     assert out is not frames
     assert out["player_id"].tolist() == [0, 1]
+
+
+@pytest.mark.parametrize("real", [5551, "5551", 5551.0])
+def test_a_real_id_goes_into_a_column_of_text_as_text(real):
+    """A column that holds text ids keeps one form (ADR-155), for each spelling of the real id."""
+    frames = _frames(["0", "1", "2"], [False, True, False])
+    actions = pd.DataFrame({"action_id": [1], "player_id": [real], "team_id": [100]})
+    assert apply_actor_identities_to_frames(frames, actions)["player_id"].tolist() == ["0", "5551", "2"]

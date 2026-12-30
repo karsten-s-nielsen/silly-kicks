@@ -32,7 +32,6 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts._corpus_visibility import validate_corpus_visibility
-from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, int_key, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.headtohead import (
@@ -1046,17 +1045,18 @@ def _score_ghost_gk(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
 
 
 def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> dict:
+    from scripts._driver_sources import read_dataset_parquet
     from silly_kicks.tracking import keeper_detection_mask, prepare_ghost_gk_training_data
 
     feats_list, true_list, groups = [], [], []
     for f in shards:
-        frames = read_parquet_file(f)
+        frames = read_dataset_parquet(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         if hid is None:
             continue
         apath = actions_dir / f.name
-        actions = read_parquet_file(apath) if apath.exists() else None
+        actions = read_dataset_parquet(apath) if apath.exists() else None
         if actions is not None:
             actions = only_named_times(actions, TIME_SOURCES, provider=f.name.partition("__")[0])[0]
         feats, labs, meta = prepare_ghost_gk_training_data(

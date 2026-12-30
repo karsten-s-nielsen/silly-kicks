@@ -63,5 +63,6 @@ untrustworthy memo — silent degradation is the exact defect the tripwire exist
 
 - The server binds a PURE read-only seam per tool — never a driver's `run()`/`main()`, no
   `require_clean_tree`, no artifact write. Safe to call mid-work on a dirty tree.
-- All ids route through `silly_kicks.id_compat` (never raw `str()`/`==`).
+- All ids route through `silly_kicks.id_compat` (never raw `str()`/`==`); a strict package (`corners`) takes tables of
+  `typed_ids.to_typed_ids` (ADR-155).
 - `.claude/` activation and the neutral runbooks are Phase 1 (`docs/howto/authoring-a-metric.md` etc.).

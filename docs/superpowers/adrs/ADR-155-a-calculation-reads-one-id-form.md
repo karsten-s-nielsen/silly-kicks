@@ -1,0 +1,79 @@
+# ADR-155: A calculation reads one id form
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-12-30 |
+| **Status** | Accepted |
+| **Deciders** | Karsten Nielsen (owner): the direction (2026-12-10, W3 in ADR-142), the full form in nine cycles (2026-12-29), and the text dtype for a column with no id (2026-12-30) |
+| **Amends** | ADR-019: a strict package refuses another spelling, where that record tolerates it. ADR-142: the id form of the typed tables now also holds for the event id of `bridge.to_actions` and for the made player ids of a snapshot |
+
+## Context
+
+ADR-019 chose tolerance: each comparison of two ids accepts `366`, `366.0` and `"366"`. ADR-142 then gave the typed tables one text form for each id. The calculations did not follow. Each of them still made its ids equal in its own lines, and each new reader could forget one. `corners` is the first package that reads the one form alone. It had 26 such lines.
+
+## Decision
+
+1. **An id is text, or it is missing.** `action_id`, `frame_id` and `period_id` are numbers and stay numbers.
+2. **The bridge gives the form.** The event id of Gradient Sports and Wyscout is now text too. `snapshot_to_tracking_frames` numbers its players with text. A real id that goes over a made one is written as text where the column holds text.
+3. **One public adapter makes the form** from each other spelling: `silly_kicks.typed_ids.to_typed_ids(table)`. A caller uses it one time for each table, at the edge.
+4. **A strict package refuses another form.** Each public function that takes an id calls `require_typed_ids` first. The `TypeError` names the function, the column and the adapter. After the check, ids are compared with plain `==` on a Series. `"7"` and `"7.0"` stay two ids, as in ADR-019.
+5. **The staged tables come in the form.** `_driver_sources.read_dataset_parquet` gives each table to the adapter, so the stored bytes of an earlier release stay as they are.
+6. **A strict package stays in the id gate** (`tests/id_gate`). The gate gives it typed tables. An id with two spellings in one call, and a nullable `string` column, must be refused there. An equal answer is red, because it says that the check is gone.
+
+### Which column is an id column
+
+A column is an id column if its name ends with `game_id`, `team_id`, `player_id` or `original_event_id`. A test reads the source of each strict package. Each other name there that ends with `_id` must stand on a written list of numbers, so a cycle cannot forget one.
+
+**The limit:** the test sees names with `_id` alone. An id can stand in a column with another name, for example `keeper` in the output of `gk_decision`, or `tackle_winner`. The spec of each cycle names these for its packages.
+
+### The dtype
+
+An id column has a text dtype: `object`, the `str` of pandas 3, or a category of texts. **That also holds for a column with no id, and for a table with no rows.** pandas does not merge a number dtype or a time dtype with text. `Int64` and the nullable `string` are refused, because their compare gives `pd.NA` and no bool. **`NaT` is a time, and no mark of a missing id.** The adapter makes `nan` of it.
+
+### A missing id
+
+`nan`, `None` and `pd.NA` all mark a missing id, and a strict function gives each mark the same answer. An output keeps the mark of its input. The table was measured on pandas 2.3.3 and 3.1.2:
+
+| What the code does | `nan` | `None` | `pd.NA` | The rule |
+|---|---|---|---|---|
+| `==`, `!=` or `isin` on a Series | equals nothing | equals nothing | equals nothing | use this |
+| `Series.eq(Series)`, `Series.ne(Series)` | equals nothing | equals nothing | `TypeError` | not for ids |
+| numpy array `==` numpy array | equals nothing | equals another `None` | `TypeError` | not for ids |
+| `mark == "7"` in an `if` | false | false | `TypeError` | not for ids |
+| a key of a dictionary | finds the same mark alone | finds the same mark alone | finds the same mark alone | one mark before it is a key |
+| `is None` | false | true | false | `pd.isna` |
+| `merge` on the id | joins another missing id | joins another missing id | joins another missing id | only where the spec of the package names the place |
+
+## The nine cycles
+
+1. The adapter, the bridge, the snapshot and `corners` (this record).
+2. The converters, the readers of `providers/` and the three schemas.
+3. The packages that read frames.
+4. The packages that read events.
+5. `atomic`, `vaep`, `win_probability`, `xthreat` and `calibration`.
+6. The enrichers of `tracking`.
+7. The models and engines of `tracking`.
+8. The low modules of `tracking`, `keeper_identity` and the core of `spadl`.
+9. The shared places. Then `id_compat`, the two spelling gates and `still_red.txt` go.
+
+Until a package moves, ADR-019 holds for it. Each cycle has its own spec.
+
+## Alternatives considered
+
+| Option | Why rejected |
+|---|---|
+| The two functions in `id_compat` | that module goes in cycle 9, and each caller would change its import again |
+| The two functions in `bridge` | `corners` would import pyarrow and five converters to read a table |
+| One mark for a missing id in each output, or in the whole format | the mark does not live through a stored file: the same column has `None` on pandas 2 and `nan` on pandas 3 |
+| Each player id of a snapshot becomes text now | the function would contradict the declared schema of the frames until cycle 2 changes it |
+
+## Consequences
+
+- **A caller with number ids gets a `TypeError` from `corners`.** One call of `to_typed_ids` for each table repairs it. A user of the bridge changes nothing.
+- **No value of a corner changes for a user of the bridge.** The change log names the answers for a missing id that change.
+- **The package does not get shorter.** The gain is one form, and a wrong form is an error in place of a wrong value. The tolerance for a missing id (ADR-003) stays for good.
+
+## Related
+
+- **Spec:** `docs/superpowers/specs/2026-12-29-one-id-form-corners-design.md`. **Plan:** `docs/superpowers/plans/2026-12-29-one-id-form-corners.md`.
+- **ADRs:** ADR-003 (missing ids), ADR-019 (the tolerant contract), ADR-128 (the staged tables), ADR-142 (the typed format).

@@ -44,6 +44,13 @@ NON_TABLE_NAMES: frozenset[str] = frozenset(
 
 _PROVIDER_CONVERTERS = ("convert_to_actions", "convert_to_frames")
 
+#: The packages that read the one text form of an id and refuse another (ADR-155).
+STRICT_PACKAGES = ("silly_kicks.corners",)
+
+
+def is_strict(key: str) -> bool:
+    return key.startswith(tuple(f"{package}." for package in STRICT_PACKAGES))
+
 
 @dataclasses.dataclass(frozen=True)
 class Entry:

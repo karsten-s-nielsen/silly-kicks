@@ -10,6 +10,7 @@ from silly_kicks.corners._columns import CORNER_ENCODING_MARKS
 from silly_kicks.corners._encode import FrameSnapshots, compute_corner_run_encoding
 from silly_kicks.corners._zones import RunZoneModel
 from silly_kicks.tracking import OrientationUnresolvedWarning, snapshot_to_tracking_frames
+from silly_kicks.typed_ids import to_typed_ids
 
 
 def _model() -> RunZoneModel:
@@ -72,6 +73,8 @@ def test_direct_corner_encodes_short_is_nan():
     short = out[out["corner_id"] == 1].iloc[0]
     assert direct[run_cols].to_numpy(dtype=float).sum() > 0  # direct corner encoded
     assert short[run_cols].isna().all()  # short corner excluded (NaN row kept)
+    no_game = _corners().assign(game_id=pd.Series([np.nan, np.nan], dtype=object))  # the next step takes the table
+    assert compute_corner_run_encoding(no_game, _frames(), model=model)["game_id"].dtype == object
 
 
 def test_non_vacuous_spread():
@@ -298,16 +301,15 @@ def test_the_direction_is_read_for_each_period():
     np.testing.assert_allclose(_vector(corner.assign(period_id=2), frames, model), expected, atol=1e-9)
 
 
-@pytest.mark.parametrize("column", ["team_id", "period_id"])
-def test_an_id_spelled_two_ways_in_the_frames_gives_the_same_run_vector(column):
-    """One team (or period) with two spellings is one (ADR-019): the direction lookup reads it as ``nearest`` does."""
+def test_a_period_spelled_two_ways_in_the_frames_gives_the_same_run_vector():
+    """One period with two spellings is one: the direction lookup reads it as ``nearest`` does."""
     model = _model()
-    one = _match_frames().assign(team_id=lambda d: d["team_id"].map({"tA": 7, "tB": 8}))
-    two = one.astype({column: object})
+    one = _match_frames()
+    two = one.astype({"period_id": object})
     second_frame = two["frame_id"] == 2
-    two.loc[second_frame, column] = two.loc[second_frame, column].astype(str)
-    assert two[column].map(type).nunique() == 2
-    corner = _one_corner("left").assign(attacking_team_id=7)
+    two.loc[second_frame, "period_id"] = two.loc[second_frame, "period_id"].astype(str)
+    assert two["period_id"].map(type).nunique() == 2
+    corner = _one_corner("left")
     expected = _vector(corner, one, model)
     assert (expected > 1e-6).sum() > 1
     np.testing.assert_allclose(_vector(corner, two, model), expected, atol=1e-9)
@@ -321,8 +323,9 @@ def test_freeze_frames_do_not_say_where_a_team_attacks(event_team):
     if event_team == "tB":
         scene = scene.assign(x=_LENGTH - scene["x"], y=_WIDTH - scene["y"])
     snapshots = scene[["team_id", "x", "y"]].assign(action_id=0, is_goalkeeper=False)
-    event = {"action_id": 0, "game_id": 1, "period_id": 1, "time_seconds": 100.0, "start_x": 105.0, "start_y": 0.0}
+    event = {"action_id": 0, "game_id": "1", "period_id": 1, "time_seconds": 100.0, "start_x": 105.0, "start_y": 0.0}
     frames, _ = snapshot_to_tracking_frames(snapshots, pd.DataFrame([event]))
+    frames = to_typed_ids(frames)  # it numbers the players
     assert set(frames.loc[~frames["is_ball"], "team_attacking_direction"]) == {"ltr"}
     corner = _one_corner("left").assign(t_init=100.0, t_target=100.0)  # the time of the one picture
     with pytest.warns(OrientationUnresolvedWarning, match="one direction"):

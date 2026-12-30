@@ -116,8 +116,8 @@ def test_gi_reception_stays_direct():
 
 
 def test_each_corner_has_the_keys_of_its_action_row():
-    """``action_id`` joins inside one build; the event id is text, so two builds with other id dtypes agree."""
-    rows = [{"type_id": _PASS}, {"type_id": _CORNER_CROSSED, "time_seconds": 9.0, "original_event_id": 71.0}]
+    """``action_id`` joins inside one build; the event id is text, as the actions give it."""
+    rows = [{"type_id": _PASS}, {"type_id": _CORNER_CROSSED, "time_seconds": 9.0, "original_event_id": "71"}]
     row = identify_corners(_actions(rows), provider="sportec").iloc[0]
     assert (row["action_id"], row["original_event_id"]) == (1, "71")
     assert row["source_provider"] == "sportec" and pd.isna(row["action_provenance"])

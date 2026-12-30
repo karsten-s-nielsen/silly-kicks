@@ -260,7 +260,7 @@ def test_a_frame_with_no_player_row_shows_no_keeper():
 @pytest.mark.parametrize("column", ["t_outcome", "source_provider", "original_event_id"])
 def test_a_corner_table_without_a_column_gives_missing_values_and_no_error(column):
     """A table with no windows, or stored by an earlier release. A claim that is found needs no provider name."""
-    claim = {"game_id": 7, "action_id": 3, "period_id": 1, "team_id": "B", "time_seconds": 12.5}
+    claim = {"game_id": "7", "action_id": 3, "period_id": 1, "team_id": "B", "time_seconds": 12.5}
     actions = pd.DataFrame([claim | {"type_id": actiontype_id["keeper_claim"]}])
     corners = corner_table().assign(source_provider="statsbomb", t_outcome=16.0, original_event_id="e1")
     frames = keeper_frames()
@@ -282,8 +282,8 @@ def test_each_game_of_a_table_has_its_own_frame_rate():
     fast = fast[~fast["frame_id"].between(95, 104)]
     slow = fast[fast["frame_id"] % 2 == 0].assign(frame_rate=5.0, game_id="8")
     corners = pd.concat([corner_table(), corner_table().assign(game_id="8")], ignore_index=True)
-    for frames in ([fast, slow], [slow, fast]):
-        out = add_corner_gk(corners, pd.concat(frames, ignore_index=True))
+    for frames, ids in [(order, ids) for order in ([fast, slow], [slow, fast]) for ids in (str, "category")]:
+        out = add_corner_gk(corners.astype({"game_id": ids}), pd.concat(frames, ignore_index=True))
         assert out["gk_detected_fraction"].tolist() == pytest.approx([31 / 40, 16 / 20])
 
 
@@ -334,7 +334,7 @@ def test_the_first_intervention_of_the_keeper(provider, rows, expected):
     """A save, an action of the other keeper and an action after the window are none. No row means no intervention only
     where the provider names each one."""
     actions = pd.DataFrame(
-        [(7, i, (*p, 1)[0], t, actiontype_id[k], s) for i, (t, k, s, *p) in enumerate(rows)],  # p: another period
+        [("7", i, (*p, 1)[0], t, actiontype_id[k], s) for i, (t, k, s, *p) in enumerate(rows)],  # p: another period
         columns=["game_id", "action_id", "period_id", "team_id", "type_id", "time_seconds"],
     ).iloc[::-1]  # the order of the caller's rows says nothing: at one time, the lower action_id is first
     corners = corner_table().assign(source_provider=provider, t_outcome=16.0)

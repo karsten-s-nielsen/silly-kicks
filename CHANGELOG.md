@@ -5,12 +5,45 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.167.0] — 2026-12-30 — `corners` reads ids as text alone (PR-S233)
 
-The library does not change. The scripts of the Hugging Face jobs do (ADR-128).
+### Changed (behaviour notice)
+
+> **`corners` takes ids as text alone** (ADR-155). A table with whole-number, `Int64` or nullable `string` ids gives a
+> `TypeError` now, and the message names the repair: `silly_kicks.typed_ids.to_typed_ids(table)`, one time for each table,
+> before the first call. Tables of `silly_kicks.bridge` go in as they are.
+>
+> **Two more producers give text:** the event id of Gradient Sports and Wyscout in `bridge.to_actions`, and the player ids
+> that `snapshot_to_tracking_frames` makes.
+
+| What | Before | Now | What a caller must do |
+|---|---|---|---|
+| `original_event_id` of `bridge.to_actions`, Gradient Sports and Wyscout | a whole number | the same number as text | a join to own whole-number event ids: give the own table to `to_typed_ids` |
+| `player_id` of `snapshot_to_tracking_frames`, when the snapshots have none | `Int64`: 0, 1, 2 | text: `"0"`, `"1"`, `"2"` | make own numbers from the row order text. **A tie by the lowest player id can go to another player,** because `"10"` comes before `"9"`. A caller that needs the old answer gives its own ids |
+| `apply_actor_identities_to_frames`, `apply_keeper_identities_to_frames`, `run_tracking_features(identity="roster")`, on frames with text `player_id` | a whole-number id went in as a number, beside texts | it goes in as text | compare the stamped id with text |
+| a public function of `corners`, with ids that are not text; also `gi`, `possessions`, `contacts`, and the team of `FrameSnapshots.nearest`, `shown`, `canonical` and `canonical_pair` | worked | `TypeError` | `to_typed_ids` for a table, text for a team |
+| the same, for a column with **no id** in it and a number or time dtype, or with `NaT`; a table with no rows too. `corners.assign(game_id=np.nan)` makes one | worked, or a merge raised | `TypeError` | the same call. The answer is then the one of before |
+| the row order of `identify_corners` and of each step after it, for games that were whole numbers | 9, 10 | `"10"`, `"9"` | set tables side by side by `game_id` and `corner_id`, never by the place of a row |
+| `add_corner_windows`, a corner whose `game_id` is `None` | read the rows of all games, or raised a `ValueError` | reads no row, as for `nan` and `pd.NA` | nothing |
+| `add_corner_windows`, a missing game whose mark is not `nan`, `None` or `pd.NA` (`NaT`, for example) | `first_possession_time` missing | after `to_typed_ids`, the value of the other marks | nothing |
+| `add_corner_gk` with `actions`, a corner with no attacking team, pandas 2 | `TypeError` | a table; that corner has no named intervention, as on pandas 3 | nothing |
+| `original_event_id` in the output of `identify_corners` | a missing one was `pd.NA` | it keeps the mark of the actions | read it with `isna()` |
+| `game_id` in the output of `compute_corner_run_encoding`, when each game is `nan` | `float64` | `object`; the ids stay missing | nothing |
+
+No value of a corner changes for a caller of the bridge. The other packages still take each spelling of an id (ADR-019). They
+move in later releases, one group at a time.
+
+### Added
+
+- **`silly_kicks.typed_ids`:** `to_typed_ids(table)` gives the id columns of a table as text, from each other spelling.
+  `require_typed_ids(where, *tables, **ids)` is the check that a strict package calls first.
 
 ### Changed
 
+The scripts of the Hugging Face jobs (ADR-128), and the reader of a staged table.
+
+- **`_driver_sources.read_dataset_parquet` gives each id as text.** The stored bytes do not change. Eight scripts read a
+  staged table past it, and they use it now.
 - **All tracking matches that a fit reads are in one data set** (`tracking` in `scripts/hf_jobs/datasets.toml`, 1,293
   matches). Before, six data sets held the same matches up to four times. The names `tc3`, `xshot115`, `xshot17`,
   `corners`, `sb360` and `xcross_probe` stay: each is a selection, a list of matches in `datasets.lock.json`. Each fit

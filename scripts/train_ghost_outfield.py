@@ -28,7 +28,6 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts._driver_sources import home_map_or_none
-from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.floor import PUBLIC_CV_REL_TOL
@@ -596,15 +595,17 @@ def _score_ghost_outfield(committed_dir: Path, fresh_dir: Path, bundle: dict) ->
 
 
 def _owner_eval_ghost_outfield(shards, home, actions_dir) -> dict:
+    from scripts._driver_sources import read_dataset_parquet
+
     parts, true_list, groups = [], [], []
     for f in shards:
-        frames = read_parquet_file(f)
+        frames = read_dataset_parquet(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         if hid is None:
             continue
         apath = actions_dir / f.name
-        actions = read_parquet_file(apath) if apath.exists() else None
+        actions = read_dataset_parquet(apath) if apath.exists() else None
         data = extract_match(frames, actions, "faithful", home_team_id=hid, subsample_fps=1.0)
         if data is None or len(data) == 0:
             continue

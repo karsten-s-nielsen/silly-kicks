@@ -169,7 +169,7 @@ def _encoding_frames():
 def test_live_add_corner_gk():
     corners = pd.concat([corner_table(), corner_table(t_kick=11.0, touch=11.6)], ignore_index=True)
     corners = corners.assign(source_provider="sportec", t_outcome=[16.0, 17.0])
-    row = {"game_id": 7, "action_id": 3, "period_id": 1, "team_id": "B", "time_seconds": 16.5}
+    row = {"game_id": "7", "action_id": 3, "period_id": 1, "team_id": "B", "time_seconds": 16.5}
     actions = pd.DataFrame([row | {"type_id": actiontype_id["keeper_claim"]}])
     # the keeper is hidden once, in the window of one corner alone
     out = add_corner_gk(corners, keeper_frames(hide={"gk": [87]}), actions=actions)

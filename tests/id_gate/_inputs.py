@@ -20,7 +20,8 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from tests.id_gate._population import Entry, owner_class
+from silly_kicks.typed_ids import to_typed_ids
+from tests.id_gate._population import Entry, is_strict, owner_class
 from tests.tracking import _add_star_catalogue as cat
 
 _WC2018 = pathlib.Path(__file__).parents[1] / "datasets" / "statsbomb" / "spadl-WorldCup-2018.h5"
@@ -415,7 +416,9 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     if pname == "corners" and spadl:
         from silly_kicks.corners import identify_corners
 
-        return identify_corners(fixture("SP"), provider="statsbomb")
+        return identify_corners(to_typed_ids(fixture("SP")), provider="statsbomb")
+    if pname == "table" and entry.name == "to_typed_ids":
+        return fixture("SP")
     if pname == "df" and entry.name in ("validate_spadl", "reflect", "reflect_columns", "validate_atomic_spadl"):
         return fixture("AT" if entry.name == "validate_atomic_spadl" else "SP")
     if pname == "model" and "win_probability" in entry.module:
@@ -470,7 +473,8 @@ def resolve(entry: Entry) -> tuple[dict[str, Any], str]:
     kw = {}
     for p in entry.params:
         if p in entry.required or p in ("actions", "frames", "frame", "games"):
-            kw[p] = build_value(p, fam, entry)
+            value = build_value(p, fam, entry)
+            kw[p] = to_typed_ids(value) if is_strict(entry.key) and isinstance(value, pd.DataFrame) else value
     return {**kw, **CALL_EXTRAS.get(entry.key, {})}, fam
 
 

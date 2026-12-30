@@ -36,7 +36,6 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._missing import by_number, float_values, missing_rows, whole_micros
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl._restart_kicks import _FLAG_M, _release, _to_centre, _to_flag
 from silly_kicks.tracking._ball_contact import (
     FirstContact,
@@ -44,6 +43,7 @@ from silly_kicks.tracking._ball_contact import (
     ball_gap_samples,
     first_contact_in_window,
 )
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import CORNER_WINDOW_COLUMNS
 from ._config import CornerWindowParams
@@ -54,6 +54,11 @@ _AROUND_EVENT_S = 5.0  # the kick of a DFL corner lies -1.4 to 3.6 s from its ev
 _FROM_CAP_S = 1.0  # the farthest picture from the cap that is the second one of a StatsBomb corner
 
 
+def _mark(game: object) -> object:
+    """A game id, with one mark for a missing one: a dict key and an ``is None`` read the marks of pandas apart."""
+    return pd.NA if pd.isna(game) else game  # type: ignore[call-overload]
+
+
 def _team_of(frames: pd.DataFrame, frame_id, player_id, game_id=None) -> object:
     """Team of ``player_id`` at ``frame_id`` in ``frames`` (``<NA>`` if unresolved), in the game ``game_id`` when it
     is given and the frames hold ``game_id``: two games can share a frame id and a player id."""
@@ -61,22 +66,20 @@ def _team_of(frames: pd.DataFrame, frame_id, player_id, game_id=None) -> object:
         return pd.NA
     rows = frames["frame_id"] == frame_id
     if game_id is not None and "game_id" in frames.columns:
-        rows = rows & ids_match(frames["game_id"], game_id)
+        rows = rows & (frames["game_id"] == game_id)
     sub = frames.loc[rows, ["player_id", "team_id"]].reset_index(drop=True)
     if sub.empty:
         return pd.NA
-    # NA-safe id compare (ADR-019): the ball row carries a <NA> player_id, so a raw ``==`` yields an
-    # NA-bearing mask that crashes under boolean indexing. ids_match maps <NA> -> False.
-    match = ids_match(sub["player_id"], player_id).to_numpy()
+    match = (sub["player_id"] == player_id).to_numpy()  # False for the ball row: a missing id equals no text
     team = sub["team_id"][match]
-    return team.iloc[0] if len(team) else pd.NA  # the id as the frames spell it: to_numpy() makes 1 into 1.0
+    return team.iloc[0] if len(team) else pd.NA
 
 
 def _of(rows: pd.DataFrame, period: float, game: object) -> pd.DataFrame:
     """The rows of one period, and of the game ``game`` when it is given and the rows hold ``game_id``."""
     keep = float_values(rows["period_id"]) == period
     if game is not None and "game_id" in rows.columns:
-        keep &= ids_match(rows["game_id"], game).to_numpy(dtype=bool)
+        keep &= (rows["game_id"] == game).to_numpy(dtype=bool)
     return rows[keep]
 
 
@@ -122,6 +125,7 @@ def add_corner_windows(
         from silly_kicks.corners import add_corner_windows
         windowed = add_corner_windows(corners, frames, contacts)
     """
+    require_typed_ids("add_corner_windows", corners, frames, contacts, gi)
     out = corners.copy()
     n = len(out)
     t_init = np.full(n, np.nan)
@@ -141,9 +145,7 @@ def add_corner_windows(
         for pos, (_, g) in enumerate(gi.iterrows()):
             if np.isnan(gi_period[pos]) or np.isnan(gi_time[pos]):
                 continue  # a token with no period or time matches no corner (ADR-141)
-            # the game compares by canonical value: a game spelled one way here and another in the corners is one game
-            key = (canonical_id(g["game_id"]), gi_period[pos], gi_time[pos])  # ADR-019
-            gi_lookup[key] = float(gi_time[pos])
+            gi_lookup[(_mark(g["game_id"]), gi_period[pos], gi_time[pos])] = float(gi_time[pos])
 
     # the ball samples with no position, read once; frames with no is_ball column hold no ball row, so none
     gaps = (
@@ -162,19 +164,19 @@ def add_corner_windows(
     key = [c for c in frames.columns if c == "game_id"] + ["period_id", "time_seconds"]
     shown = frames.reindex(columns=key).drop_duplicates()
     periods = float_values(out["period_id"])  # a corner with no period stays: no contact and no winner (ADR-141)
-    games = canonical_id_series(out["game_id"]).to_numpy()
+    games = out["game_id"].to_numpy()
     for i in range(n):
         t_kick = float(out["t_kick"].iloc[i])
         period = periods[i]
-        game = out["game_id"].iloc[i] if "game_id" in out.columns else None  # the corner's own game's rows
+        game = _mark(games[i])  # the corner's own game's rows
         t_outcome[i] = t_kick + params.outcome_window_s
         if gi_lookup:
-            key = (games[i], period, t_kick)
+            key = (_mark(games[i]), period, t_kick)
             if key in gi_lookup:
                 first_possession_time[i] = gi_lookup[key]
 
         if src_col.iloc[i] == "sb360_event":
-            own = _of(frames[ids_match(frames["team_id"], out["attacking_team_id"].iloc[i])], period, game)
+            own = _of(frames[frames["team_id"] == out["attacking_team_id"].iloc[i]], period, game)
             t_init[i], t_target[i] = _pictures(own, t_kick, t_kick + params.target_cap_s)
             source[i] = None if np.isnan(t_target[i]) else "sb360_event"
             continue
@@ -187,7 +189,7 @@ def add_corner_windows(
                     track = _of(ball, period, game).sort_values("time_seconds", key=by_number)
                     if not np.isnan(at := _kick_at_flag(_of(contacts, period, game), track, t_kick)):
                         t_kick = t_kick_ball[i] = at
-                others = contacts[~ids_match(contacts["player_id"], kicker.iloc[i]).to_numpy(dtype=bool)]
+                others = contacts[contacts["player_id"] != kicker.iloc[i]]
             window = (period, t_kick, t_kick + params.outcome_window_s)
             found = first_contact_in_window(others, *window, ball_gaps=gaps, game_id=game)
             seen = whole_micros(float_values(_of(shown, period, game)["time_seconds"]))

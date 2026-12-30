@@ -26,6 +26,7 @@ from silly_kicks.tracking import (
 from silly_kicks.tracking._ghost_gk import _SET_PIECE_DECAY_SECONDS, _build_phase_lookup, _build_score_lookup
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking.utils import _count_within
+from silly_kicks.typed_ids import to_typed_ids
 from tests._typed_matches import tables
 
 
@@ -118,7 +119,7 @@ def test_a_contact_at_the_start_of_a_window_is_inside():
 
 
 def test_the_nearest_snapshot_of_two_at_one_distance_is_the_earlier_one():
-    snapshot = FrameSnapshots(_frames(0.7, 0.9)).nearest(1, 0.8, 7)
+    snapshot = FrameSnapshots(to_typed_ids(_frames(0.7, 0.9))).nearest(1, 0.8, "7")
     assert snapshot is not None
     assert snapshot["x"].tolist() == [10.0]
 

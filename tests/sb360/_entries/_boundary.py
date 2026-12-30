@@ -13,6 +13,7 @@ from silly_kicks.corners._columns import CORNER_GK_COLUMNS, CORNER_IDENTIFY_COLU
 from silly_kicks.gkdv import GkdvParams, build_ghost_frames
 from silly_kicks.id_compat import canonical_id, ids_equal, same_id
 from silly_kicks.restdefense import RD_LAYER1_COLUMNS, RD_LAYER2_COLUMNS
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xg import XG_COLUMNS
 from silly_kicks.xtgk import DeltaV, PressureLevels, State, compute_xt_gk_v2
 from tests.sb360._registry import AxisVerdict, _entry
@@ -534,7 +535,7 @@ def _call_corner_windows(actions, frames, links, home_team_id):
     from silly_kicks.corners import add_corner_windows as _acw
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
-    corners = _action_as_corner(actions, 1)
+    frames, corners = to_typed_ids(frames), _action_as_corner(to_typed_ids(actions), 1)
     contacts = detect_ball_contacts(frames)
     token = corners[["game_id", "period_id"]].assign(time_seconds=corners["t_kick"])
     return _acw(corners, frames, contacts, gi=token)
@@ -592,6 +593,7 @@ def _call_corner_gk(actions, frames, links, home_team_id):
     from silly_kicks.corners import add_corner_gk
     from silly_kicks.spadl.config import actiontype_id
 
+    actions, frames = to_typed_ids(actions), to_typed_ids(frames)
     corners = _action_as_corner(actions, 5)
     t_kick, team = float(corners["t_kick"].to_numpy()[0]), corners["attacking_team_id"].iat[0]
     corners = corners.assign(

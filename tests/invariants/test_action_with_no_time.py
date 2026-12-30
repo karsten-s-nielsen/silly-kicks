@@ -35,6 +35,7 @@ from silly_kicks.tracking import features as tf
 from silly_kicks.tracking import resolve_defended_goals
 from silly_kicks.tracking.defensive_credit import DefensiveCreditParams, compute_defensive_credits
 from silly_kicks.tracking.defensive_credit._rules import RuleContext, _resulting_shot
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep import formula
 from silly_kicks.vaep import labels as vaep_labels
 from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability, goal_leverage
@@ -161,17 +162,18 @@ def _values(table):
 
 
 def _corners(table):
-    out = identify_corners(table, provider="statsbomb")
+    out = identify_corners(to_typed_ids(table), provider="statsbomb")
     answers = out[["corner_id", "corner_kind", "attacking_team_id"]]
     return answers.set_axis(pd.MultiIndex.from_frame(out[["game_id", "action_id"]].astype("int64")), axis=0)
 
 
 def _corner_chances(table):
+    table = to_typed_ids(table)
     games = table["game_id"].unique()
     corners = pd.DataFrame({"game_id": games, "corner_id": 0, "period_id": 1, "t_kick": 10.0, "t_outcome": 16.0})
     out = compute_corner_chance_quality(corners, table, xg_column="xg")
     answers = out.drop(columns=["game_id", "corner_id", "chance_source"], errors="ignore")
-    return answers.set_axis(pd.MultiIndex.from_frame(out[["game_id", "corner_id"]]), axis=0)
+    return answers.set_axis(pd.MultiIndex.from_frame(out[["game_id", "corner_id"]].astype("int64")), axis=0)
 
 
 def _shot_place(table):

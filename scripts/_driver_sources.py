@@ -116,8 +116,9 @@ def read_dataset_parquet(path: str | os.PathLike) -> pd.DataFrame:
     """A staged parquet file as a DataFrame: read whole under the read gate, parsed from memory."""
     from scripts._dataset_reads import read_bytes
     from scripts._parquet_bytes import frame_from_parquet_bytes
+    from silly_kicks.typed_ids import to_typed_ids
 
-    return frame_from_parquet_bytes(read_bytes(path))
+    return to_typed_ids(frame_from_parquet_bytes(read_bytes(path)))
 
 
 def read_dataset_json(path: str | os.PathLike):

@@ -26,7 +26,6 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver_sources import StagedRef, dataset_dir, read_dataset_parquet, staged_flat_refs
-from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _fold_frame, _synthetic_feature_frame
@@ -284,7 +283,7 @@ def _score_gk_retention(committed_dir: Path, fresh_dir: Path, bundle: dict) -> d
 def _owner_eval_gk_retention(shards, home, actions_dir) -> dict:
     parts = []
     for f in shards:
-        item = read_parquet_file(actions_dir / f.name), read_parquet_file(f)
+        item = read_dataset_parquet(actions_dir / f.name), read_dataset_parquet(f)
         parts.append(_cohort_work(item, None).assign(_provider=f.name.partition("__")[0]))
     rows = combine_frames(parts, ids=("_group",)) if parts else pd.DataFrame()
     if rows.empty:
