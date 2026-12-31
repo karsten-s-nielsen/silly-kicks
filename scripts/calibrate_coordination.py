@@ -66,15 +66,14 @@ from scripts._coordination_corpus import (
     StageTimer,
     add_common_args,
     combine_workers,
-    corpus_source,
     corpus_visibility_label,
     expected_corpus,
+    list_matches,
     match_tables,
     read_artifact,
-    run_params_token,
+    run_pass,
     split_tables,
     table_pairs,
-    visibility_preflight,
     write_worker_partial,
     write_worker_partial_by_variant,
 )
@@ -565,14 +564,9 @@ def _post_preparation_variants(base: CoordinationParams) -> dict[str, Coordinati
 
 
 def _layer_a(args, prov):
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
     level = canonical_level(args.level)
     derivation, derivation_sha = read_artifact(args, "derivation")
     base_for = _artifact_base(derivation)
-    tag = worker_tag(args.match_ids_json)
     timer = StageTimer()
 
     def work(loaded):
@@ -586,46 +580,35 @@ def _layer_a(args, prov):
         return match_tables(loaded, prep, n_surrogates=0, include_switch_events=True, timer=timer)
 
     variants = sorted(_post_preparation_variants(CoordinationParams())) if level == BASELINE_LEVEL else ["base"]
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=work,
-            shard_root=dest / f"a_shards__{level_share_name(level)}",
-            token_inputs={
-                "layer": "a",
-                "level": level,
-                "variants": variants,
-                "derivation_sha256": derivation_sha,  # M-5: the artifact the work computes with
-                "params": run_params_token(args, base_for),  # M-4: the values it consumes (every provider)
-                "input_contract": input_contract()["digest"],
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-            },
-            tag=tag,
-            label="match",
-        )
-    extra = {"level": level, "derivation_sha256": derivation_sha}
-    if level == BASELINE_LEVEL:
-        # per-variant shares (ADR-112 follow-up): one share per post-prep variant, materialised one at a time, so the
-        # worker never concatenates the ~13x stacked melt (the D2 baseline OOM). `variants` is the melt's variant set.
+    share = level_share_name(level)
+
+    # per-variant shares (ADR-112 follow-up): one share per post-prep variant, materialised one at a time, so the
+    # worker never concatenates the ~13x stacked melt (the D2 baseline OOM). `variants` is the melt's variant set.
+    def write_by_variant(dest, _share, *rest, **kw):
         write_worker_partial_by_variant(
-            dest,
-            lambda v: level_share_name(BASELINE_LEVEL, v),
-            res,
-            prov,
-            timer,
-            tag=tag,
-            variants=variants,
-            extra=extra,
+            dest, lambda v: level_share_name(BASELINE_LEVEL, v), *rest, variants=variants, **kw
         )
-    else:
-        write_worker_partial(dest, level_share_name(level), res, prov, timer, tag=tag, extra=extra)
-    return res
+
+    return run_pass(
+        args,
+        prov,
+        share,
+        work,
+        token={
+            "layer": "a",
+            "level": level,
+            "variants": variants,
+            "derivation_sha256": derivation_sha,  # M-5: the artifact the work computes with
+            "input_contract": input_contract()["digest"],
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+        },
+        params_for=base_for,
+        timer=timer,
+        shards=f"a_shards__{share}",
+        extra={"level": level, "derivation_sha256": derivation_sha},
+        write=write_by_variant if level == BASELINE_LEVEL else write_worker_partial,
+    )
 
 
 def _run_oat(out: pathlib.Path, summaries: Mapping[str, Mapping], prov) -> tuple[dict[str, Selection], list, str]:
@@ -667,11 +650,7 @@ def _layer_b(args, prov) -> None:
 def _layer_joint(args, prov):
     """This worker's share of the joint point's preparation pass (IMPL-04), from ``oat.json``; ``None`` (nothing to
     run) when the joint moves <= 1 parameter -- that deviation is a layer-a level already."""
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    oat_path = dest / "oat.json"
+    oat_path = pathlib.Path(args.out) / "oat.json"
     if not oat_path.is_file():
         raise SystemExit(f"--layer joint reads the OAT selection {oat_path}: run --layer b first")
     oat = json.loads(oat_path.read_text(encoding="utf-8"))
@@ -686,7 +665,6 @@ def _layer_joint(args, prov):
             f"from ({oat['derivation_sha256'][:12]}...): pass the same artifact (M-5)"
         )
     base_for = _artifact_base(derivation)
-    tag = worker_tag(args.match_ids_json)
     timer = StageTimer()
 
     def work(loaded):
@@ -702,31 +680,23 @@ def _layer_joint(args, prov):
             loaded, prep, n_surrogates=0, variants={"joint": full}, include_switch_events=True, timer=timer
         )
 
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=work,
-            shard_root=dest / "joint_prep_shards",
-            token_inputs={
-                "layer": "joint",
-                "joint": dict(sorted(joint.items())),
-                "derivation_sha256": derivation_sha,
-                "params": run_params_token(args, base_for),
-                "input_contract": input_contract()["digest"],
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-            },
-            tag=tag,
-            label="match",
-        )
-    extra = {"joint": joint, "derivation_sha256": derivation_sha}
-    write_worker_partial(dest, JOINT_PREP, res, prov, timer, tag=tag, extra=extra)
-    return res
+    return run_pass(
+        args,
+        prov,
+        JOINT_PREP,
+        work,
+        token={
+            "layer": "joint",
+            "joint": dict(sorted(joint.items())),
+            "derivation_sha256": derivation_sha,
+            "input_contract": input_contract()["digest"],
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+        },
+        params_for=base_for,
+        timer=timer,
+        extra={"joint": joint, "derivation_sha256": derivation_sha},
+    )
 
 
 def _confirm(args, prov) -> None:
@@ -927,12 +897,8 @@ def main() -> None:
 
     from scripts._provenance import git_provenance, require_clean_tree
 
-    if args.list_matches:
-        refs, _ = corpus_source(args)
-        print(json.dumps([list(r.key) for r in refs], indent=2))
+    if list_matches(args):
         return
-    if not args.out:
-        raise SystemExit("--out is required")
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
     {"a": _layer_a, "b": _layer_b, "joint": _layer_joint, "confirm": _confirm}[args.layer](args, prov)
 

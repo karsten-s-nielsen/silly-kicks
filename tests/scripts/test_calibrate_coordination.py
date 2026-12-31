@@ -567,7 +567,9 @@ def _one_match_corpus(monkeypatch):
     frames = pd.DataFrame({"x": [1.0], "is_ball": [False], "visibility": [True]})
     loaded = make_loaded("skillcorner", "m1", frames=frames, actions=None)
     loader = SpyLoader({("skillcorner", "m1"): loaded})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader)
+    )
 
 
 def _write_oat(out: Path, joint: dict, sha: str) -> None:

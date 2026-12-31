@@ -94,8 +94,8 @@ def _velocity(n: int = 2) -> pd.DataFrame:
 # unbundled position_only, ghost does NOT (its degrade is column-signalled, not a log line).
 # (name, resolve_fn, model_cls, warns_on_unbundled_po)
 _RESOLVER_CASES = [
-    ("xshot", _xs._resolve_xshot_model_for_frames, _xs.XShotOccurrenceModel, True),
-    ("xcross", _xc._resolve_xcross_model_for_frames, _xc.XCrossAttemptModel, True),
+    ("xshot", _xs.XShotOccurrenceModel._for_frames, _xs.XShotOccurrenceModel, True),
+    ("xcross", _xc.XCrossAttemptModel._for_frames, _xc.XCrossAttemptModel, True),
     ("ghost", _gg._resolve_ghost_model_for_frames, _gg.GhostGkModel, False),
 ]
 _RESOLVER_IDS = [c[0] for c in _RESOLVER_CASES]

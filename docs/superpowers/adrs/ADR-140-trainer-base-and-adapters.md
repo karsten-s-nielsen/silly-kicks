@@ -113,3 +113,21 @@ from, or `None` for a corpus with no mark. It has no default, so a new trainer m
 mark has no time for the fit and for the owner evaluation (`scripts/_time_sources.py`), and the one rule for an action
 with no time then holds (ADR-141, the amendment of the same day). A SkillCorner or DFL table with no `time_source` is
 refused. `metrics.json` holds the sources, the actions by mark and the rows left out by cause.
+
+## Amendment (2026-12-30): the rows of a fit come from the library
+
+The code that makes the rows of a fit is model code, so it stands in the library, beside the model that reads them. A
+trainer keeps the stages, the stores and the files. New public functions: `corners.prepare_corner_routine_training_data`,
+`corners.corner_places_and_runs`, `corners.corner_term_matrix`, `xtgk.gk_retention_cohort`,
+`xtgk.prepare_gk_retention_training_data`, `xg.prepare_xg_training_data` and `tracking.subsample_frames`.
+`PASS_COMPLETION_TRAINING` and `XSUCCESS_TRAINING` have the field `training_rows`, and `fit` reads the same filter.
+
+- **A function that leaves out a row for a missing value has `return_left_out=False`.** With `True` it also gives the
+  counts by cause. No library function knows a stage, a store or a shard.
+- **What stays in a script:** the columns and the form of a stored file (`train_win_probability.py`,
+  `train_match_outcome_dependence.py`), and the choice of the marks of `time_source` (`scripts/_time_sources.py`).
+- **The two arms and the two ghosts share their code:** `tracking/_two_arm_model.py`, `_two_arm_objective.py` and
+  `_model_files.py`. The study stage of xShot and xCross is one function in `scripts/_two_arm_trainer.py`.
+- **A match with no home team in `home_teams.json` is left out**, and the run records it. The first team of the frames is
+  no answer: it turns the sign of the score difference where the away team comes first. `home_team` replaces
+  `home_map_or_none` in `scripts/_driver_sources.py`.

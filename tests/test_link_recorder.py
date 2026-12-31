@@ -3,7 +3,7 @@
 The static call graph cannot see every dispatch: xfns run through lists and closures. This module patches both linkers
 and ``_resolve_action_frame_context`` with a recorder, runs the fixtures through every public population member, and
 asserts that every observed caller maps to a population member. A caller is identified by ``(co_filename,
-co_firstlineno)`` of the calling frame's code object -- never by a qualified name: Python 3.10 has no
+co_firstlineno)`` of the calling function's code object -- never by a qualified name: Python 3.10 has no
 ``co_qualname``, and generic closure names collide. For a decorated function, ``co_firstlineno`` is the first
 decorator's line, so the AST map keys each node by its first decorator line when it has one.
 """
@@ -60,7 +60,10 @@ def recording(scopes: tuple[pathlib.Path, ...] = _SCOPES) -> Iterator[set[tuple[
     def wrap(fn):
         @functools.wraps(fn)
         def recorder(*args, **kwargs):
-            caller = sys._getframe(1).f_code
+            frame = sys._getframe(1)
+            while frame.f_back and frame.f_code.co_name in ("<listcomp>", "<setcomp>", "<dictcomp>"):
+                frame = frame.f_back  # own frame of a comprehension up to 3.11; a <genexpr> can be resumed elsewhere
+            caller = frame.f_code
             if caller not in linker_codes and _in_scope(caller.co_filename, scopes):
                 seen.add((str(pathlib.Path(caller.co_filename).resolve()), caller.co_firstlineno))
             return fn(*args, **kwargs)
@@ -112,7 +115,7 @@ def test_recorder_catches_planted_xfn(tmp_path, monkeypatch):
     planted.write_text(
         "from silly_kicks.tracking.utils import link_actions_to_frames\n\n\n"
         "def planted_xfn(actions, frames):\n"
-        "    return link_actions_to_frames(actions, frames, on_low_coverage='ignore')[0]\n",
+        "    return [link_actions_to_frames(a, frames, on_low_coverage='ignore')[0] for a in (actions,)]\n",
         encoding="utf-8",
     )
     try:

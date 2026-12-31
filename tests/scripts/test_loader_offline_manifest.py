@@ -30,6 +30,11 @@ def test_list_matches_offline_missing_manifest_is_loud(tmp_path, monkeypatch):
         _list_matches("statsbomb", "unused", "http://unused")
 
 
+def test_a_test_with_no_e2e_marker_has_no_token_and_no_match_server():
+    """The guard of ``tests/conftest.py``. Without it, a replacement of the reader that misses fetches real matches."""
+    assert (lp._resolve_token(None), lp._base_url()) == (lp._PUBLIC_TOKEN, "http://127.0.0.1:9")
+
+
 LISTED = [
     {"id": "1", "visibility": "private", "artifacts": {"events": "e.json"}},
     {"id": "2", "visibility": "public", "artifacts": {}},

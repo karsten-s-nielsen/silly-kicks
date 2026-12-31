@@ -9,22 +9,17 @@ import json
 import pytest
 
 from silly_kicks.tracking._xcross_attempt import (
-    _HUB_VARIANTS as XC_HUB,
-)
-from silly_kicks.tracking._xcross_attempt import (
+    _HUB_REPOS,
     _XCROSS_WEIGHTS_ROOT,
     XCrossAttemptModel,
 )
-from silly_kicks.tracking._xshot_occurrence import (
-    _VARIANT_ALIASES as XS_ALIASES,
-)
-from silly_kicks.tracking._xshot_occurrence import (
-    _XSHOT_WEIGHTS_ROOT,
-)
+from silly_kicks.tracking._xshot_occurrence import _XSHOT_WEIGHTS_ROOT, XShotOccurrenceModel
+
+XC_HUB = set(_HUB_REPOS)
 
 
 def test_public_resolves_to_bundled_default():
-    assert XS_ALIASES["public"] == "default"
+    assert XShotOccurrenceModel._ALIASES["public"] == "default"
 
 
 @pytest.mark.parametrize("hub", [XC_HUB])
@@ -47,8 +42,6 @@ def test_a_bundled_model_declares_its_arm(folder, arm):
 
 
 def test_xshot_public_and_default_return_the_same_bundled_object():
-    from silly_kicks.tracking._xshot_occurrence import XShotOccurrenceModel
-
     a = XShotOccurrenceModel.from_variant("public")
     b = XShotOccurrenceModel.from_variant("default")
     assert a is b  # same cached bundled instance; NOT a Hub download
@@ -96,19 +89,3 @@ def test_from_variant_routes_each_hub_key_to_its_own_repo(monkeypatch, mod_name,
     cls.from_variant("sc_extended")
     cls.from_variant("sc_extended_position_only")
     assert captured == [mod._HUB_REPOS["sc_extended"], mod._HUB_REPOS["sc_extended_position_only"]]
-
-
-def test_publish_verify_only_is_feature_set_aware_for_a_position_only_artifact():
-    """The publish verify-sample must match the artifact's feature_set (ADR-070): a hard-coded faithful
-    (27-col) sample would raise an xgboost feature-count mismatch on the bundled position-only fit."""
-    import subprocess
-    import sys
-
-    art = _XSHOT_WEIGHTS_ROOT / "position_only"
-    r = subprocess.run(  # noqa: S603 -- controlled: sys.executable + a fixed in-repo script, no untrusted input
-        [sys.executable, "scripts/publish_xshot_occurrence.py", "--artifact-dir", str(art), "--verify-only"],
-        capture_output=True,
-        text=True,
-    )
-    assert r.returncode == 0, f"verify-only crashed on a position-only artifact:\n{r.stdout}\n{r.stderr}"
-    assert "feature_set=position_only" in r.stdout

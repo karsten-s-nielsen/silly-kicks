@@ -26,6 +26,7 @@ silly_kicks.corners._reflect.reflect_corners_to_canonical_side	NeedInput
 silly_kicks.corners._routines.cluster_corner_routines	NeedInput
 silly_kicks.corners._routines.compute_corner_routine_features	NeedInput
 silly_kicks.corners._windows.add_corner_windows	NeedInput
+silly_kicks.expected_passing._training.PassCompletionTraining.__init__	NeedInput
 silly_kicks.gk_decision._compute.summarize_gk_decision	NeedInput
 silly_kicks.gk_decision._optionset.SkillCornerGIOptionSet.__init__	NeedInput
 silly_kicks.gk_decision._reconstruct.ReconstructedOptionSet.__init__	NeedInput
@@ -87,6 +88,8 @@ silly_kicks.tracking._run_values.value_off_ball_runs	NeedInput
 silly_kicks.tracking._shape_graph.ShapeGraphBatch.__init__	NeedInput
 silly_kicks.tracking._shot_goalmouth.ShotGoalmouthReport.from_frame	NeedInput
 silly_kicks.tracking._snapshot.snapshot_to_tracking_frames	NeedInput
+silly_kicks.tracking._two_arm_model.TwoArmModel.fit	NeedInput
+silly_kicks.tracking._two_arm_model.TwoArmModel.predict_proba	NeedInput
 silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_score	NeedInput
 silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_scores	NeedInput
 silly_kicks.tracking._two_arm_training.TwoArmTraining.paired_data_effect	NeedInput
@@ -94,11 +97,7 @@ silly_kicks.tracking._two_arm_training.TwoArmTraining.public_folds	NeedInput
 silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_block	NeedInput
 silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_side_columns	NeedInput
 silly_kicks.tracking._two_arm_training.subsample_negatives	NeedInput
-silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.fit	NeedInput
-silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.predict_proba	NeedInput
 silly_kicks.tracking._xcross_attempt.extract_xcross_features	NeedInput
-silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.fit	NeedInput
-silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.predict_proba	NeedInput
 silly_kicks.tracking._xshot_occurrence.extract_xshot_features	NeedInput
 silly_kicks.tracking._xshot_occurrence.prepare_xshot_training_data	NeedInput
 silly_kicks.tracking.feature_framework.ActionFrameContext.__init__	NeedInput

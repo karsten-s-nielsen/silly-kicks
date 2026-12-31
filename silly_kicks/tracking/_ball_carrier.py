@@ -51,7 +51,7 @@ def _pre_index_frames(
         seg_starts, seg_ends: (n_segments,) int64
         frame_meta: (n_frames, 3) — game_id, period_id, frame_id per frame
         slot_to_pid: list — inverse mapping (slot → player_id)
-        slot_to_team_id: list — player_slot → team_id direct lookup (O(1) post-process)
+        team_of: dict — (game_id, player_id) → team_id direct lookup (O(1) post-process)
         pid_to_slot: dict — forward mapping
         pid_dtype, tid_dtype: dtype — for output casting
         has_velocity: bool
@@ -67,14 +67,9 @@ def _pre_index_frames(
     pid_to_slot = {pid: i for i, pid in enumerate(unique_pids)}
     slot_to_pid = list(unique_pids)
 
-    # Direct player_slot -> team_id lookup (O(1) in post-process).
-    _pid_tid = (
-        player_rows[["player_id", "team_id"]]
-        .drop_duplicates(subset=["player_id"])
-        .set_index("player_id")["team_id"]
-        .to_dict()
-    )
-    slot_to_team_id = [_pid_tid.get(pid) for pid in unique_pids]
+    # The team of a player in ONE match: a player can have another team in the next match of the table.
+    first = player_rows.drop_duplicates(subset=["game_id", "player_id"])
+    team_of = dict(zip(zip(first["game_id"], first["player_id"], strict=True), first["team_id"], strict=True))
 
     # Ball position per frame
     ball_pos = (
@@ -200,7 +195,7 @@ def _pre_index_frames(
         frame_meta_pid=frame_meta_pid,
         frame_meta_fid=frame_meta_fid,
         slot_to_pid=slot_to_pid,
-        slot_to_team_id=slot_to_team_id,
+        team_of=team_of,
         pid_to_slot=pid_to_slot,
         pid_dtype=frames["player_id"].dtype,
         tid_dtype=frames["team_id"].dtype,
@@ -341,7 +336,7 @@ def _post_process(
     ]
     n = len(winner_slot)
     slot_to_pid = pre["slot_to_pid"]
-    slot_to_team_id = pre["slot_to_team_id"]
+    team_of, game = pre["team_of"], pre["frame_meta_gid"]
     pid_dtype = pre["pid_dtype"]
     tid_dtype = pre["tid_dtype"]
 
@@ -354,7 +349,7 @@ def _post_process(
             carrier_tids[i] = np.nan
         else:
             carrier_pids[i] = slot_to_pid[ws]
-            tid = slot_to_team_id[ws]
+            tid = team_of.get((game[i], slot_to_pid[ws]))
             carrier_tids[i] = tid if tid is not None else np.nan
 
     out = pd.DataFrame(

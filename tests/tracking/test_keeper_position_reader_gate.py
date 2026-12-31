@@ -122,6 +122,7 @@ _OUT_OF_SCOPE: dict[str, str] = {
     # -- published-faithful feature sets (GK block is part of the paper's established contract) --
     "tracking/_xshot_occurrence.py": "xShot (Anzer & Bauer) faithful 27-feature set; GK is published contract",
     "tracking/_xcross_attempt.py": "xCross faithful feature set; GK block is the published contract",
+    "tracking/_two_arm_model.py": "the shared body of xShot and xCross; asks only if the keeper row has a position",
     # -- opt-in, default-exclude (not an E7 pre_shot metric) --
     "tracking/_packing.py": "TF-49 opt-in include_gk, default-excludes; no default xfns",
     "coordination/_compute.py": "TF-58 opt-in include_goalkeeper per family (cluster incl. GK by Duarte's method)",

@@ -20,8 +20,9 @@ import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
 from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
-from scripts.hf_jobs.headtohead import _public_actions, ece
+from scripts.hf_jobs.headtohead import _public_actions
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
+from silly_kicks.calibration_metrics import ece
 from silly_kicks.xsuccess import XSUCCESS_TRAINING as XS
 
 #: The columns one match's on-ball-row shard carries (the fit corpus for that match). END-BLIND:
@@ -30,13 +31,8 @@ _SHARD_COLUMNS = ["game_id", "period_id", "type_id", "result_id", "bodypart_id",
 _SHARD_SCHEMA_VERSION = "xsuccess-shard-2"
 
 
-def onball_rows_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
-    """The real on-ball rows for one match -- its fit shard (pure). ``non_action`` dropped."""
-    non_action = spadlconfig.actiontype_id["non_action"]
-    p = actions[actions["type_id"] != non_action]
-    out = p[["period_id", "type_id", "result_id", "bodypart_id", "start_x", "start_y", "time_seconds"]].copy()
-    out.insert(0, "game_id", str(match_id))
-    return out.reset_index(drop=True)
+#: The fit shard of one match (pure).
+onball_rows_for_match = XS.training_rows
 
 
 def _cv_splits(pooled: pd.DataFrame) -> tuple[np.ndarray, list]:
@@ -311,7 +307,6 @@ def _score_xsuccess(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
 
 
 def _public_eval_xsuccess() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (DGX/P1)
-    import silly_kicks.spadl.config as spadlconfig
 
     acts = _public_actions()
     return {"actions": acts, "y": (acts["result_id"] == spadlconfig.result_id["success"]).to_numpy(dtype=float)}
@@ -319,7 +314,6 @@ def _public_eval_xsuccess() -> dict:  # pragma: no cover - needs statsbombpy + s
 
 def _synthetic_bundle_xsuccess(committed_dir: Path) -> dict:
     """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
-    import silly_kicks.spadl.config as spadlconfig
 
     k = 8
     return {

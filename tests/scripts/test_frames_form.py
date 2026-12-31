@@ -165,6 +165,7 @@ def test_a_reader_stops_on_a_tree_of_two_forms(tmp_path):
 #: Each script that imports one of ``_SOURCES`` and calls ``for_each``.
 _SOURCES = {"pining_source", "corpus_source", "events_only_loader"}
 _DRIVERS_WITH_FRAMES = {
+    "_coordination_corpus",
     "_loader_pining_to_cache",
     "build_gkdv_arm_values",
     "build_layer2_spells",
@@ -172,10 +173,8 @@ _DRIVERS_WITH_FRAMES = {
     "build_tf19_instrument_responsiveness",
     "build_tf56_positioning_validity",
     "build_tf60_layer3_arm_values",
-    "calibrate_coordination",
     "calibrate_tracking_defaults",
     "calibrate_xt_bandwidth",
-    "derive_coordination_params",
     "derive_opengoal_range",
     "materialize_tc3_frames",
     "measure_ball_contact_validation",
@@ -184,13 +183,11 @@ _DRIVERS_WITH_FRAMES = {
     "measure_rc4_orientation",
     "run_signoff_power",
     "tune_structural_pass_sigma",
-    "validate_coordination_numerics",
     "validate_corners",
     "validate_das_native_parity",
     "validate_gk_decision",
     "validate_sb360_licensed_corpus",
     "validate_shot_goalmouth_sb",
-    "validate_team_coordination",
     "validate_territorial_defense",
     "validate_xcross_causal",
     "validate_xs_probe",

@@ -466,3 +466,14 @@ golden shifts, no retrain question, no re-materialization.
 ## Amendment — 2026-10-11, silly-kicks 4.132.0: the serve layer was re-resolving — ADR-118
 
 ADR-055's "build ONCE per match, thread in" held through the per-frame feature functions but **not through the ghost-serving layer**: `serve_ghost_gk_positions` and `serve_ghost_outfield_positions` each re-resolved `resolve_defended_goals(frames)` internally for the goal-relative → frame-coordinate flip, and `build_ghost_frames` resolved the map twice (domain filter + serve). Within a whole-unit call these agree; a windowed caller (the luxury-lakehouse, under a serverless memory cap) would make each a per-window estimator and drift on the 7.1%-SkillCorner frames this ADR measures. **ADR-118** closes that by adding an optional `goal_map: GoalMap | None = None` to the five ghost/decision entry points and threading one injected instance into both the domain filter and every serve flip; `None` recomputes and is byte-identical. It is a separate ADR rather than an amendment edit because it adds a new, cross-cutting **injection surface** and a windowing contract that a maintainer will look for at the decision layer — see `ADR-118`.
+
+## Amendment (2026-12-30): the model features of three metrics had a second loop
+
+`gk_influence_xfns`, `cover_shadow_xfns` and `player_influence_xfns` each had a loop of their own beside the one of
+`add_*`. The rule of this ADR reached the columns alone: with no attacking direction `player_influence_xfns` gave a
+threat, as if the team played from left to right. Now the model features come from the loop of `add_*`, so a direction
+that is not known is a missing value in both. `tests/tracking/test_pitch_control_xfns_cache.py` compares the two.
+
+**A lookup from a player to a team holds the match.** `add_player_influence` and `infer_ball_carrier` kept the first team
+of a player for the whole table. In a table with several matches, a player with another team in a later match gave wrong
+values there. Each match now has the values that it has alone.

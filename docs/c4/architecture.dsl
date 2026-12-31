@@ -98,6 +98,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         analyst -> xtgk "Fits the possession-value surface V(z,p) with an injected per-shot xg_column via" "MarkovPossessionValue.fit()"
         xtgk -> xthreat "Reuses value_iteration + low-level transition/grid seams (no xthreat edits) via" "Python import"
         xtgk -> spadl "Reads SPADL config + action-type ids from" "Python import"
+        xtgk -> tracking "Links a match, and finds the keeper, the pressure and the place of a restart with" "Python import"
 
         // --- Relationships: GKDV v1 (TF-19 PR-3) ---
         analyst -> gkdv "Values keeper positioning against a league-average ghost via" "build_ghost_frames + delta_das / delta_threat_suppression"

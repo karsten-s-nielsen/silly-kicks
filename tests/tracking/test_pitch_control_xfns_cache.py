@@ -79,6 +79,47 @@ def test_xfns_shared_cache_byte_identical_to_none(factory_name, kwargs, fitted_x
     )
 
 
+def _enricher(name):
+    return getattr(F, {"cover_shadow": "add_cover_shadows"}.get(name, f"add_{name}"))
+
+
+@pytest.mark.parametrize("name", ["cover_shadow", "gk_influence", "player_influence"])
+def test_a_match_keeps_its_values_in_a_table_of_two(name, fitted_xt):
+    """In the second match two players change sides, and each player stands elsewhere. One list of teams for the whole
+    table gave them the first team."""
+    add, frames, actions = _enricher(name), _pc_frames(), _pc_actions()
+    second = frames.assign(game_id=2, player_id=frames["player_id"].replace({4: 8, 8: 4}), y=frames["y"] - 2.0)
+    two = pd.concat([frames, second], ignore_index=True)
+    table = pd.concat([actions, actions.assign(game_id=2)], ignore_index=True)
+    kwargs = {} if name == "player_influence" else {"goal_map": goal_map_like_home_team_id(two, _HTID)}
+    first, alone = (add(actions.assign(game_id=g), f, fitted_xt, **kwargs) for g, f in ((1, frames), (2, second)))
+    both = add(table.assign(action_id=range(len(table))), two, fitted_xt, **kwargs)
+    metric = sorted({c[:-3] for c in getattr(F, f"{name}_xfns")(fitted_xt, **kwargs)[0]([actions], frames)})
+    assert alone[metric].notna().any().all() and not alone[metric].equals(first[metric])
+    added = [c for c in alone if c not in actions and not c.startswith("link_")]
+    pd.testing.assert_frame_equal(both[added].iloc[len(actions) :].reset_index(drop=True), alone[added])
+
+
+@pytest.mark.parametrize("known_direction", [True, False])
+@pytest.mark.parametrize("name", ["cover_shadow", "gk_influence", "player_influence"])
+def test_a_model_reads_the_values_of_the_enricher(name, known_direction, fitted_xt):
+    """Each game state of ``*_xfns`` holds the columns of ``add_*``. The second loop that the model had read an unknown
+    direction as left to right, and gave a corner of the lanes to a passer up to a metre away."""
+    frames, actions = _pc_frames(), _pc_actions()
+    near = pd.concat([actions, actions.assign(start_x=actions["start_x"] + 0.4)], ignore_index=True)
+    actions = near.assign(action_id=range(len(near)))
+    if not known_direction:
+        frames = frames.drop(columns="team_attacking_direction")
+    kwargs = {} if name == "player_influence" else {"goal_map": _GOAL_MAP}
+    add = _enricher(name)(actions, frames, fitted_xt, **kwargs)
+    model = getattr(F, f"{name}_xfns")(fitted_xt, **kwargs)[0]([actions, actions.iloc[::-1], actions], frames)
+    for column in {c[:-3] for c in model}:
+        expected = add[column].astype("Float64").to_numpy(dtype="float64", na_value=np.nan)
+        for state, values in (("a0", expected), ("a1", expected[::-1]), ("a2", expected)):
+            np.testing.assert_array_equal(model[f"{column}_{state}"], values, err_msg=column)
+    assert model.notna().any(axis=None) == (known_direction or name != "cover_shadow")
+
+
 def test_two_families_divergent_params_share_one_cache_exactly(fitted_xt):
     """The mis-keying mode a same-params test cannot see.
 

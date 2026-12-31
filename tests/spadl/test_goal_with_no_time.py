@@ -228,6 +228,7 @@ _READERS: dict[tuple[str, str], Callable[[], None] | str] = {
     ("silly_kicks/match_outcome/_compute.py", "_census"): "a count of own goals",
     ("silly_kicks/shot_stopping/_compute.py", "compute_shot_stopping"): "a sum for each keeper; it reads no time",
     ("silly_kicks/tracking/defensive_credit/_orchestration.py", "_ensure_on_target"): "open-play shots only",
+    ("silly_kicks/xg/_features.py", "prepare_xg_training_data"): "a mask of the row itself",
     ("silly_kicks/xthreat/_grid.py", "_goal_zone_counts"): "a count for each zone, open-play shots only",
 }
 

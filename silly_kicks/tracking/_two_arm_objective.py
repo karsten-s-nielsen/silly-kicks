@@ -1,4 +1,4 @@
-"""ruthless CachedObjective for xShotOccurrence HPO (ADR-009 pattern).
+"""ruthless CachedObjective for the xShot and xCross HPO (ADR-009 pattern).
 
 prepare(): build the trial-invariant (X, y, groups) per provider once.
 evaluate_patch(): fit XGBoost with the candidate hyperparams + GroupKFold CV,
@@ -27,16 +27,7 @@ import numpy as np
 import pandas as pd
 from ruthless.result import Candidate, Metrics
 
-# These live in _two_arm_training (the one home of both objectives' folds); the names marked F401 stay bound
-# here for the TwoArmTraining fields and the tests.
-from silly_kicks.tracking._two_arm_training import (
-    _SEARCH_KEYS,
-    _cv_logloss,
-    _pinned_params,  # noqa: F401
-)
-from silly_kicks.tracking._two_arm_training import _combine_folds as combine_folds
-from silly_kicks.tracking._two_arm_training import _cv_fold_plan as cv_fold_plan  # noqa: F401
-from silly_kicks.tracking._two_arm_training import _eval_fold as eval_fold  # noqa: F401
+from silly_kicks.tracking._two_arm_training import _SEARCH_KEYS, _combine_folds, _cv_logloss
 
 
 @dataclasses.dataclass
@@ -46,12 +37,12 @@ class _Invariant:
     groups: np.ndarray
 
 
-class XShotOccurrenceObjective:
+class TwoArmObjective:
     """CachedObjective: minimize held-out log-loss over XGBoost hyperparameters.
 
     Examples
     --------
-    >>> # obj = XShotOccurrenceObjective(fold={"synthetic": [(X, y, groups)]})
+    >>> # obj = TwoArmObjective(fold={"synthetic": [(X, y, groups)]})
     >>> # inv = obj.prepare(); obj.evaluate_patch(inv, candidate)["logloss"]
     """
 
@@ -104,7 +95,7 @@ class XShotOccurrenceObjective:
         """
         if self._fold_map is not None:
             res = self._fold_map(self._params(candidate))
-            ll, pr, br = combine_folds([res[k] for k in sorted(res)])
+            ll, pr, br = _combine_folds([res[k] for k in sorted(res)])
         else:
             ll, pr, br = _cv_logloss(
                 invariant.X,

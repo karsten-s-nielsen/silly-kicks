@@ -41,8 +41,9 @@ import pandas as pd
 from scripts import _open_data_stages as od
 from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
-from scripts.hf_jobs.headtohead import _final_winner, ece
+from scripts.hf_jobs.headtohead import _final_winner
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
+from silly_kicks.calibration_metrics import ece
 from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
 
 #: Columns one match's shard carries -- exactly what WinProbabilityModel.fit reads (via games +

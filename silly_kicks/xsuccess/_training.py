@@ -69,6 +69,14 @@ def _search_space(trial) -> dict:
     }
 
 
+def _training_rows(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
+    """The rows of one match that a fit reads (pure, no end place), with ``match_id`` as text in ``game_id``."""
+    columns = ["period_id", "type_id", "result_id", "bodypart_id", "start_x", "start_y", "time_seconds"]
+    rows = xmodel._on_ball_rows(actions)[columns].copy()
+    rows.insert(0, "game_id", str(match_id))
+    return rows.reset_index(drop=True)
+
+
 def _labels(pooled: pd.DataFrame) -> np.ndarray:
     return (pooled["result_id"].to_numpy() == spadlconfig.result_id["success"]).astype(int)
 
@@ -261,6 +269,7 @@ class XSuccessTraining:
     Every callable field is a module-level function, so an instance pickles (the InnerPool sends work to its
     children). ``model_class``, ``objective_class``, ``cv_fold_plan`` and ``eval_fold`` resolve when called.
 
+    - ``training_rows(actions, match_id)``: the fit rows of one match.
     - ``study_arrays``, ``search_space``, ``objective_class``, ``cv_fold_plan``, ``eval_fold``: the HPO study (one
       trial's CV folds may run in parallel; the fold scores in fold order equal the serial ones).
     - ``match_folds``, ``fit_units``, ``fit_unit``, ``fit_reduce``, ``oof_metrics``: the fit and its out-of-fold
@@ -280,6 +289,7 @@ class XSuccessTraining:
     model_class: Callable[[], type]
     feature_names: tuple[str, ...]
     features: Callable[[pd.DataFrame], np.ndarray]
+    training_rows: Callable[[pd.DataFrame, object], pd.DataFrame]
     # the HPO study
     study_arrays: Callable[[pd.DataFrame], tuple[np.ndarray, np.ndarray, np.ndarray]]
     search_space: Callable[..., dict]
@@ -299,6 +309,7 @@ XSUCCESS_TRAINING = XSuccessTraining(
     model_class=_model_class,
     feature_names=tuple(FEATURE_NAMES),
     features=xsuccess_features,
+    training_rows=_training_rows,
     study_arrays=_study_arrays,
     search_space=_search_space,
     objective_class=_objective_class,

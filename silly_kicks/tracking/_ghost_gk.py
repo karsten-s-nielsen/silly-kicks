@@ -17,13 +17,12 @@ from __future__ import annotations
 import ast
 import bisect
 import dataclasses
-import hashlib
 import json
 import os
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, overload
+from typing import Any, ClassVar, Literal, NamedTuple, TypeVar, cast, overload
 
 import numpy as np
 import pandas as pd
@@ -53,6 +52,7 @@ from . import _geometry as _geo
 from . import _provider_visibility as _pv
 from ._ball_carrier import DEFAULT_CARRIER_PARAMS, infer_ball_carrier
 from ._gk_resolve import GoalMap, resolve_defended_goals
+from ._model_files import require_same_pitch, verify_sums, write_sums
 from ._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -472,7 +472,7 @@ def keeper_detection_mask(visibility: pd.Series, *, provider: str) -> np.ndarray
     >>> from silly_kicks.tracking import keeper_detection_mask
     >>> keeper_detection_mask(pd.Series([True, False, None]), provider="skillcorner").tolist()
     [True, False, False]
-    >>> keeper_detection_mask(pd.Series([None, None]), provider="gradientsports").tolist()  # fully observed
+    >>> keeper_detection_mask(pd.Series([None, None]), provider="sportec").tolist()  # fully observed
     [True, True]
     """
     return _pv.detected_mask(visibility, provider=provider)
@@ -1008,6 +1008,33 @@ def extract_ghost_gk_features(
 # ---------------------------------------------------------------------------
 
 
+def subsample_frames(frames: pd.DataFrame, subsample_fps: float | None) -> pd.DataFrame:
+    """Keep about ``subsample_fps`` frames per second of each ``(game_id, period_id)``.
+
+    Consecutive tracking frames are near-duplicates, so a model of positions trains on one frame per second. Each
+    period is thinned by its own ``frame_rate``, so a table can hold matches of more than one provider. A period with
+    no known rate, or with a rate that needs no thinning, keeps all frames. ``None`` keeps all frames.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import subsample_frames
+    >>> frames = pd.DataFrame({"game_id": 1, "period_id": 1, "frame_id": range(50), "frame_rate": 25.0})
+    >>> subsample_frames(frames, 1.0)["frame_id"].tolist()
+    [0, 25]
+    """
+    if subsample_fps is None or not subsample_fps > 0 or "frame_rate" not in frames.columns or len(frames) == 0:
+        return frames
+    keys = ["game_id", "period_id", "frame_id"]
+    unique_frames = frames[[*keys, "frame_rate"]].drop_duplicates(keys).sort_values(keys, key=by_number)
+    period = unique_frames.assign(rate=float_values(unique_frames["frame_rate"])).groupby(keys[:2], dropna=False)
+    rate = period["rate"].transform("first")
+    step = (rate / subsample_fps).round().where(rate > 0, 1.0).clip(lower=1.0)
+    if (step == 1).all():
+        return frames
+    return frames.merge(unique_frames.loc[(period.cumcount() % step == 0).to_numpy(), keys], on=keys)
+
+
 def _extract_all_ghost_gk_features(
     frames: pd.DataFrame,
     *,
@@ -1094,17 +1121,7 @@ def _extract_all_ghost_gk_features(
             carrier_idx = pd.Series(c_team, index=pd.MultiIndex.from_tuples(c_keys))
 
     # --- Subsample ---
-    work = frames
-    if subsample_fps is not None and "frame_rate" in frames.columns:
-        fr = frames["frame_rate"].iloc[0]
-        if fr > 0 and subsample_fps > 0:
-            step = max(1, round(fr / subsample_fps))
-            # Keep every step-th unique frame_id per (game_id, period_id)
-            unique_frames = frames[["game_id", "period_id", "frame_id"]].drop_duplicates()
-            unique_frames = unique_frames.sort_values(["game_id", "period_id", "frame_id"], key=by_number)
-            keep_mask = unique_frames.groupby(["game_id", "period_id"]).cumcount() % step == 0
-            keep_keys = unique_frames[keep_mask.values]
-            work = frames.merge(keep_keys, on=["game_id", "period_id", "frame_id"])
+    work = subsample_frames(frames, subsample_fps)
 
     # --- Defending goal per (game_id, period_id, team_id), from the pinned seam ---
     # The end comes from the FRAMES, never from team identity: identity-keying is correct
@@ -2019,7 +2036,166 @@ def _feature_contract_block(feature_set: GhostFeatureSet = "faithful") -> dict:
     )
 
 
-class GhostGkModel:
+_Ghost = TypeVar("_Ghost", bound="_GhostFiles")
+
+
+class _GhostFiles:
+    """``save`` and ``load`` of a ghost model: two tree ensembles (x, y) with their baselines, with no pickle."""
+
+    _NAME: ClassVar[str]  # the name in each message
+    _WEIGHTS: ClassVar[str]  # the npz file
+    _VERSION: ClassVar[str]  # the version of the artifact format
+    _ERROR: ClassVar[type[Exception]]  # the model's own type, so load()'s integrity taxonomy is consistent
+    _tree_nodes: list[np.ndarray] | None
+    _tree_nodes_y: list[np.ndarray] | None
+
+    def _feature_names(self) -> list[str]:
+        raise NotImplementedError
+
+    def _chirality(self) -> dict:
+        raise NotImplementedError
+
+    def _contract(self) -> dict:
+        raise NotImplementedError
+
+    def _own_metadata(self) -> tuple[dict, dict]:
+        """The keys that only this model records: after ``feature_names`` and after ``max_depth``."""
+        return {}, {}
+
+    def _read_own(self, metadata: dict, data: Any) -> None:
+        """Take what only this model records from its ``metadata`` and its npz ``data``."""
+
+    def save(self, path: Path) -> None:
+        """Serialize to the npz + metadata.json + SHA256SUMS (no pickle).
+
+        The files hold parameters only (spec 2026-07-20 §2.1): both tree ensembles and their additive baselines, from
+        which ``predict_mean`` makes the exact boosted prediction. The per-sample training arrays are STRUCTURALLY
+        never persisted: a distributed artifact carries learned parameters, not the training corpus.
+
+        Examples
+        --------
+        Serialize a fitted model to a directory::
+
+            model.save(Path("models/ghost_gk_v1"))
+        """
+        m: Any = self
+        if m._tree_nodes is None or m._tree_nodes_y is None or m._baseline_x is None or m._baseline_y is None:
+            raise RuntimeError("Model not fitted. Call .fit() first.")
+        import sklearn
+
+        path = Path(path)
+        path.mkdir(parents=True, exist_ok=True)
+        arrays: dict[str, np.ndarray] = {
+            "n_trees": np.array([len(m._tree_nodes)]),
+            "n_trees_y": np.array([len(m._tree_nodes_y)]),
+            "baseline_x": np.array([m._baseline_x], dtype=np.float64),
+            "baseline_y": np.array([m._baseline_y], dtype=np.float64),
+        }
+        for axis, ensemble in (("", m._tree_nodes), ("y_", m._tree_nodes_y)):
+            for i, nodes in enumerate(ensemble):
+                arrays[f"tree_nodes_{axis}{i}"] = nodes.view(np.uint8)
+                arrays[f"tree_dtype_{axis}{i}"] = np.array([str(nodes.dtype)], dtype="U2000")
+        np.savez_compressed(str(path / self._WEIGHTS), **arrays)  # type: ignore[arg-type]
+
+        after_names, after_depth = self._own_metadata()
+        metadata = {
+            "feature_names": self._feature_names(),  # of the feature set: they must match the fitted trees
+            **after_names,
+            "n_estimators": m._n_estimators,
+            "max_depth": m._max_depth,
+            **after_depth,
+            # Preserve the recorded training-time version across a load->save migration;
+            # only stamp the runtime version for a genuinely fresh fit (spec §4).
+            "sklearn_version": m._sklearn_version or sklearn.__version__,
+            "training_commit": m.training_commit,
+            "training_platform": m.training_platform,
+            "corpus_provenance": m.corpus_provenance,
+            "serve_estimator": SERVED_ESTIMATOR,
+            "version": self._VERSION,
+            "stores_training_data": False,
+            "pitch_length": _geo.PITCH_LENGTH,
+            "pitch_width": _geo.PITCH_WIDTH,
+            "feature_set": m.feature_set,
+            "chirality": self._chirality(),
+            "feature_contract": self._contract(),
+        }
+        (path / "metadata.json").write_text(json.dumps(metadata, indent=2), newline="\n")
+        write_sums(path, [self._WEIGHTS, "metadata.json"])
+
+    @classmethod
+    def load(cls: type[_Ghost], path: Path, *, legacy_override: bool = False) -> _Ghost:
+        """Load from a local directory with SHA-256 + chirality + feature-contract verification.
+
+        No sklearn or onnxruntime needed: tree traversal uses stored node arrays with numpy.
+
+        A behavioral chirality fingerprint is enforced (ADR-037 § 9, TF-19 PR-2): a
+        pre-PR-2 artifact with no fingerprint is REFUSED unless ``legacy_override=True``
+        (which warns), and an output/probe-frame mismatch raises. See ``_chirality``.
+
+        Examples
+        --------
+        Load a previously saved model from disk::
+
+            model = GhostGkModel.load(Path("models/ghost_gk_v1"))
+        """
+        path = Path(path)
+        verify_sums(path, cls._ERROR)
+        metadata = json.loads((path / "metadata.json").read_text())
+        # R3 fail-closed: an explicit, conflicting served-estimator tag must not be
+        # silently served with this code's read-out. Absent → default (back-compat).
+        recorded_estimator = metadata.get("serve_estimator", SERVED_ESTIMATOR)
+        if recorded_estimator != SERVED_ESTIMATOR:
+            raise cls._ERROR(
+                f"Model metadata serve_estimator={recorded_estimator!r} != code SERVED_ESTIMATOR={SERVED_ESTIMATOR!r}; "
+                "refusing to serve a mismatched estimator (train/serve skew guard)."
+            )
+        model: Any = cast(Any, cls)(
+            n_estimators=metadata.get("n_estimators", 500),
+            max_depth=metadata.get("max_depth", 8),
+            feature_set=metadata.get("feature_set", "faithful"),
+        )
+        # A context manager releases the file handle on Windows.
+        with np.load(path / cls._WEIGHTS, allow_pickle=False) as data:
+            # Fail-closed on pre-Option-A artifacts: a clear error, not a cryptic KeyError downstream.
+            if "n_trees_y" not in data.files or "baseline_x" not in data.files:
+                raise cls._ERROR(
+                    f"{cls._NAME} artifact predates Option A (4.14.0): it lacks the y tree ensemble + baselines that "
+                    "predict_mean reconstructs. Re-fit required."
+                )
+
+            def ensemble(axis: str) -> list[np.ndarray]:
+                # ast.literal_eval safely parses the dtype descriptor (list of tuples)
+                return [
+                    np.array(data[f"tree_nodes_{axis}{i}"]).view(
+                        np.dtype(ast.literal_eval(str(data[f"tree_dtype_{axis}{i}"][0])))
+                    )
+                    for i in range(int(data["n_trees_y" if axis else "n_trees"][0]))
+                ]
+
+            model._tree_nodes, model._tree_nodes_y = ensemble(""), ensemble("y_")
+            model._baseline_x, model._baseline_y = float(data["baseline_x"][0]), float(data["baseline_y"][0])
+            model._read_own(metadata, data)
+        # Rebuild the flat-tree cache (derived state, not serialized) for the numba leaf kernels.
+        model._flat_trees, model._flat_trees_y = _flatten_trees(model._tree_nodes), _flatten_trees(model._tree_nodes_y)
+        model._sklearn_version = metadata.get("sklearn_version")
+        for key in ("training_commit", "training_platform", "corpus_provenance"):
+            setattr(model, key, metadata.get(key))
+        require_same_pitch(metadata, cls._ERROR)
+
+        from silly_kicks.tracking._chirality import verify_chirality
+        from silly_kicks.tracking._feature_contract import verify_feature_contract
+
+        checks: dict[str, Any] = {
+            "legacy_override": legacy_override,
+            "model_name": cls._NAME,
+            "error_cls": cls._ERROR,
+        }
+        verify_chirality(model._chirality(), metadata.get("chirality"), **checks)
+        verify_feature_contract(model._contract(), metadata.get("feature_contract"), **checks)
+        return model
+
+
+class GhostGkModel(_GhostFiles):
     """League-average GK positioning model using RFCDE density estimation.
 
     Uses HistGradientBoostingRegressor leaf-assignment (NaN-tolerant)
@@ -2040,6 +2216,8 @@ class GhostGkModel:
 
     See NOTICE for full bibliographic citations.
     """
+
+    _NAME, _WEIGHTS, _VERSION, _ERROR = "GhostGk", "rfcde_weights.npz", "1.3.0", IntegrityError
 
     def __init__(
         self,
@@ -2391,233 +2569,30 @@ class GhostGkModel:
 
         return results
 
-    def save(self, path: Path) -> None:
-        """Serialize to npz + metadata.json + SHA256SUMS (no pickle).
+    def _chirality(self) -> dict:
+        return _chirality_block(self)
 
-        Artifact structure:
-        - rfcde_weights.npz: gk_x + gk_y tree_nodes_* arrays + baselines +
-          training_gk_x/y + training_leaves
-        - metadata.json: feature_names, grid_spec, hyperparams, serve_estimator, version
-        - SHA256SUMS: per-file integrity hashes
+    def _contract(self) -> dict:
+        return _feature_contract_block(self.feature_set)
 
-        Option A (4.14.0) format: the npz additionally carries the gk_y tree ensemble
-        (``tree_nodes_y_*`` / ``n_trees_y``) and both regressors' additive baselines
-        (``baseline_x`` / ``baseline_y``) so :meth:`predict_mean` reconstructs the exact
-        boosted prediction after :meth:`load`. ``metadata["version"] == "1.2.0"``.
+    def _own_metadata(self) -> tuple[dict, dict]:
+        # Per-model grid (TF-60 PR3). `to_metadata_dict()` emits the EXACT 7-key shape with derived nx/ny.
+        return {"grid_spec": self.grid_spec.to_metadata_dict()}, {"carrier_params": self.carrier_params}
 
-        Examples
-        --------
-        Serialize a fitted model to a directory::
-
-            model.save(Path("models/ghost_gk_v1"))
-        """
-        if (
-            self._tree_nodes is None
-            or self._tree_nodes_y is None
-            or self._baseline_x is None
-            or self._baseline_y is None
-        ):
-            msg = "Model not fitted. Call .fit() first."
-            raise RuntimeError(msg)
-
-        path = Path(path)
-        path.mkdir(parents=True, exist_ok=True)
-
-        # 1. Weights npz — parameters only (spec 2026-07-20 §2.1). The per-sample training
-        # arrays (training_gk_x/y, training_leaves) are STRUCTURALLY never persisted: a
-        # distributed artifact carries learned parameters, not the training corpus. The
-        # density path (predict_density) needs them and so is available only on a locally
-        # fit() model, never a loaded one.
-        save_dict: dict[str, np.ndarray] = {
-            "n_trees": np.array([len(self._tree_nodes)]),
-            # Option A: gk_y ensemble + both additive baselines for the boosted reconstruction.
-            "n_trees_y": np.array([len(self._tree_nodes_y)]),
-            "baseline_x": np.array([self._baseline_x], dtype=np.float64),
-            "baseline_y": np.array([self._baseline_y], dtype=np.float64),
-        }
-        for i, nodes in enumerate(self._tree_nodes):
-            save_dict[f"tree_nodes_{i}"] = nodes.view(np.uint8)
-            save_dict[f"tree_dtype_{i}"] = np.array([str(nodes.dtype)], dtype="U2000")
-        for i, nodes in enumerate(self._tree_nodes_y):
-            save_dict[f"tree_nodes_y_{i}"] = nodes.view(np.uint8)
-            save_dict[f"tree_dtype_y_{i}"] = np.array([str(nodes.dtype)], dtype="U2000")
-
-        npz_path = path / "rfcde_weights.npz"
-        np.savez_compressed(str(npz_path), **save_dict)  # type: ignore[arg-type]
-
-        # 2. Metadata
-        import sklearn
-
-        metadata = {
-            # feature_set-appropriate (21 for position_only): the recorded names must match the
-            # trees actually fitted, not the faithful 26 (mirrors the xShot/xCross save fix).
-            "feature_names": self._feature_names(),
-            # Per-model grid (TF-60 PR3). `to_metadata_dict()` emits the EXACT current 7-key shape
-            # with derived nx/ny, so `default` (DEFAULT_GHOST_GRID) is byte-identical.
-            "grid_spec": self.grid_spec.to_metadata_dict(),
-            "n_estimators": self._n_estimators,
-            "max_depth": self._max_depth,
-            "carrier_params": self.carrier_params,
-            # Preserve the recorded training-time version across a load->save migration;
-            # only stamp the runtime version for a genuinely fresh fit (spec §4).
-            "sklearn_version": self._sklearn_version or sklearn.__version__,
-            "training_commit": self.training_commit,
-            "training_platform": self.training_platform,
-            "corpus_provenance": self.corpus_provenance,
-            "serve_estimator": SERVED_ESTIMATOR,
-            "version": "1.3.0",
-            "stores_training_data": False,
-            # Coordinate/units template. xS and xCross have recorded these since their first
-            # release; ghost did not, so a pitch-dimension change could shift every goal-relative
-            # feature with no signal. Added alongside the feature contract (ADR-050).
-            "pitch_length": _geo.PITCH_LENGTH,
-            "pitch_width": _geo.PITCH_WIDTH,
-            "feature_set": self.feature_set,
-            "chirality": _chirality_block(self),
-            "feature_contract": _feature_contract_block(self.feature_set),
-        }
-        meta_path = path / "metadata.json"
-        with open(meta_path, "w", newline="\n") as f:
-            json.dump(metadata, f, indent=2)
-
-        # 3. SHA-256
-        sums_path = path / "SHA256SUMS"
-        with open(sums_path, "w", newline="\n") as f:
-            for fname in ["rfcde_weights.npz", "metadata.json"]:
-                raw = (path / fname).read_bytes()
-                # Normalize CRLF→LF for text files so hash is platform-independent
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                h = hashlib.sha256(raw).hexdigest()
-                f.write(f"{h}  {fname}\n")
-
-    @classmethod
-    def load(cls, path: Path, *, legacy_override: bool = False) -> GhostGkModel:
-        """Load from local directory with SHA-256 verification.
-
-        No sklearn or onnxruntime needed — tree traversal uses stored
-        node arrays with numpy.
-
-        A behavioral chirality fingerprint is enforced (ADR-037 § 9, TF-19 PR-2): a
-        pre-PR-2 artifact with no fingerprint is REFUSED unless ``legacy_override=True``
-        (which warns), and an output/probe-frame mismatch raises. See ``_chirality``.
-
-        Examples
-        --------
-        Load a previously saved model from disk::
-
-            model = GhostGkModel.load(Path("models/ghost_gk_v1"))
-        """
-        path = Path(path)
-
-        # Verify integrity
-        sums_path = path / "SHA256SUMS"
-        if not sums_path.exists():
-            raise IntegrityError(f"SHA256SUMS not found in {path}")
-
-        with open(sums_path) as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                expected_hash, fname = line.split("  ", 1)
-                raw = (path / fname).read_bytes()
-                # Normalize CRLF→LF for text files so hash is platform-independent
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                actual_hash = hashlib.sha256(raw).hexdigest()
-                if actual_hash != expected_hash:
-                    raise IntegrityError(
-                        f"Integrity check failed for {fname}: expected {expected_hash}, got {actual_hash}"
-                    )
-
-        # Load metadata
-        with open(path / "metadata.json") as f:
-            metadata = json.load(f)
-
-        # R3 fail-closed: an explicit, conflicting served-estimator tag must not be
-        # silently served with this code's read-out. Absent → default (back-compat).
-        recorded_estimator = metadata.get("serve_estimator", SERVED_ESTIMATOR)
-        if recorded_estimator != SERVED_ESTIMATOR:
-            raise IntegrityError(
-                f"Model metadata serve_estimator={recorded_estimator!r} != "
-                f"code SERVED_ESTIMATOR={SERVED_ESTIMATOR!r}; refusing to serve a "
-                f"mismatched estimator (train/serve skew guard)."
-            )
-
-        def _load_ensemble(data, nodes_prefix: str, dtype_prefix: str, count_key: str) -> list[np.ndarray]:
-            nodes_list = []
-            for i in range(int(data[count_key][0])):
-                raw_bytes = np.array(data[f"{nodes_prefix}{i}"])
-                # ast.literal_eval safely parses the dtype descriptor (list of tuples)
-                dtype = np.dtype(ast.literal_eval(str(data[f"{dtype_prefix}{i}"][0])))
-                nodes_list.append(raw_bytes.view(dtype))
-            return nodes_list
-
-        # Load npz (use context manager to release file handle on Windows)
-        with np.load(path / "rfcde_weights.npz", allow_pickle=False) as data:
-            # Fail-closed on pre-Option-A artifacts: predict_mean reconstructs the boosted
-            # prediction from the gk_y ensemble + baselines, which old (<=4.12) weights lack.
-            # Raise a clear "re-fit required" error rather than a cryptic KeyError downstream.
-            if "n_trees_y" not in data.files or "baseline_x" not in data.files:
-                msg = (
-                    "Ghost-GK artifact predates Option A (4.14.0): it lacks the gk_y tree "
-                    "ensemble + baselines that predict_mean reconstructs. Re-fit required "
-                    "(scripts/train_ghost_gk.py)."
-                )
-                raise IntegrityError(msg)
-
-            tree_nodes = _load_ensemble(data, "tree_nodes_", "tree_dtype_", "n_trees")
-            tree_nodes_y = _load_ensemble(data, "tree_nodes_y_", "tree_dtype_y_", "n_trees_y")
-            baseline_x = float(data["baseline_x"][0])
-            baseline_y = float(data["baseline_y"][0])
-
-            # Parameters-only artifacts (v1.3.0+) omit the per-sample arrays; a loaded
-            # model then has no density path (predict_density raises). Older artifacts
-            # still carry them and load unchanged (spec 2026-07-20 §2.2).
-            training_gk_x = np.array(data["training_gk_x"]) if "training_gk_x" in data.files else None
-            training_gk_y = np.array(data["training_gk_y"]) if "training_gk_y" in data.files else None
-            training_leaves = np.array(data["training_leaves"]) if "training_leaves" in data.files else None
-
-        model = cls(
-            n_estimators=metadata.get("n_estimators", 500),
-            max_depth=metadata.get("max_depth", 8),
-            feature_set=metadata.get("feature_set", "faithful"),
-        )
-        model._tree_nodes = tree_nodes
-        model._tree_nodes_y = tree_nodes_y
-        # Rebuild the flat-tree cache (derived state, not serialized) for the numba leaf kernels.
-        model._flat_trees = _flatten_trees(tree_nodes)
-        model._flat_trees_y = _flatten_trees(tree_nodes_y)
-        model._baseline_x = baseline_x
-        model._baseline_y = baseline_y
-        model._training_gk_x = training_gk_x
-        model._training_gk_y = training_gk_y
-        model._training_leaves = training_leaves
-
+    def _read_own(self, metadata: dict, data: Any) -> None:
+        # Parameters-only artifacts (v1.3.0+) omit the per-sample arrays; a loaded
+        # model then has no density path (predict_density raises). Older artifacts
+        # still carry them and load unchanged (spec 2026-07-20 §2.2).
+        for key in ("training_gk_x", "training_gk_y", "training_leaves"):
+            setattr(self, f"_{key}", np.array(data[key]) if key in data.files else None)
         # R3 (PR-S81): consume recorded carrier params; old (v1.0.0) artifacts
         # without the field fall back to the library default.
-        model.carrier_params = metadata.get("carrier_params", dict(DEFAULT_CARRIER_PARAMS))
-        model.training_commit = metadata.get("training_commit")
-        model.training_platform = metadata.get("training_platform")
-        model._sklearn_version = metadata.get("sklearn_version")
-        model.corpus_provenance = metadata.get("corpus_provenance")
-
-        # Restore the per-model grid (TF-60 PR3). Back-compat: a pre-refactor artifact has no
-        # `grid_spec` key -> DEFAULT_GHOST_GRID (the old module-constant behaviour). nx/ny are
-        # DERIVED, so any recorded nx/ny is ignored.
+        self.carrier_params = metadata.get("carrier_params", dict(DEFAULT_CARRIER_PARAMS))
+        # An artifact with no `grid_spec` key keeps DEFAULT_GHOST_GRID (the old module-constant behaviour).
+        # nx/ny are DERIVED, so any recorded nx/ny is ignored.
         gs = metadata.get("grid_spec")
-        if gs is None:
-            model.grid_spec = DEFAULT_GHOST_GRID
-        else:
-            model.grid_spec = GhostGridSpec(
-                x_min=gs["x_min"],
-                x_max=gs["x_max"],
-                y_min=gs["y_min"],
-                y_max=gs["y_max"],
-                resolution=gs["resolution"],
-            )
-
+        if gs is not None:
+            self.grid_spec = GhostGridSpec(**{k: gs[k] for k in ("x_min", "x_max", "y_min", "y_max", "resolution")})
         # Informational provenance only (NOT a correctness guard): inference is
         # sklearn-version-independent — it reads stored npz dtype arrays and imports no
         # sklearn (coupling is fit/extract-time only, spec §3.5). A mismatch flags a
@@ -2632,41 +2607,8 @@ class GhostGkModel:
                 f"{sklearn.__version__}. Inference is sklearn-version-independent (numpy "
                 f"reconstruction), so this is informational provenance, not a correctness "
                 f"issue. Re-validate parity if re-fitting.",
-                stacklevel=2,
+                stacklevel=3,
             )
-
-        # Coordinate-change guard, mirroring xS: a pitch-dimension mismatch genuinely skews every
-        # goal-relative feature -> FAIL CLOSED. Guarded on `rec_len is not None` so pre-ADR-050
-        # artifacts (which recorded no dims) are unaffected.
-        rec_len = metadata.get("pitch_length")
-        rec_wid = metadata.get("pitch_width")
-        if rec_len is not None and (rec_len != _geo.PITCH_LENGTH or rec_wid != _geo.PITCH_WIDTH):
-            raise IntegrityError(
-                f"Pitch-dimension mismatch: model trained on {rec_len}x{rec_wid} m, library is "
-                f"{_geo.PITCH_LENGTH}x{_geo.PITCH_WIDTH} m. Goal-relative features would be "
-                "skewed; refusing to load (retrain required)."
-            )
-
-        from silly_kicks.tracking._chirality import verify_chirality
-
-        verify_chirality(
-            _chirality_block(model),
-            metadata.get("chirality"),
-            legacy_override=legacy_override,
-            model_name="GhostGk",
-            error_cls=IntegrityError,  # ghost's own type, so load()'s integrity taxonomy is consistent
-        )
-
-        from silly_kicks.tracking._feature_contract import verify_feature_contract
-
-        verify_feature_contract(
-            _feature_contract_block(model.feature_set),
-            metadata.get("feature_contract"),
-            legacy_override=legacy_override,
-            model_name="GhostGk",
-            error_cls=IntegrityError,
-        )
-        return model
 
     @classmethod
     def from_variant(cls, variant: GhostGkVariant = "default") -> GhostGkModel:
@@ -2723,7 +2665,7 @@ class GhostGkModel:
         this path no longer emits :class:`MissingFeatureContractWarning` and no longer raises for
         callers escalating that category. It did both for two releases: the hosted artifact
         predated the contract and could not be re-uploaded while the disclosure work was held.
-        ``scripts/publish_ghost_gk.py`` is what keeps this true -- it refuses to publish an
+        ``scripts/_hub_publish.py`` is what keeps this true -- it refuses to publish an
         artifact whose ``metadata.json`` has no contract, and asserts the round-tripped model loads
         without the warning.
 

@@ -8,11 +8,10 @@ See NOTICE for full bibliographic citations.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import warnings
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal, overload
 
 import numpy as np
@@ -25,11 +24,10 @@ from silly_kicks._missing import (
     float_values,
     frame_key,
     frame_time,
-    id_set,
     without_open,
 )
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series, same_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.tracking import _geometry as _geo
 from silly_kicks.tracking._ball_carrier import (
@@ -38,34 +36,11 @@ from silly_kicks.tracking._ball_carrier import (
     infer_ball_carrier,
 )
 from silly_kicks.tracking._gk_resolve import resolve_defended_goals
-from silly_kicks.tracking._link_identity import (
-    append_columns_by_action_row,
-    pointers_with_action_columns,
-    require_links_bound,
-)
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking._stoppages import training_frame_mask
-from silly_kicks.tracking._two_arm_training import _pinned_params
-from silly_kicks.tracking._velocity_availability import (
-    variant_key_for_velocity as _variant_key_for_velocity,
-)
-from silly_kicks.tracking._velocity_availability import (
-    velocity_availability_is_mixed as _velocity_availability_is_mixed,
-)
-from silly_kicks.tracking._velocity_availability import (
-    velocity_unavailable_by_design as _velocity_unavailable_by_design,
-)
-from silly_kicks.tracking._xshot_occurrence import (
-    IntegrityError,
-    _needed_row_missing,
-    _player_row_without_position,
-    _warn_incomplete_frames,
-    load_xgb_booster_base_score_safe,
-)
-from silly_kicks.tracking.schema import SPEED_SOURCE_UNAVAILABLE
-from silly_kicks.tracking.utils import link_actions_to_frames
+from silly_kicks.tracking._two_arm_model import FeatureSet, TwoArmModel, _add_scores, _score_xfns, score_frames
 
-XCrossFeatureSet = Literal["faithful", "extended", "position_only"]
+XCrossFeatureSet = FeatureSet
 
 # Paper confounders (realized with silly-kicks primitives) + ball geometry.
 # NOTE (review C1): goal-relative convention is **attacked goal at gr_x = 0**
@@ -117,7 +92,6 @@ _DEFAULT_CROSS_TYPES = ("cross",)  # open-play only (corner/freekick excluded by
 _DEFAULT_CARRIER_PARAMS = DEFAULT_CARRIER_PARAMS
 
 _HF_REPO_ID = "silly-kicks/xcross-attempt-v1"
-_MODEL_VERSION = "1.0.0"
 _XCROSS_WEIGHTS_ROOT = Path(__file__).parent / "_xcross_weights"
 _VARIANT_CACHE: dict = {}
 _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
@@ -125,7 +99,6 @@ _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
 #: velocity-bearing model; ``sc_extended_position_only`` is a SEPARATE key + repo so a caller asking
 #: for ``sc_extended`` never silently receives a velocity-less model. Auto-select never routes here.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
-_HUB_VARIANTS = frozenset(_HUB_REPOS)
 
 
 def _polar(dx: float, dy: float) -> tuple[float, float]:
@@ -711,256 +684,29 @@ def _feature_contract_block(feature_set: XCrossFeatureSet = "faithful") -> dict:
     )
 
 
-class XCrossAttemptModel:
-    """xCrossAttempt classifier: pinned-deterministic XGBoost over snapshot frame features.
+class XCrossAttemptModel(TwoArmModel):
+    """xCrossAttempt classifier: P(cross) per frame (see ``TwoArmModel``)."""
 
-    Pickle-free serialization (booster JSON + metadata.json + SHA256SUMS). ``carrier_params`` are
-    recorded so inference resolves possession identically to training (R3). See NOTICE.
-    """
+    _NAME, _EXTRA, _TYPES, _DEFAULT_TYPES = "xCrossAttempt", "xcross", "cross_types", _DEFAULT_CROSS_TYPES
+    _FEATURE_NAMES = MappingProxyType(
+        {"faithful": XCROSS_FEATURE_NAMES_FAITHFUL, "position_only": XCROSS_FEATURE_NAMES_POSITION_ONLY}
+    )
+    cross_types: list[str]
 
-    def __init__(self, *, feature_set: XCrossFeatureSet = "faithful", params: dict | None = None) -> None:
-        if feature_set == "extended":
-            raise NotImplementedError("feature_set='extended' is not implemented; use 'faithful' or 'position_only'.")
-        self.feature_set: XCrossFeatureSet = feature_set
-        self._params = _pinned_params(params)
-        self._booster = None  # xgboost.Booster after fit/load
-        self.carrier_params: dict = dict(_DEFAULT_CARRIER_PARAMS)
-        self.horizon_seconds: float = 1.0
-        self.cross_types: list[str] = list(_DEFAULT_CROSS_TYPES)
-        # Provenance (set by the trainer before save(); recorded in metadata).
-        self.shipped_variant: str | None = None
-        self.provider_list: list | None = None
-        # Training commit (clean tree); written into metadata by save() so a retrain re-stamps it
-        # rather than dropping the hand-patched value the bundle carried (ADR-054 c487c49; ADR-106).
-        self.training_commit: str | None = None
-        # The stoppage rule and the per-provider stoppage sources of the training frames (ADR-130). Written
-        # into metadata.json only when set, so a re-save of an older bundle stays byte-identical.
-        self.stoppage_provenance: dict | None = None
+    def _chirality(self) -> dict:
+        return _chirality_block(self)
 
-    def fit(
-        self,
-        features: pd.DataFrame,
-        labels: pd.Series,
-        *,
-        carrier_params: dict | None = None,
-        horizon_seconds: float = 1.0,
-    ) -> XCrossAttemptModel:
-        """Fit the classifier. Records ``carrier_params`` into the model (R3)."""
-        import xgboost as xgb
-        from xgboost.sklearn import XGBClassifier
-
-        if int(xgb.__version__.split(".")[0]) < 2:
-            raise RuntimeError("xCrossAttempt requires xgboost>=2.0 (calibrated base_score).")
-        self.carrier_params = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
-        self.horizon_seconds = horizon_seconds
-        params = dict(self._params)
-        params["base_score"] = float(np.asarray(labels, dtype=float).mean())  # calibrated intercept
-        clf = XGBClassifier(**params)
-        clf.fit(features.to_numpy(dtype=float), np.asarray(labels, dtype=int))  # M1: numpy
-        booster = clf.get_booster()
-        booster.feature_names = list(features.columns)
-        self._booster = booster
-        return self
-
-    def predict_proba(self, features: pd.DataFrame) -> np.ndarray:
-        """Return P(cross) per row, shape (n,)."""
-        if self._booster is None:
-            raise RuntimeError("Model not fitted/loaded.")
-        import xgboost as xgb
-
-        dm = xgb.DMatrix(features.to_numpy(dtype=float), feature_names=list(features.columns))
-        return np.asarray(self._booster.predict(dm), dtype=float)
-
-    def save(self, path: Path) -> None:
-        """Serialize to booster JSON + metadata.json + SHA256SUMS (no pickle)."""
-        if self._booster is None:
-            raise RuntimeError("Model not fitted.")
-        import platform
-
-        import xgboost as xgb
-
-        path = Path(path)
-        path.mkdir(parents=True, exist_ok=True)
-        self._booster.save_model(str(path / "model.json"))
-        metadata = {
-            # feature_set-appropriate: a position_only model's booster carries 15 columns, so its
-            # recorded feature_names must match (a hardcoded FAITHFUL list would misdescribe it).
-            "feature_names": (
-                XCROSS_FEATURE_NAMES_POSITION_ONLY
-                if self.feature_set == "position_only"
-                else XCROSS_FEATURE_NAMES_FAITHFUL
-            ),
-            "feature_set": self.feature_set,
-            "horizon_seconds": self.horizon_seconds,
-            "cross_types": self.cross_types,
-            "carrier_params": self.carrier_params,
-            "params": self._params,
-            "version": _MODEL_VERSION,
-            "pitch_length": _geo.PITCH_LENGTH,
-            "pitch_width": _geo.PITCH_WIDTH,
-            "geometry_version": _geo.GEOMETRY_VERSION,
-            "xgboost_version": xgb.__version__,
-            "training_platform": platform.platform(),
-            "shipped_variant": self.shipped_variant,
-            "provider_list": self.provider_list,
-            "chirality": _chirality_block(self),
-            "feature_contract": _feature_contract_block(self.feature_set),
-            # LAST, matching the bundled artifacts' key order (ADR-054 c487c49 hand-patch) so a
-            # re-save stays byte-identical (test_weights_bundle_golden).
-            "training_commit": self.training_commit,
-        }
-        if self.stoppage_provenance is not None:
-            metadata["stoppage_provenance"] = self.stoppage_provenance
-        (path / "metadata.json").write_text(json.dumps(metadata, indent=2), newline="\n")
-        with open(path / "SHA256SUMS", "w", newline="\n") as f:
-            for fname in ["model.json", "metadata.json"]:
-                raw = (path / fname).read_bytes()
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                f.write(f"{hashlib.sha256(raw).hexdigest()}  {fname}\n")
+    def _contract(self) -> dict:
+        return _feature_contract_block(self.feature_set)
 
     @classmethod
-    def load(cls, path: Path, *, legacy_override: bool = False) -> XCrossAttemptModel:
-        """Load from a local directory, verifying SHA-256. Requires xgboost.
-
-        A behavioral chirality fingerprint is enforced (ADR-037 § 9, TF-19 PR-2): a
-        pre-PR-2 artifact with no fingerprint is REFUSED unless ``legacy_override=True``
-        (which warns), and an output/probe-frame mismatch raises. See ``_chirality``.
-        """
-        path = Path(path)
-        sums = path / "SHA256SUMS"
-        if not sums.exists():
-            raise IntegrityError(f"SHA256SUMS not found in {path}")
-        for line in sums.read_text().splitlines():
-            if not line.strip():
-                continue
-            expected, fname = line.split("  ", 1)
-            raw = (path / fname).read_bytes()
-            if fname.endswith(".json"):
-                raw = raw.replace(b"\r\n", b"\n")
-            if hashlib.sha256(raw).hexdigest() != expected:
-                raise IntegrityError(f"Integrity check failed for {fname}")
-        meta = json.loads((path / "metadata.json").read_text())
-        # Coordinate-change guard: pitch-dimension/unit mismatch skews every goal-relative feature ->
-        # FAIL CLOSED. A geometry_version change at identical dims is translation-invariant -> warn.
-        rec_len = meta.get("pitch_length")
-        rec_wid = meta.get("pitch_width")
-        if rec_len is not None and (rec_len != _geo.PITCH_LENGTH or rec_wid != _geo.PITCH_WIDTH):
-            raise IntegrityError(
-                f"Pitch-dimension mismatch: model trained on {rec_len}x{rec_wid} m, library is "
-                f"{_geo.PITCH_LENGTH}x{_geo.PITCH_WIDTH} m. Goal-relative features would be skewed; "
-                "refusing to load (retrain required)."
-            )
-        rec_geo = meta.get("geometry_version")
-        if rec_geo is not None and rec_geo != _geo.GEOMETRY_VERSION:
-            warnings.warn(
-                f"geometry_version mismatch (model={rec_geo}, library={_geo.GEOMETRY_VERSION}) at "
-                "identical pitch dimensions -- treated as translation-invariant.",
-                stacklevel=2,
-            )
-        model = cls(feature_set=meta.get("feature_set", "faithful"), params=meta.get("params"))
-        model.carrier_params = meta.get("carrier_params", dict(_DEFAULT_CARRIER_PARAMS))
-        model.horizon_seconds = meta.get("horizon_seconds", 1.0)
-        model.cross_types = meta.get("cross_types", model.cross_types)
-        model.shipped_variant = meta.get("shipped_variant")
-        model.provider_list = meta.get("provider_list")
-        model.training_commit = meta.get("training_commit")
-        model.stoppage_provenance = meta.get("stoppage_provenance")
-        model._booster = load_xgb_booster_base_score_safe(path / "model.json")
-
-        from silly_kicks.tracking._chirality import verify_chirality
-
-        verify_chirality(
-            _chirality_block(model),
-            meta.get("chirality"),
-            legacy_override=legacy_override,
-            model_name="xCrossAttempt",
-        )
-
-        from silly_kicks.tracking._feature_contract import verify_feature_contract
-
-        contract, stored = _feature_contract_block(model.feature_set), meta.get("feature_contract")
-        verify_feature_contract(
-            contract,
-            stored,
-            legacy_override=legacy_override,
-            model_name="xCrossAttempt",
-            error_cls=IntegrityError,
-        )
-        return model
-
-    @classmethod
-    def from_variant(cls, variant: str = "default") -> XCrossAttemptModel:
-        """Load a bundled variant by name (memoized); the ``"sc_extended"`` names come from the Hub. Both bundled
-        models are the ``sc_extended`` arm (ADR-146).
-        """
-        if variant in _VARIANT_CACHE:
-            return _VARIANT_CACHE[variant]
-        weights_dir = _XCROSS_WEIGHTS_ROOT / variant
-        if (weights_dir / "SHA256SUMS").exists():
-            model = cls.load(weights_dir)
-        elif variant in _HUB_VARIANTS:
-            model = cls.from_hub(_HUB_REPOS[variant])
-        else:
-            raise FileNotFoundError(
-                f"No bundled xCrossAttempt weights for variant {variant!r} at {weights_dir}. "
-                'The bundled models are "default" and, for frames without speed, "position_only".'
-            )
-        _VARIANT_CACHE[variant] = model
-        return model
+    def _variants(cls) -> tuple[dict, Path, dict[str, str]]:
+        return _VARIANT_CACHE, _XCROSS_WEIGHTS_ROOT, _HUB_REPOS
 
     @classmethod
     def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> XCrossAttemptModel:
-        """Download published weights from HuggingFace Hub and load.
-
-        Requires ``pip install silly-kicks[xcross]``.
-
-        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
-        tested with; ``revision`` reads another commit, branch or tag.
-
-        Examples
-        --------
-        >>> # model = XCrossAttemptModel.from_hub()
-        """
-        try:
-            from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
-        except ImportError:
-            raise ImportError("xCrossAttempt Hub weights require: pip install silly-kicks[xcross]") from None
-        from silly_kicks._hub_revisions import revision_for
-
-        local_dir = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
-        return cls.load(Path(local_dir))
-
-
-def _resolve_model(model: XCrossAttemptModel | str | None) -> XCrossAttemptModel:
-    if isinstance(model, XCrossAttemptModel):
-        return model
-    if model is None or isinstance(model, str):
-        return XCrossAttemptModel.from_variant(model or "default")  # raises until PR-B weights ship
-    raise TypeError(f"Unsupported model type: {type(model)!r}")
-
-
-def _resolve_xcross_model_for_frames(
-    frames: pd.DataFrame, model: XCrossAttemptModel | str | None
-) -> tuple[XCrossAttemptModel | None, str]:
-    """Layer B (see the xShot analogue for the full contract): override -> ``(model, "custom")``;
-    else velocity-keyed ``from_variant``; declared-unavailable-but-unbundled -> ``(None,
-    "position_only")`` + warn (NaN fallback, never default)."""
-    if model is not None:
-        return _resolve_model(model), "custom"
-    key = _variant_key_for_velocity(frames)
-    try:
-        return XCrossAttemptModel.from_variant(key), key
-    except FileNotFoundError:
-        if key == "position_only":
-            warnings.warn(
-                "No bundled xCrossAttempt 'position_only' variant; velocity-less frames yield NaN "
-                "(train + bundle it, or pass an explicit model=).",
-                UserWarning,
-                stacklevel=2,
-            )
-            return None, key
-        raise
+        """Download published weights from HuggingFace Hub and load (see ``TwoArmModel.from_hub``)."""
+        return super().from_hub(repo_id, revision=revision)
 
 
 def compute_xcross_attempt(
@@ -982,124 +728,41 @@ def compute_xcross_attempt(
     defending keeper row, or, for the velocity model, a ball with no velocity) gets NaN, counted in
     one warning (ADR-143).
     """
-    out = frames.copy()
-    out["xcross_attempt"] = np.nan
-
-    # VELOCITY-AVAILABILITY CONTRACT (ADR-054) + velocity-keyed auto-select, at the SHARED seam. All
-    # three public entry points reach scoring through here (`add_xcross_attempt`,
-    # `xcross_attempt_xfns`, a direct call).
-    #
-    # MIXED availability (some-but-not-all rows declare velocity unavailable) is a caller error: it
-    # would resolve to the default velocity model and fabricate ball_speed=NaN on the marked rows (M3).
-    if _velocity_availability_is_mixed(frames):
-        raise ValueError(
-            "compute_xcross_attempt: mixed velocity-availability -- some rows declare "
-            f"speed_source={SPEED_SOURCE_UNAVAILABLE!r} and some do not. Pass a single-availability "
-            "frame set (all freeze-frame, or all velocity-bearing)."
-        )
-    # UNDECLARED missing vx/vy (NOT the declared freeze-frame shape): the "forgot derive_velocities()"
-    # case. Fail loud (ADR-054 prong, preserved).
-    if (
-        not _velocity_unavailable_by_design(frames)
-        and len(frames)
-        and ("vx" not in frames.columns or "vy" not in frames.columns)
-    ):
-        raise ValueError(
-            "compute_xcross_attempt requires vx/vy on frames (call derive_velocities() first), or "
-            f"declare speed_source {SPEED_SOURCE_UNAVAILABLE!r}. See the velocity-availability "
-            "contract."
-        )
-    # Layer B: override -> "custom"; declared-unavailable -> position_only (or NaN if unbundled, NEVER
-    # the default); else default. compute output stays byte-identical (the public
-    # `xcross_attempt_variant` column is added by add_xcross_attempt, which re-resolves the key).
-    m, _variant = _resolve_xcross_model_for_frames(frames, model)
-    if m is None:
-        return out  # declared-unavailable but no bundled position_only variant -> honest NaN
-
-    # N-A (mirror xS): carrier inference + possession run on the FULL contiguous frames (cross-frame
-    # hysteresis); restrict ONLY the per-frame extract + batched predict to link_frame_ids.
-    carrier = infer_ball_carrier(frames, **m.carrier_params)
-    poss = derive_team_in_possession(frames, carrier)
-    poss = float_columns(poss, "time_seconds")  # one read of the column (ADR-141); a frame's time is its slice
-    goal_map = resolve_defended_goals(frames)  # H1: once, from FULL frames
     score_fn = None
     if actions is not None and _has_results(actions) and home_team_id is not None:
         from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
         score_fn = _build_score_lookup(actions, home_team_id)
 
-    feat_rows: list[pd.DataFrame] = []
-    keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
-    # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
-    linked = None if link_frame_ids is None else id_set(link_frame_ids)
-    n_groups = 0
-    n_skipped_incomplete = 0  # ADR-143: frames with a needed row missing
-    for (gid, pid, frame_id), grp in poss.groupby(["game_id", "period_id", "frame_id"], dropna=False):
-        if linked is not None and canonical_id(frame_id) not in linked:
-            continue
-        n_groups += 1
-        tip = grp["team_in_possession"].iloc[0]
-        if pd.isna(tip):
-            # A player row with no position gives the frame no carrier, so no possession (ADR-143 point 7): that
-            # frame is counted as incomplete here, before the possession skip. Any other frame with no possession
-            # is not counted.
-            if _player_row_without_position(grp):
-                n_skipped_incomplete += 1
-            continue
-        outfield = grp[~_flag(grp["is_ball"])]
-        teams = [t for t in outfield["team_id"].dropna().unique() if t != tip]
-        if not teams:
-            continue
-        def_team = teams[0]
-        goal_x = goal_map.get(gid, pid, def_team, allow_guess=True)
-        if goal_x is None:
-            continue
-        if _needed_row_missing(grp, gk_team_id=def_team, needs_ball_velocity=m.feature_set != "position_only"):
-            n_skipped_incomplete += 1  # NaN probability, never the booster's missing branch (ADR-143)
-            continue
-        carrier_pid_s = grp["ball_carrier_player_id"].dropna()
-        carrier_pid = carrier_pid_s.iloc[0] if not carrier_pid_s.empty else None
-        time_s = frame_time(grp["time_seconds"].to_numpy(dtype=np.float64))  # read once above (ADR-141)
-        sd = np.nan
+    def features_of(rows, feature_set, game_id, period_id, team, *, defending_team, goal_x):
+        carriers = rows["ball_carrier_player_id"].dropna()
+        time_s = frame_time(rows["time_seconds"].to_numpy(dtype=np.float64))  # read once in `prepare` (ADR-141)
+        score = np.nan
         if score_fn is not None:
-            raw = score_fn(gid, pid, time_s)
-            if np.isnan(raw):  # a goal with no time: the model never learned a missing score beside known ones
-                n_skipped_incomplete += 1
-                continue
+            score = score_fn(game_id, period_id, time_s)
+            if np.isnan(score):  # a goal with no time: the model never learned a missing score beside known ones
+                return None
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
-            sd = raw if same_id(tip, home_team_id) else -raw
-        feat_rows.append(
-            _extract_xcross_features(
-                grp,
-                time_s,
-                gk_team_id=def_team,
-                goal_x=goal_x,
-                carrier_player_id=carrier_pid,
-                score_differential=sd,
-                feature_set=m.feature_set,
-            )[0]
-        )
-        keys.append((gid, pid, frame_id, tip))
-    _warn_incomplete_frames("xcross_attempt", n_skipped_incomplete, n_groups)
+            score = score if same_id(team, home_team_id) else -score
+        return _extract_xcross_features(
+            rows,
+            time_s,
+            gk_team_id=defending_team,
+            goal_x=goal_x,
+            carrier_player_id=None if carriers.empty else carriers.iloc[0],
+            score_differential=score,
+            feature_set=feature_set,
+        )[0]
 
-    if not feat_rows:
-        return out
-
-    feature_matrix = pd.concat(feat_rows, ignore_index=True)
-    probs = m.predict_proba(feature_matrix)
-    key_df = pd.DataFrame(keys, columns=["game_id", "period_id", "frame_id", "team_id"])
-    key_df["__p"] = probs
-    # N-B (mirror xS): join on TEMPORARY canonical id keys -> never mutate out dtypes.
-    # canonical_id_series (ADR-019) is the dtype-safe stringify (366/366.0/Int64(366) -> "366"),
-    # avoiding the .astype(str) "366.0" artifact on any float-upcast id column.
-    out["__gid"] = canonical_id_series(out["game_id"])
-    out["__tid"] = canonical_id_series(out["team_id"])
-    key_df["__gid"] = canonical_id_series(key_df["game_id"])
-    key_df["__tid"] = canonical_id_series(key_df["team_id"])
-    key_df = key_df.drop(columns=["game_id", "team_id"])
-    out = out.merge(key_df, on=["__gid", "period_id", "frame_id", "__tid"], how="left")
-    out["xcross_attempt"] = out["__p"]
-    return out.drop(columns=["__p", "__gid", "__tid"])
+    return score_frames(
+        frames,
+        "xcross_attempt",
+        XCrossAttemptModel,
+        model,
+        link_frame_ids,
+        features_of,
+        prepare=lambda poss: float_columns(poss, "time_seconds"),  # one read of the column (ADR-141)
+    )
 
 
 @nan_safe_enrichment
@@ -1120,20 +783,9 @@ def add_xcross_attempt(
     linking. ``actions_for_context`` (optional, PA-H1) threads match-context to score_differential
     at compute time; defaults to ``actions`` when scoring fresh.
     """
-    # Do NOT pre-resolve: pass the ORIGINAL `model` to compute so velocity-keyed auto-select fires
-    # (a pre-resolved instance would be seen as a "custom" override and bypass it).
-    require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    out = actions.copy()
-    pointers = links if links is not None else link_actions_to_frames(actions, frames)[0]
 
-    link_frame_ids = None
-    if "frame_id" in pointers.columns:
-        link_frame_ids = {int(f) for f in pointers["frame_id"].dropna().astype(int).tolist()}
-
-    if "xcross_attempt" in frames.columns and frames["xcross_attempt"].notna().any():
-        scored = frames
-    else:
-        scored = compute_xcross_attempt(
+    def compute(link_frame_ids):
+        return compute_xcross_attempt(
             frames,
             model=model,
             home_team_id=home_team_id,
@@ -1141,23 +793,7 @@ def add_xcross_attempt(
             link_frame_ids=link_frame_ids,
         )
 
-    xcol = scored[scored["xcross_attempt"].notna()][
-        ["game_id", "period_id", "frame_id", "team_id", "xcross_attempt"]
-    ].copy()
-    # each pointer reads its action's game, period, and team BY POSITION (spec 2026-11-08
-    # tracking-batch section 4.9 W9.4), never by action_id
-    linked = pointers_with_action_columns(actions, pointers, ["game_id", "period_id", "team_id"])
-    # ADR-019: action-side ids (e.g. int64 team_id) vs frame-derived ids (Int64/object) on the
-    # merge keys. align_join_keys no-ops when both sides are merge-compatible (both numeric or both
-    # object) and canonicalizes only the numeric-vs-object keys -- fixing the silent cross-dtype miss.
-    merge_keys = ["game_id", "period_id", "frame_id", "team_id"]
-    linked, xcol = align_join_keys(linked, xcol, merge_keys)
-    merged = linked.merge(xcol, on=merge_keys, how="left")
-    deduped = merged.drop_duplicates(subset=["action_row"], keep="first")
-    out = append_columns_by_action_row(out, deduped.set_index("action_row")[["xcross_attempt"]])
-    # Provenance (closed set {default, position_only, custom}, D5): which variant auto-select served.
-    out["xcross_attempt_variant"] = "custom" if model is not None else _variant_key_for_velocity(frames)
-    return out
+    return _add_scores(actions, frames, "xcross_attempt", compute, model=model, links=links)
 
 
 def xcross_attempt_xfns(
@@ -1170,27 +806,6 @@ def xcross_attempt_xfns(
 
     NOT added to any default/union xfn list until PR-B weights ship.
     """
-    cols = ["xcross_attempt_a0", "xcross_attempt_a1", "xcross_attempt_a2"]
-
-    def _transformer(states, frames):
-        out = pd.DataFrame(index=states[0].index)
-        if frames is None:
-            for c in cols:
-                out[c] = np.nan
-            return out
-        slot_pointers = []
-        link_frame_ids: set[int] = set()
-        for slot in states[:3]:
-            ptr = link_actions_to_frames(slot, frames)[0]
-            slot_pointers.append(ptr)
-            if "frame_id" in ptr.columns:
-                link_frame_ids |= {int(f) for f in ptr["frame_id"].dropna().astype(int).tolist()}
-        scored = compute_xcross_attempt(frames, model=model, home_team_id=home_team_id, link_frame_ids=link_frame_ids)
-        for i, (slot, ptr) in enumerate(zip(states[:3], slot_pointers, strict=False)):
-            enriched = add_xcross_attempt(slot, scored, model=model, home_team_id=home_team_id, links=ptr)
-            out[cols[i]] = enriched["xcross_attempt"].to_numpy() if "xcross_attempt" in enriched else np.nan
-        return out
-
-    _transformer._frame_aware = True  # type: ignore[attr-defined]
-    _transformer.__name__ = "xcross_attempt_xfn"
-    return [_transformer]
+    return _score_xfns(
+        "xcross_attempt", compute_xcross_attempt, add_xcross_attempt, model=model, home_team_id=home_team_id
+    )

@@ -10,7 +10,9 @@ term-matrix columns.
 
 from __future__ import annotations
 
+import functools
 import warnings
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -288,6 +290,16 @@ def _encode_one(
     return model.encode_runs(init_xy, target_xy)
 
 
+def _snapshots_by_game(frames: pd.DataFrame) -> Callable[[object], FrameSnapshots]:
+    """The snapshots that a corner reads: the frames of its own game, one index per game (ADR-068)."""
+    games = group_rows(frames, "game_id") if "game_id" in frames.columns else None
+    return functools.cache(
+        lambda game: FrameSnapshots(  # the table of one match is not copied
+            frames if games is None or len(games.positions(game)) == len(frames) else games.get(game)
+        )
+    )
+
+
 def compute_corner_run_encoding(
     corners: pd.DataFrame,
     frames: pd.DataFrame,
@@ -309,8 +321,8 @@ def compute_corner_run_encoding(
     (``tracking.snapshot_to_tracking_frames``) give a NaN row with the same warning: each one is in the direction of its
     own event's team, and both teams carry one label, so they do not say where the corner's team attacks.
 
-    A corner has a NaN run vector where no frame lies within 0.2 s of the start or of the end. ``init_frame_time``,
-    ``init_detected_share`` and ``target_detected_share`` say what the frames show; they stand for such a corner too.
+    The vector is NaN where no frame of the corner's match lies within 0.2 s of the start or of the end. With a
+    ``game_id`` in ``frames`` a missing id is of no match. The three marks before the vector say what the frames show.
 
     Examples
     --------
@@ -319,7 +331,7 @@ def compute_corner_run_encoding(
         from silly_kicks.corners import compute_corner_run_encoding
         encoding = compute_corner_run_encoding(windowed_corners, frames, model=run_zone_model)
     """
-    require_typed_ids("compute_corner_run_encoding", corners)  # FrameSnapshots reads the ids of the frames
+    require_typed_ids("compute_corner_run_encoding", corners, frames)
     run_cols = model.run_column_names()
     cols = [*CORNER_KEYS, *CORNER_ENCODING_MARKS, *run_cols]
     if corners.empty:
@@ -329,23 +341,19 @@ def compute_corner_run_encoding(
     needs = ~corners["corner_kind"].astype(str).isin(("short", "unclear")).to_numpy() & np.isfinite(periods)
     if "corner_source" in corners.columns:
         needs &= corners["corner_source"].astype(str).ne("sb360_event").to_numpy()
-    snapshots = FrameSnapshots(frames) if needs.any() else None  # one index per call (ADR-068), only when needed
+    snapshots_of = _snapshots_by_game(frames if needs.any() else pd.DataFrame())  # with no need, frames may be None
     has_t_init = "t_init" in corners.columns  # an absent column is no missing value: 4.153.0's KeyError below
     init_ts = float_values(corners["t_init"]) if has_t_init else np.full(len(corners), np.nan)
     target_ts = float_values(corners["t_target"])
     rows: list[dict] = []
     for i, (_, c) in enumerate(corners.iterrows()):
         row: dict = {"game_id": c["game_id"], "corner_id": int(c["corner_id"])}
-        skip = not needs[i]
-        if not (skip or has_t_init):
-            raise KeyError("t_init")
-        vec = (
-            None
-            if skip or snapshots is None
-            else _encode_one(c, snapshots, model, params, int(periods[i]), init_ts[i], target_ts[i])
-        )
-        marks = (np.nan, np.nan, np.nan)
-        if not skip and snapshots is not None:
+        vec, marks = None, (np.nan, np.nan, np.nan)
+        if needs[i]:
+            if not has_t_init:
+                raise KeyError("t_init")
+            snapshots = snapshots_of(c["game_id"])
+            vec = _encode_one(c, snapshots, model, params, int(periods[i]), init_ts[i], target_ts[i])
             first, second = (
                 snapshots.shown(int(periods[i]), t, c["attacking_team_id"]) for t in (init_ts[i], target_ts[i])
             )

@@ -25,6 +25,13 @@ def _model_class() -> type:
     return pmodel.PassCompletionModel
 
 
+def _training_rows(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
+    """The rows of one match that a fit reads (pure), with ``match_id`` as text in ``game_id``."""
+    rows = pmodel._pass_rows(actions)[["type_id", "result_id", "start_x", "start_y", "end_x", "end_y"]].copy()
+    rows.insert(0, "game_id", str(match_id))
+    return rows.reset_index(drop=True)
+
+
 def _predict(model, rows: pd.DataFrame) -> np.ndarray:
     return np.asarray(
         model.predict_completion(
@@ -83,6 +90,7 @@ class PassCompletionTraining:
     """What the pass-completion trainer reads from the library (the cycle 4 form: one record, module-level fields).
 
     Every callable field is a module-level function, so an instance pickles. ``model_class`` resolves when called.
+    ``training_rows(actions, match_id)`` gives the fit rows of one match.
     ``cross_val_metrics`` takes ``on_fold(k, n)``, called once per fold (the trainer prints a progress line).
 
     Examples
@@ -97,6 +105,7 @@ class PassCompletionTraining:
     name: str
     model_class: Callable[[], type]
     feature_names: tuple[str, ...]
+    training_rows: Callable[[pd.DataFrame, object], pd.DataFrame]
     cross_val_metrics: Callable[..., dict]
 
 
@@ -104,5 +113,6 @@ PASS_COMPLETION_TRAINING = PassCompletionTraining(
     name="pass_completion",
     model_class=_model_class,
     feature_names=tuple(FEATURE_NAMES),
+    training_rows=_training_rows,
     cross_val_metrics=_cross_val_metrics,
 )

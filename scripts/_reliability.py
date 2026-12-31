@@ -20,7 +20,9 @@ _COMPARABILITY_ICC_TOL = 0.20  # max cross-provider ICC spread for a KPI to be f
 
 
 def icc1(values: np.ndarray, groups: np.ndarray) -> float:
-    """One-way random-effects ICC(1): between-group / total variance. Pure numpy."""
+    """One-way random-effects ICC(1): between-group / total variance. Pure numpy.
+
+    A group of one value stays in; ``silly_kicks._group_metrics.icc_one_way`` drops it. Else the two are equal."""
     df = pd.DataFrame({"v": np.asarray(values, dtype="float64"), "g": groups}).dropna(subset=["v"])
     k = df["g"].nunique()
     n = len(df)

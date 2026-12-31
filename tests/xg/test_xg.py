@@ -157,10 +157,17 @@ def test_a_shot_with_no_defender_near_has_the_open_goal_and_the_largest_distance
 
 
 def test_a_shot_reads_the_players_of_its_own_game():
-    """The two games have the same period, time and frame id."""
+    """The two games have the same period, time and frame id. The rows of a fit take an index that repeats too."""
+    from silly_kicks.xg import prepare_xg_training_data
+
     frames = pd.concat([made_frame(KEEPER), made_frame((95.0, 34.0, True, True)).assign(game_id=2)], ignore_index=True)
-    f = xg_features(made_actions({}, {"game_id": 2}), frames)
-    assert f["keeper_line_distance"].tolist() == [1.0, 10.0]
+    actions = made_actions({}, {"type_id": "pass"}, {"game_id": 2, "result_id": "success"})
+    assert xg_features(actions, frames)["keeper_line_distance"].tolist() == [1.0, 10.0]
+    rows = prepare_xg_training_data(actions.set_axis([0, 1, 0]), frames)
+    assert rows[["keeper_line_distance", "game_id", "goal"]].to_numpy().tolist() == [[1.0, 1, False], [10.0, 2, True]]
+    none = prepare_xg_training_data(actions[actions["type_id"] == spadlconfig.actiontype_id["pass"]], frames)
+    assert len(none) == 0  # a match with no shot changes nothing in the rows of a fit
+    pd.testing.assert_frame_equal(pd.concat([rows, none], ignore_index=True), rows)
 
 
 @pytest.mark.parametrize(

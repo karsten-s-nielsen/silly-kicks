@@ -49,24 +49,22 @@ if TYPE_CHECKING:
 from scripts import _coordination_thresholds as thr
 
 # Sibling driver modules imported in package form so ``python -m scripts.validate_team_coordination`` resolves
-# them; tests import this driver and patch the names bound HERE (``corpus_source`` / ``match_tables`` / ...).
+# them; tests import this driver and patch the names bound HERE (``match_tables`` / ...).
 from scripts._coordination_corpus import (
     PARAMS_PROVENANCE_FIELDS,
     StageTimer,
     add_common_args,
     add_params_args,
     combine_workers,
-    corpus_source,
     corpus_visibility_label,
     expected_corpus,
+    list_matches,
     match_tables,
     params_resolver,
     read_artifact,
-    run_params_token,
+    run_pass,
     split_tables,
     table_pairs,
-    visibility_preflight,
-    write_worker_partial,
 )
 from scripts._coordination_hypotheses import evaluate_hypotheses, gated_pass
 from scripts._coordination_reliability import CONSTRUCT_KEY_COLS, build_constructs_report
@@ -309,36 +307,24 @@ def metrics_match(
 
 
 def _pass_metrics(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     params_for, params_src = params_resolver(args)
     timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=_timed(timer, lambda loaded: metrics_match(loaded, params_for=params_for, timer=timer)),
-            shard_root=dest / "metrics_shards",
-            token_inputs={
-                "pass": "metrics",
-                "n_surrogates": D3_N_SURROGATES,
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, params_for),  # M-4: the values the work consumes
-                **params_src,  # M-5: the artifact pair's digests in every token
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "metrics", res, prov, timer, tag=tag, extra=params_src)
-    return res
+    return run_pass(
+        args,
+        prov,
+        "metrics",
+        _timed(timer, lambda loaded: metrics_match(loaded, params_for=params_for, timer=timer)),
+        token={
+            "pass": "metrics",
+            "n_surrogates": D3_N_SURROGATES,
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+            **params_src,  # M-5: the artifact pair's digests in every token
+        },
+        params_for=params_for,
+        timer=timer,
+        extra=params_src,
+    )
 
 
 def stoppage_match(
@@ -392,38 +378,25 @@ def _stoppage_args(args):
 
 
 def _pass_stoppage(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     params_for, params_src = params_resolver(args)
-    stoppage_args = _stoppage_args(args)
     timer = StageTimer()
-    refs, load = corpus_source(stoppage_args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=_timed(timer, lambda loaded: stoppage_match(loaded, params_for=params_for, timer=timer)),
-            shard_root=dest / "stoppage_shards",
-            token_inputs={
-                "pass": "stoppage",
-                "modes": list(STOPPAGE_MODES),
-                "min_s": thr.STOPPAGE_LEG_MIN_S,
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, params_for),  # M-4 (every provider, one generation per run)
-                **params_src,  # M-5: the artifact pair's digests in every token
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "stoppage", res, prov, timer, tag=tag, extra=params_src)
-    return res
+    return run_pass(
+        _stoppage_args(args),
+        prov,
+        "stoppage",
+        _timed(timer, lambda loaded: stoppage_match(loaded, params_for=params_for, timer=timer)),
+        token={
+            "pass": "stoppage",
+            "modes": list(STOPPAGE_MODES),
+            "min_s": thr.STOPPAGE_LEG_MIN_S,
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+            **params_src,  # M-5: the artifact pair's digests in every token
+        },
+        params_for=params_for,
+        timer=timer,
+        extra=params_src,
+    )
 
 
 def _calibrated_width(args) -> float:
@@ -442,38 +415,25 @@ def _occlusion_args(args):
 
 
 def _pass_occlusion(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     width_m = _calibrated_width(args)
     params_for, params_src = params_resolver(args)  # the FINAL params, like every other D3 pass (review A-10)
-    occ_args = _occlusion_args(args)
     timer = StageTimer()
-    refs, load = corpus_source(occ_args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=_timed(timer, lambda loaded: occlusion_metrics(loaded, width_m, params=params_for(loaded.provider))),
-            shard_root=dest / "occlusion_shards",
-            token_inputs={
-                "pass": "occlusion",
-                "width_m": round(width_m, 4),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(occ_args, params_for),  # M-4: the values the work consumes
-                **params_src,  # M-5: the artifact pair's digests in every token
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "occlusion", res, prov, timer, tag=tag, extra={"width_m": width_m, **params_src})
-    return res
+    return run_pass(
+        _occlusion_args(args),
+        prov,
+        "occlusion",
+        _timed(timer, lambda loaded: occlusion_metrics(loaded, width_m, params=params_for(loaded.provider))),
+        token={
+            "pass": "occlusion",
+            "width_m": round(width_m, 4),
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+            **params_src,  # M-5: the artifact pair's digests in every token
+        },
+        params_for=params_for,
+        timer=timer,
+        extra={"width_m": width_m, **params_src},
+    )
 
 
 def _stage_timing(summaries: Mapping[str, dict]) -> dict:
@@ -612,12 +572,8 @@ def main() -> None:
 
     from scripts._provenance import git_provenance, require_clean_tree
 
-    if args.list_matches:
-        refs, _ = corpus_source(args)
-        print(json.dumps([list(r.key) for r in refs], indent=2))
+    if list_matches(args):
         return
-    if not args.out:
-        raise SystemExit("--out is required")
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
     {"metrics": _pass_metrics, "stoppage": _pass_stoppage, "occlusion": _pass_occlusion, "reduce": _reduce}[args.which](
         args, prov

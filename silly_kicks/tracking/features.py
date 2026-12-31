@@ -37,6 +37,7 @@ Spec: docs/superpowers/specs/2026-04-30-action-context-pr1-design.md (PR-S20)
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Literal
 
 from ._link_identity import require_links_bound
@@ -3508,6 +3509,25 @@ def _keeper_against(frame_data: pd.DataFrame, team_id):
     return None if seen is None else (rows.iloc[0]["player_id"], rows.iloc[0]["team_id"], not seen)
 
 
+def _slot_transformer(name: str, columns: list[str], at_actions: Callable, **options) -> list:
+    """One transformer for a VAEP model: ``at_actions``, the loop of the metric's ``add_*`` function, runs one time over
+    the actions of all game states, so the model and the enricher read the same values."""
+
+    def transformer(states, frames):
+        out, n = pd.DataFrame(index=states[0].index), len(states[0])
+        slots = range(3 if frames is None else len(states[:3]))
+        found = None if frames is None else at_actions(pd.concat(states[:3], ignore_index=True), frames, **options)[0]
+        for i in slots:
+            for col in columns:
+                values = np.nan if found is None else found[col].to_numpy(dtype="float64", na_value=np.nan)[n * i :][:n]
+                out[f"{col}_a{i}"] = values
+        return out
+
+    transformer._frame_aware = True  # type: ignore[attr-defined]
+    transformer.__name__ = name
+    return [transformer]
+
+
 def _gk_influence_at_actions(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -3576,7 +3596,7 @@ def _gk_influence_at_actions(
     _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
     frame_rows = LinkedFrameRows(actions, frames)  # the frame of the action's own game and period
 
-    # Cache: (game, period_id, frame_id, team_id) -> (GkInfluence, estimated) | None
+    # (game, period_id, frame_id, team_id) -> (GkInfluence, estimated) | None
     cache: dict[tuple, tuple[GkInfluence, bool] | None] = {}
 
     for i, (_idx, action_row) in enumerate(actions.iterrows()):
@@ -4031,9 +4051,7 @@ def gk_influence_xfns(
     With near_post + far_post: 8 values and the mark x 3 states = 27 columns. The mark is a number here: 1.0, 0.0 or
     missing.
 
-    The transformer precomputes compute_gk_influence per unique
-    (period_id, frame_id, team_id), avoiding redundant pitch control computation
-    across 3 game-state slots and repeated actions.
+    The values are the ones of ``add_gk_influence``.
 
     Parameters
     ----------
@@ -4069,150 +4087,152 @@ def gk_influence_xfns(
         xfns = tracking_default_xfns + gk_influence_xfns(xt)
         X = compute_features(actions, xfns=xfns, frames=frames)
     """
-    from . import _gk_influence as _gk_mod
+    columns = ["gk_pitch_control_share_weighted", "gk_reachable_area_m2"]
+    for zone in zone_names or ["six_yard_box"]:
+        columns += [f"gk_closing_time_min_s__{zone}", f"gk_closing_time_mean_s__{zone}"]
 
-    resolved_zone_names = zone_names if zone_names is not None else ["six_yard_box"]
-
-    col_names = [
-        "gk_pitch_control_share_weighted",
-        "gk_reachable_area_m2",
-    ]
-    for zn in resolved_zone_names:
-        col_names.append(f"gk_closing_time_min_s__{zn}")
-        col_names.append(f"gk_closing_time_mean_s__{zn}")
-    mark_name = "gk_influence_reads_estimate"
-
-    def _gk_influence_transformer(states, frames):
-        """Multi-column GK influence xfn with frame precomputation cache."""
-        out = pd.DataFrame(index=states[0].index)
-
-        if frames is None:
-            for i in range(3):
-                for col in [*col_names, mark_name]:
-                    out[f"{col}_a{i}"] = np.nan
-            return out
-
-        # ADR-063: same contract as add_gk_influence -- zero-fill a declared-velocity-less frame
-        # set ONCE here and raise LOUD on a forgotten derive_velocities() before the per-frame
-        # loop, so the raise is not swallowed by _get_gi's degrade-to-NaN handler. (Tier-2 is
-        # suppressed inside compute_gk_influence, so no transformer-level suppression is needed.)
-        from ._velocity_availability import zero_velocity_if_unavailable
-
-        frames = zero_velocity_if_unavailable(frames, method=method)
-
-        # Shared cache across all 3 slots: (period_id, frame_id, team_id) -> (GkInfluence, estimated)
-        cache: dict[tuple, tuple[_gk_mod.GkInfluence, bool] | None] = {}
-        # ONCE per match, from the FULL frames: the seam's quantity is the MEAN GK x per
-        # (game, period, team), and a per-frame map is a different estimator.
-        _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
-        # frames indexed once on (game, period_id, frame_id): a slot row gives its own key (W9.4)
-        frame_rows = LinkedFrameRows(states[0], frames)
-
-        def _get_gi(game_id, period_id, frame_id_int, team_id):
-            key = (*frame_rows.key(game_id, period_id, frame_id_int), team_id)
-            if key in cache:
-                return cache[key]
-
-            frame_data = frame_rows.at(game_id, period_id, frame_id_int)
-            if frame_data.empty:
-                cache[key] = None
-                return None
-
-            keeper = _keeper_against(frame_data, team_id)
-            if keeper is None:
-                cache[key] = None
-                return None
-            gk_pid, gk_team, estimated = keeper
-            goal_x = _goal_map.get(*frame_key(frame_data, "_gk_influence_transformer"), gk_team, allow_guess=True)
-            if goal_x is None:
-                # `_get_gi` RETURNS a cached value, it does not loop -- and a cached None is
-                # exactly how this function already reports "no influence for this key".
-                cache[key] = None
-                return None
-
-            # Resolve ball_y from frame
-            ball_rows = frame_data[_flag(frame_data["is_ball"])]
-            ball_y = float(ball_rows.iloc[0]["y"]) if not ball_rows.empty and pd.notna(ball_rows.iloc[0]["y"]) else 34.0
-
-            # Build zones per-action with resolved goal_x + ball_y
-            action_zones = [
-                getattr(_gk_mod.Zone, zn)(goal_x, ball_y=ball_y)
-                if zn in ("near_post", "far_post")
-                else getattr(_gk_mod.Zone, zn)(goal_x)
-                for zn in resolved_zone_names
-            ]
-
-            try:
-                gi = _gk_mod.compute_gk_influence(
-                    frame_data,
-                    attacking_team_id=team_id,
-                    gk_player_id=gk_pid,
-                    xt=xt,
-                    goal_map=_goal_map,
-                    method=method,
-                    zones=action_zones,
-                    tau_seconds=tau_seconds,
-                    pitch_control_cache=pitch_control_cache,
-                )
-            except GoalEndUnresolvedError:
-                # Policy at the EDGE (ADR-055), same rule as `_gk_influence_at_actions`: an
-                # unresolvable end is a documented NaN, not a failure, so it does not warn.
-                gi = None
-            except (ValueError, KeyError) as exc:
-                _warnings.warn(
-                    f"compute_gk_influence failed for frame {frame_id_int}: {exc}",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                gi = None
-
-            cache[key] = None if gi is None else (gi, estimated)
-            return cache[key]
-
-        # C-1 fix: link_actions_to_frames per-slot (each slot has different action_ids)
-        for i, slot in enumerate(states[:3]):
-            slot_results = {col: np.full(len(slot), np.nan) for col in col_names}
-            mark = np.full(len(slot), np.nan)
-
-            # Dup-action_id-safe frame-id resolution by position (ADR: frame-aware xfns
-            # resolve frame_id by position, never .at on a non-unique action_id).
-            fid_by_pos = _kernels.resolve_frame_ids_by_position(slot, frames)
-
-            for j, (_idx, row) in enumerate(slot.iterrows()):
-                tid = row["team_id"]
-                if pd.isna(tid) or np.isnan(fid_by_pos[j]):
-                    continue
-
-                pid = int(row["period_id"])
-                fid = int(fid_by_pos[j])
-
-                cached = _get_gi(row.get("game_id"), pid, fid, tid)
-                if cached is None:
-                    continue
-                gi, mark[j] = cached
-
-                slot_results["gk_pitch_control_share_weighted"][j] = gi.pitch_control_share_weighted
-                slot_results["gk_reachable_area_m2"][j] = gi.reachable_area_m2
-                for zn, zct in gi.closing_times.items():
-                    if f"gk_closing_time_min_s__{zn}" in slot_results:
-                        slot_results[f"gk_closing_time_min_s__{zn}"][j] = zct.min_s
-                        slot_results[f"gk_closing_time_mean_s__{zn}"][j] = zct.mean_s
-
-            for col in col_names:
-                out[f"{col}_a{i}"] = slot_results[col]
-            no_value = np.isnan(list(slot_results.values())).all(axis=0)
-            out[f"{mark_name}_a{i}"] = np.where(no_value, np.nan, mark)
-
-        return out
-
-    _gk_influence_transformer._frame_aware = True  # type: ignore[attr-defined]
-    _gk_influence_transformer.__name__ = "gk_influence"
-    return [_gk_influence_transformer]
+    return _slot_transformer(
+        "gk_influence",
+        [*columns, "gk_influence_reads_estimate"],
+        _gk_influence_at_actions,
+        xt=xt,
+        goal_map=goal_map,
+        method=method,
+        zone_names=zone_names,
+        tau_seconds=tau_seconds,
+        pitch_control_cache=pitch_control_cache,
+    )
 
 
 # ---------------------------------------------------------------------------
 # PR-S36 -- TF-30: Cover shadows — lane control + blocking score
 # ---------------------------------------------------------------------------
+
+
+def _cover_shadows_at_actions(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    xt: ExpectedThreat,
+    *,
+    links: pd.DataFrame | None,
+    goal_map: GoalMap | None,
+    decision_rule: Literal["any", "majority", "all"],
+    detailed: bool,
+    method: Literal["spearman", "fernandez_bornn", "voronoi"],
+    pitch_control_cache: PitchControlCache | None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The cover shadow columns of each action, and its frame pointers."""
+    from . import _cover_shadows as _cs_mod
+    from ._velocity_availability import zero_velocity_if_unavailable
+    from .pitch_control import PitchControlCache as _PitchControlCache
+
+    # ADR-063 edge: declared-velocity-less frames get the zero-velocity model (zero-filled ONCE
+    # here); a forgotten derive_velocities() raises LOUD before the per-action loop -- UNIFORMLY,
+    # matching the gk/player kernel edges. Without it, a fully-unlinkable match would reach no
+    # per-frame compute and return all-NaN silently on the caller bug instead of raising.
+    frames = zero_velocity_if_unavailable(frames, method=method)
+
+    # ONCE per match, from the FULL frames -- never per action, and never per frame.
+    _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
+
+    # One cache across all actions + the per-defender counterfactual loop so the
+    # canonical surface for a frame is computed once (TF-7 shared surface). A
+    # caller-supplied cache extends reuse across feature families.
+    surfaces = pitch_control_cache if pitch_control_cache is not None else _PitchControlCache()
+    cache: dict[tuple, _cs_mod._CoverShadowDict | None] = {}  # by game, period, frame, team and place of the passer
+
+    n = len(actions)
+    col_n_blocked = np.full(n, pd.NA, dtype="object")
+    col_n_potential = np.full(n, pd.NA, dtype="object")
+    col_bs = np.full(n, np.nan)
+    col_btf = np.full(n, np.nan)
+    col_max_def = np.full(n, np.nan)
+    # object, not a numeric dtype: player ids may be strings on kloppy-family providers, and the
+    # "no attribution" sentinel is None rather than a numeric fill.
+    col_max_def_pid = np.full(n, None, dtype="object")
+
+    if links is not None:
+        pointers = links
+    else:
+        pointers, _ = link_actions_to_frames(actions, frames)
+    link_frame_id = pointers_by_action_row(actions, pointers)["frame_id"]  # by action ROW (W9.4)
+    frame_rows = LinkedFrameRows(actions, frames)  # the frame of the action's own game and period
+
+    # ADR-028 (RC1): `start_x`/`start_y` are ACTION-LTR, while every position `passer_xy` is
+    # compared against below -- defenders, receivers, the ball -- is FRAME-LTR. Reproject the
+    # PASSER into frame coords, not the frame into action-LTR: everything downstream of this
+    # tuple is frame-convention, and the one place that steps out to action-LTR (the xT lookup
+    # at `_cover_shadows.py:1164`) already reprojects itself. Computed ONCE per call.
+    # Nullable: <NA> marks an action whose direction the frames do not resolve.
+    _flip = acting_team_attacks_rtl(actions, frames)
+
+    for j, (_idx, row) in enumerate(actions.iterrows()):
+        tid = row["team_id"]
+        if pd.isna(tid):
+            continue
+        if pd.isna(_flip.iloc[j]):
+            # Unresolved direction -> NaN row, the same outcome this loop already gives an
+            # unresolvable goal end (see the GoalEndUnresolvedError handler below). The passer
+            # is the ANCHOR every shadow is measured from, so placing it in the wrong convention
+            # does not degrade the numbers -- it moves the anchor up to a full pitch length.
+            continue
+        fid_raw = link_frame_id.iat[j]
+        if pd.isna(fid_raw):
+            continue
+
+        fid = int(float(fid_raw))  # type: ignore[arg-type]
+
+        frame_data = frame_rows.get(j, fid)
+        if frame_data.empty:
+            continue
+
+        passer_xy = (float(row["start_x"]), float(row["start_y"]))
+        if _flip.iloc[j]:
+            passer_xy = (FIELD_LENGTH - passer_xy[0], FIELD_WIDTH - passer_xy[1])
+
+        key = (*frame_rows.key(row.get("game_id"), row["period_id"], fid), tid, passer_xy)
+        try:
+            if key not in cache:
+                cache[key] = _cs_mod._compute_cover_shadow_dict(
+                    frame_data,
+                    passer_xy,
+                    tid,
+                    xt,
+                    goal_map=_goal_map,
+                    decision_rule=decision_rule,
+                    detailed=detailed,
+                    method=method,
+                    pitch_control_cache=surfaces,
+                )
+            cs = cache[key]
+        except GoalEndUnresolvedError:
+            # Policy at the EDGE (ADR-055): the per-frame function REFUSES an unresolvable
+            # end and this aggregator turns the refusal into a NaN row. `LaneControlResult`
+            # carries three bools and there is no NaN bool, which is why the decision lives
+            # here rather than in a sentinel return value.
+            continue
+        if cs is None:
+            continue
+
+        col_n_blocked[j] = cs["n_blocked_receivers"]
+        col_n_potential[j] = cs["n_potential_receivers"]
+        col_bs[j] = cs["blocking_score"]
+        col_btf[j] = cs["blocked_threat_fraction"]
+        col_max_def[j] = cs["max_single_defender_blocking_score"]
+        col_max_def_pid[j] = cs["max_single_defender_player_id"]
+
+    out = pd.DataFrame(index=actions.index)
+    out["n_blocked_receivers"] = pd.array(col_n_blocked, dtype="Int64")
+    out["n_potential_receivers"] = pd.array(col_n_potential, dtype="Int64")
+    out["blocking_score"] = col_bs
+    out["blocked_threat_fraction"] = col_btf
+    out["max_single_defender_blocking_score"] = col_max_def
+    # Restore the FRAMES dtype (shared rule -- see restore_id_dtype). The values come from
+    # `frames["player_id"]` via `lane_blocker_ids`, NOT from `actions`; the two may legitimately
+    # disagree (ADR-019), and restoring the actions dtype would feed e.g. string frame ids into a
+    # numeric target. Precedents: _ball_carrier.py, _gk_resolve.py.
+    out["max_single_defender_player_id"] = restore_id_dtype(col_max_def_pid, frames["player_id"].dtype)
+    return out, pointers
 
 
 @nan_safe_enrichment
@@ -4276,112 +4296,20 @@ def add_cover_shadows(
     See NOTICE for full bibliographic citations.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    from . import _cover_shadows as _cs_mod
-    from ._velocity_availability import zero_velocity_if_unavailable
-    from .pitch_control import PitchControlCache as _PitchControlCache
-
-    # ADR-063 edge: declared-velocity-less frames get the zero-velocity model (zero-filled ONCE
-    # here); a forgotten derive_velocities() raises LOUD before the per-action loop -- UNIFORMLY,
-    # matching the gk/player kernel edges. Without it, a fully-unlinkable match would reach no
-    # per-frame compute and return all-NaN silently on the caller bug instead of raising.
-    frames = zero_velocity_if_unavailable(frames, method=method)
-
-    # ONCE per match, from the FULL frames -- never per action, and never per frame.
-    _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
-
-    # One cache across all actions + the per-defender counterfactual loop so the
-    # canonical surface for a frame is computed once (TF-7 shared surface). A
-    # caller-supplied cache extends reuse across feature families.
-    cache = pitch_control_cache if pitch_control_cache is not None else _PitchControlCache()
-
+    values, pointers = _cover_shadows_at_actions(
+        actions,
+        frames,
+        xt,
+        links=links,
+        goal_map=goal_map,
+        decision_rule=decision_rule,
+        detailed=detailed,
+        method=method,
+        pitch_control_cache=pitch_control_cache,
+    )
     out = actions.copy()
-    n = len(actions)
-    col_n_blocked = np.full(n, pd.NA, dtype="object")
-    col_n_potential = np.full(n, pd.NA, dtype="object")
-    col_bs = np.full(n, np.nan)
-    col_btf = np.full(n, np.nan)
-    col_max_def = np.full(n, np.nan)
-    # object, not a numeric dtype: player ids may be strings on kloppy-family providers, and the
-    # "no attribution" sentinel is None rather than a numeric fill.
-    col_max_def_pid = np.full(n, None, dtype="object")
-
-    if links is not None:
-        pointers = links
-    else:
-        pointers, _ = link_actions_to_frames(actions, frames)
-    link_frame_id = pointers_by_action_row(actions, pointers)["frame_id"]  # by action ROW (W9.4)
-    frame_rows = LinkedFrameRows(actions, frames)  # the frame of the action's own game and period
-
-    # ADR-028 (RC1): `start_x`/`start_y` are ACTION-LTR, while every position `passer_xy` is
-    # compared against below -- defenders, receivers, the ball -- is FRAME-LTR. Reproject the
-    # PASSER into frame coords, not the frame into action-LTR: everything downstream of this
-    # tuple is frame-convention, and the one place that steps out to action-LTR (the xT lookup
-    # at `_cover_shadows.py:1164`) already reprojects itself. Computed ONCE per call.
-    # Nullable: <NA> marks an action whose direction the frames do not resolve.
-    _flip = acting_team_attacks_rtl(actions, frames)
-
-    for j, (_idx, row) in enumerate(actions.iterrows()):
-        tid = row["team_id"]
-        if pd.isna(tid):
-            continue
-        if pd.isna(_flip.iloc[j]):
-            # Unresolved direction -> NaN row, the same outcome this loop already gives an
-            # unresolvable goal end (see the GoalEndUnresolvedError handler below). The passer
-            # is the ANCHOR every shadow is measured from, so placing it in the wrong convention
-            # does not degrade the numbers -- it moves the anchor up to a full pitch length.
-            continue
-        fid_raw = link_frame_id.iat[j]
-        if pd.isna(fid_raw):
-            continue
-
-        fid = int(float(fid_raw))  # type: ignore[arg-type]
-
-        frame_data = frame_rows.get(j, fid)
-        if frame_data.empty:
-            continue
-
-        passer_xy = (float(row["start_x"]), float(row["start_y"]))
-        if _flip.iloc[j]:
-            passer_xy = (FIELD_LENGTH - passer_xy[0], FIELD_WIDTH - passer_xy[1])
-
-        try:
-            cs = _cs_mod._compute_cover_shadow_dict(
-                frame_data,
-                passer_xy,
-                tid,
-                xt,
-                goal_map=_goal_map,
-                decision_rule=decision_rule,
-                detailed=detailed,
-                method=method,
-                pitch_control_cache=cache,
-            )
-        except GoalEndUnresolvedError:
-            # Policy at the EDGE (ADR-055): the per-frame function REFUSES an unresolvable
-            # end and this aggregator turns the refusal into a NaN row. `LaneControlResult`
-            # carries three bools and there is no NaN bool, which is why the decision lives
-            # here rather than in a sentinel return value.
-            continue
-        if cs is None:
-            continue
-
-        col_n_blocked[j] = cs["n_blocked_receivers"]
-        col_n_potential[j] = cs["n_potential_receivers"]
-        col_bs[j] = cs["blocking_score"]
-        col_btf[j] = cs["blocked_threat_fraction"]
-        col_max_def[j] = cs["max_single_defender_blocking_score"]
-        col_max_def_pid[j] = cs["max_single_defender_player_id"]
-
-    out["n_blocked_receivers"] = pd.array(col_n_blocked, dtype="Int64")
-    out["n_potential_receivers"] = pd.array(col_n_potential, dtype="Int64")
-    out["blocking_score"] = col_bs
-    out["blocked_threat_fraction"] = col_btf
-    out["max_single_defender_blocking_score"] = col_max_def
-    # Restore the FRAMES dtype (shared rule -- see restore_id_dtype). The values come from
-    # `frames["player_id"]` via `lane_blocker_ids`, NOT from `actions`; the two may legitimately
-    # disagree (ADR-019), and restoring the actions dtype would feed e.g. string frame ids into a
-    # numeric target. Precedents: _ball_carrier.py, _gk_resolve.py.
-    out["max_single_defender_player_id"] = restore_id_dtype(col_max_def_pid, frames["player_id"].dtype)
+    for column in values.columns:
+        out[column] = values[column]
 
     # Provenance columns
     provenance_cols = [
@@ -4408,8 +4336,7 @@ def cover_shadow_xfns(
 ) -> list:
     """Factory returning a list with one FrameAwareTransformer for cover shadows.
 
-    5 columns x 3 game states = 15 VAEP columns. Frame-precomputation cache
-    keyed on (period_id, frame_id, team_id, rounded_passer_xy).
+    5 columns x 3 game states = 15 VAEP columns, with the values of ``add_cover_shadows``.
 
     ``pitch_control_cache`` (TF-7): pass one shared :class:`PitchControlCache` to
     every pitch-control-consuming ``*_xfns`` in a VAEP pass to compute each canonical
@@ -4441,122 +4368,20 @@ def cover_shadow_xfns(
         xfns = tracking_default_xfns + cover_shadow_xfns(xt)
         X = compute_features(actions, xfns=xfns, frames=frames)
     """
-    from . import _cover_shadows as _cs_mod
+    from ._cover_shadows import _CS_COL_NAMES
 
-    col_names = _cs_mod._CS_COL_NAMES
-
-    def _cover_shadow_transformer(states, frames):
-        """Multi-column cover shadow xfn with frame precomputation cache."""
-        import warnings as _warnings
-
-        out = pd.DataFrame(index=states[0].index)
-
-        if frames is None:
-            for i in range(3):
-                for col in col_names:
-                    out[f"{col}_a{i}"] = np.nan
-            return out
-
-        # ADR-063: same contract as add_cover_shadows -- zero-fill a declared-velocity-less frame
-        # set ONCE here and raise LOUD on a forgotten derive_velocities() before the per-frame
-        # loop, so the raise is not swallowed by _get_cs's degrade-to-NaN handler.
-        from ._velocity_availability import zero_velocity_if_unavailable
-
-        frames = zero_velocity_if_unavailable(frames, method=method)
-
-        cache: dict[tuple, _cs_mod._CoverShadowDict | None] = {}
-        # ONCE per match, from the FULL frames -- see `add_cover_shadows`.
-        _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
-        # frames indexed once on (game, period_id, frame_id): a slot row gives its own key (W9.4)
-        frame_rows = LinkedFrameRows(states[0], frames)
-
-        def _get_cs(game_id, period_id, frame_id_int, team_id, passer_xy):
-            passer_key = (round(passer_xy[0], 0), round(passer_xy[1], 0))
-            key = (*frame_rows.key(game_id, period_id, frame_id_int), team_id, passer_key)
-            if key in cache:
-                return cache[key]
-
-            frame_data = frame_rows.at(game_id, period_id, frame_id_int)
-            if frame_data.empty:
-                cache[key] = None
-                return None
-
-            try:
-                result_dict = _cs_mod._compute_cover_shadow_dict(
-                    frame_data,
-                    passer_xy,
-                    team_id,
-                    xt,
-                    goal_map=_goal_map,
-                    decision_rule=decision_rule,
-                    detailed=detailed,
-                    method=method,
-                    pitch_control_cache=pitch_control_cache,
-                )
-                cache[key] = result_dict
-                return result_dict
-
-            except GoalEndUnresolvedError:
-                # Policy at the EDGE (ADR-055), same rule as `add_cover_shadows`: an
-                # unresolvable end is a documented NaN, not a failure, so it does not warn.
-                cache[key] = None
-                return None
-            except (ValueError, KeyError) as exc:
-                _warnings.warn(
-                    f"cover_shadow computation failed for frame {frame_id_int}: {exc}",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                cache[key] = None
-                return None
-
-        for i, slot in enumerate(states[:3]):
-            slot_results = {col: np.full(len(slot), np.nan) for col in col_names}
-            # Dup-action_id-safe frame-id resolution by position (ADR: frame-aware xfns
-            # resolve frame_id by position, never .at on a non-unique action_id).
-            fid_by_pos = _kernels.resolve_frame_ids_by_position(slot, frames)
-            # ADR-028 (RC1), per SLOT: each gamestate slot is its own action frame, so the flip
-            # is resolved against that slot rather than the a0 slot.
-            slot_flip = acting_team_attacks_rtl(slot, frames)
-
-            for j, (_idx, row) in enumerate(slot.iterrows()):
-                tid = row["team_id"]
-                if pd.isna(tid) or np.isnan(fid_by_pos[j]):
-                    continue
-                if pd.isna(slot_flip.iloc[j]):
-                    # Unresolved direction -> this slot's row stays NaN (slot_results is
-                    # NaN-initialised), matching the unlinked-frame route just above. The passer
-                    # is the cache KEY as well as the anchor, so a guessed convention would also
-                    # serve a home-oriented surface to an away action.
-                    continue
-
-                pid = int(row["period_id"])
-                fid = int(fid_by_pos[j])
-                passer_xy = (
-                    float(row["start_x"]),
-                    float(row["start_y"]),
-                )
-                if slot_flip.iloc[j]:
-                    passer_xy = (FIELD_LENGTH - passer_xy[0], FIELD_WIDTH - passer_xy[1])
-
-                # NOTE: `_get_cs` rounds `passer_xy` INTO its cache key, so the reprojection must
-                # happen BEFORE this call. Reprojecting after would serve a home-oriented surface
-                # to an away action while looking correct at the call site.
-                cs = _get_cs(row.get("game_id"), pid, fid, tid, passer_xy)
-                if cs is None:
-                    continue
-
-                for col in col_names:
-                    slot_results[col][j] = cs[col]
-
-            for col in col_names:
-                out[f"{col}_a{i}"] = slot_results[col]
-
-        return out
-
-    _cover_shadow_transformer._frame_aware = True  # type: ignore[attr-defined]
-    _cover_shadow_transformer.__name__ = "cover_shadows"
-    return [_cover_shadow_transformer]
+    return _slot_transformer(
+        "cover_shadows",
+        _CS_COL_NAMES,
+        _cover_shadows_at_actions,
+        xt=xt,
+        links=None,
+        goal_map=goal_map,
+        decision_rule=decision_rule,
+        detailed=detailed,
+        method=method,
+        pitch_control_cache=pitch_control_cache,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -4567,9 +4392,8 @@ def cover_shadow_xfns(
 def _aggregate_player_influence(pi_dict: dict, player_team_lookup: dict, actor_team, actor_pid) -> dict[str, float]:
     """The 7 player-influence columns of one action from the per-player values of its frame.
 
-    The one aggregation of ``add_player_influence`` and ``player_influence_xfns`` (the two
-    copies became one). A plain ``+=`` keeps a missing per-player value (ADR-143 point 7): one NaN player makes the sums
-    that read it NaN, never a sum over the other players. A player with no team in the lookup is skipped, as before.
+    A plain ``+=`` keeps a missing per-player value (ADR-143 point 7): one NaN player makes the sums that read it NaN,
+    never a sum over the other players. A player with no team in the lookup is skipped, as before.
     """
     team_xt = 0.0
     opp_xt = 0.0
@@ -4615,7 +4439,7 @@ def _player_influence_at_actions(
     Cache key: (period_id, frame_id, attacking_team_id). Returns
     (result_df, pointers).
     """
-    from ._player_influence import PlayerInfluence, compute_player_influence
+    from ._player_influence import compute_player_influence
 
     col_names = [
         "actor_reachable_area_m2",
@@ -4661,11 +4485,8 @@ def _player_influence_at_actions(
     link_frame_id = pointers_by_action_row(actions, pointers)["frame_id"]  # by action ROW (W9.4)
     frame_rows = LinkedFrameRows(actions, frames)  # the frame of the action's own game and period
 
-    # Cache: (game, period_id, frame_id, attacking_team_id) -> dict | None
-    cache: dict[tuple, dict[int | str, PlayerInfluence] | None] = {}
-
-    # Build player -> team_id lookup from PC surface (populated on first call)
-    player_team_lookup: dict[int | str, int | str] = {}
+    # (game, period_id, frame_id, attacking_team_id) -> (influence by player, team by player) | None
+    cache: dict[tuple, tuple[dict, dict] | None] = {}
 
     # Pre-compute column indices for .iat[] (list.index returns plain int)
     _cols = list(result.columns)
@@ -4727,22 +4548,16 @@ def _player_influence_at_actions(
                 )
                 pi_dict = None
 
-            cache[cache_key] = pi_dict
+            outfield = frame_data[~_flag(frame_data["is_ball"]) & ~_flag(frame_data["is_goalkeeper"])]
+            teams = dict(zip(outfield["player_id"], outfield["team_id"], strict=True))
+            cache[cache_key] = None if pi_dict is None else (pi_dict, teams)
 
-            # Populate player->team lookup from frame data
-            if pi_dict is not None:
-                outfield = frame_data[~_flag(frame_data["is_ball"]) & ~_flag(frame_data["is_goalkeeper"])]
-                for _, prow in outfield.iterrows():
-                    p_id = prow["player_id"]
-                    if p_id not in player_team_lookup:
-                        player_team_lookup[p_id] = prow["team_id"]
-
-        pi_dict = cache[cache_key]
-        if pi_dict is None:
+        found = cache[cache_key]
+        if found is None:
             continue
+        pi_dict, teams = found
 
-        # Aggregate per-team (one helper for both readers)
-        agg = _aggregate_player_influence(pi_dict, player_team_lookup, tid, actor_pid)
+        agg = _aggregate_player_influence(pi_dict, teams, tid, actor_pid)
         result.iat[i, _ci_actor] = agg["actor_reachable_area_m2"]
         result.iat[i, _ci_xt_team] = agg["off_ball_xt_team"]
         result.iat[i, _ci_xt_opp] = agg["off_ball_xt_opponent"]
@@ -5029,7 +4844,7 @@ def player_influence_xfns(
 ) -> list:
     """Factory returning a FrameAwareTransformer for player influence.
 
-    Emits 7 columns x 3 gamestate slots = 21 VAEP columns.
+    Emits 7 columns x 3 gamestate slots = 21 VAEP columns, with the values of ``add_player_influence``.
 
     ``pitch_control_cache`` (TF-7): pass one shared :class:`PitchControlCache` to
     every pitch-control-consuming ``*_xfns`` in a VAEP pass to compute each canonical
@@ -5043,8 +4858,6 @@ def player_influence_xfns(
         xfns = tracking_default_xfns + player_influence_xfns(xt)
         X = compute_features(actions, xfns=xfns, frames=frames)
     """
-    from ._player_influence import PlayerInfluence, compute_player_influence
-
     col_names = [
         "actor_reachable_area_m2",
         "off_ball_xt_team",
@@ -5055,140 +4868,15 @@ def player_influence_xfns(
         "reachable_area_diff",
     ]
 
-    def _player_influence_transformer(states, frames):
-        """Multi-column player influence xfn with frame precomputation cache."""
-        out = pd.DataFrame(index=states[0].index)
-
-        if frames is None:
-            for i in range(3):
-                for col in col_names:
-                    out[f"{col}_a{i}"] = np.nan
-            return out
-
-        # ADR-063: same contract as add_player_influence -- zero-fill a declared-velocity-less
-        # frame set ONCE here and raise LOUD on a forgotten derive_velocities() before the
-        # per-frame loop (so _get_pi's degrade-to-NaN handler does not swallow it). Tier-2 is
-        # suppressed at the ASSEMBLY below, mirroring _player_influence_at_actions.
-        from ._velocity_availability import velocity_unavailable_by_design, zero_velocity_if_unavailable
-
-        frames = zero_velocity_if_unavailable(frames, method=method)
-        _velocity_less = velocity_unavailable_by_design(frames)
-
-        # Direction keyed the SAME WAY the cache is keyed. Attacking direction is a property of
-        # (game, period, team), not of the action, so it is slot-INVARIANT -- which is precisely
-        # why the `(period, frame, team)` cache below can be shared across all three slots. A
-        # per-action lookup would have been both redundant and inconsistent with that key: two
-        # slots hitting one cache entry could otherwise disagree about the flip.
-        #
-        # POLICY, written rather than inherited (ADR-055 amendment, 4.80.0): the helper now
-        # returns <NA> for an unresolvable direction. Here that resolves to "do not flip", because
-        # an xfn matrix must stay numeric -- and a row whose direction is unresolvable already
-        # yields NaN influence downstream, since `_get_pi` cannot resolve a frame for it either.
-        _slot0 = states[0]
-        _flip_series = acting_team_attacks_rtl(_slot0, frames).fillna(False)
-        _flip_by_period_team: dict[tuple, bool] = {}
-        for _pid, _tid, _fl in zip(
-            _slot0["period_id"], _slot0["team_id"], _flip_series.to_numpy(dtype=bool), strict=False
-        ):
-            if not pd.isna(_tid):
-                _flip_by_period_team[(int(_pid), canonical_id(_tid))] = bool(_fl)
-
-        # Shared cache across all 3 slots
-        cache: dict[tuple, dict[int | str, PlayerInfluence] | None] = {}
-        # frames indexed once on (game, period_id, frame_id): a slot row gives its own key (W9.4)
-        frame_rows = LinkedFrameRows(states[0], frames)
-        player_team_lookup: dict[int | str, int | str] = {}
-
-        def _get_pi(game_id, period_id, frame_id_int, team_id):
-            key = (*frame_rows.key(game_id, period_id, frame_id_int), team_id)
-            if key in cache:
-                return cache[key]
-
-            frame_data = frame_rows.at(game_id, period_id, frame_id_int)
-            if frame_data.empty:
-                cache[key] = None
-                return None
-
-            try:
-                pi_dict = compute_player_influence(
-                    frame_data,
-                    xt,
-                    attacking_team_id=team_id,
-                    attacks_rtl=_flip_by_period_team.get((int(period_id), canonical_id(team_id)), False),
-                    method=method,
-                    tau_seconds=tau_seconds,
-                    pitch_control_cache=pitch_control_cache,
-                )
-            except (ValueError, KeyError) as exc:
-                _warnings.warn(
-                    f"compute_player_influence failed for frame {frame_id_int}: {exc}",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                pi_dict = None
-
-            cache[key] = pi_dict
-
-            # Populate player->team lookup
-            if pi_dict is not None:
-                outfield = frame_data[~_flag(frame_data["is_ball"]) & ~_flag(frame_data["is_goalkeeper"])]
-                for _, prow in outfield.iterrows():
-                    p_id = prow["player_id"]
-                    if p_id not in player_team_lookup:
-                        player_team_lookup[p_id] = prow["team_id"]
-
-            return pi_dict
-
-        def _aggregate(pi_dict, actor_team, actor_pid):
-            """Aggregate per-player values into 7-column dict."""
-            if pi_dict is None:
-                return {col: np.nan for col in col_names}
-            return _aggregate_player_influence(pi_dict, player_team_lookup, actor_team, actor_pid)
-
-        for i, slot in enumerate(states[:3]):
-            slot_results = {col: np.full(len(slot), np.nan) for col in col_names}
-
-            # Dup-action_id-safe frame-id resolution by position (ADR: frame-aware xfns
-            # resolve frame_id by position, never .at on a non-unique action_id).
-            fid_by_pos = _kernels.resolve_frame_ids_by_position(slot, frames)
-
-            for j, (_idx, row) in enumerate(slot.iterrows()):
-                tid = row["team_id"]
-                if pd.isna(tid) or np.isnan(fid_by_pos[j]):
-                    continue
-
-                period = int(row["period_id"])
-                fid = int(fid_by_pos[j])
-                actor_pid = row["player_id"]
-
-                pi_dict = _get_pi(row.get("game_id"), period, fid, tid)
-                agg = _aggregate(pi_dict, tid, actor_pid)
-                for col in col_names:
-                    slot_results[col][j] = agg[col]
-
-            for col in col_names:
-                out[f"{col}_a{i}"] = slot_results[col]
-
-        # Tier-2 SUPPRESSION (ADR-063 PREFERRED D1), mirroring _player_influence_at_actions: on a
-        # declared-velocity-less frame set the reachable-area columns are withheld as NaN across all
-        # three slots. `actor_reachable_area_m2` initialises to 0.0 and stays 0.0 for a GK actor, so
-        # the per-player NaN from compute_player_influence does not reach it -- hence the ASSEMBLY.
-        if _velocity_less:
-            _tier2_cols = (
-                "actor_reachable_area_m2",
-                "reachable_area_team",
-                "reachable_area_opponent",
-                "reachable_area_diff",
-            )
-            for _i in range(3):
-                for _c in _tier2_cols:
-                    out[f"{_c}_a{_i}"] = np.nan
-
-        return out
-
-    _player_influence_transformer._frame_aware = True  # type: ignore[attr-defined]
-    _player_influence_transformer.__name__ = "player_influence"
-    return [_player_influence_transformer]
+    return _slot_transformer(
+        "player_influence",
+        col_names,
+        _player_influence_at_actions,
+        xt=xt,
+        method=method,
+        tau_seconds=tau_seconds,
+        pitch_control_cache=pitch_control_cache,
+    )
 
 
 # ---------------------------------------------------------------------------

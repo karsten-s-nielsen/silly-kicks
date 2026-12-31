@@ -164,7 +164,9 @@ def test_numerics_match_runs_both_legs_and_finds_no_flip(monkeypatch):
 def test_map_and_reduce_write_the_aggregate_verdict(tmp_path, monkeypatch):
     frames = pd.DataFrame({"game_id": ["m1"]})
     loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None)})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("sportec", "m1")], loader)
+    )
     calls = []
 
     def fake_match_tables(loaded, params, **kw):
@@ -194,7 +196,7 @@ def _two_worker_corpus(tmp_path, monkeypatch):
         ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8"))["sportec"]
         return [make_ref("sportec", m) for m in ids], loader
 
-    monkeypatch.setattr(d, "corpus_source", source)
+    monkeypatch.setattr("scripts._coordination_corpus.corpus_source", source)
     monkeypatch.setattr(d, "match_tables", lambda loaded, params, **kw: _long(*_BASE).assign(match_id=loaded.match_id))
     monkeypatch.chdir(tmp_path)  # a relative write would land here, not in the repo
     corpus = tmp_path / "corpus.json"
@@ -242,7 +244,9 @@ def test_reduce_records_the_run_tree_hash(tmp_path, monkeypatch):
     # A-55: the verdict ties to the exact tree CONTENT (git_tree_hash), not only to a commit + a dirty flag.
     frames = pd.DataFrame({"game_id": ["m1"]})
     loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None)})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("sportec", "m1")], loader)
+    )
     monkeypatch.setattr(d, "match_tables", lambda loaded, params, **kw: _long(*_BASE))
     monkeypatch.setattr("scripts._provenance.git_tree_hash", lambda: "deadbeef" * 5)
     monkeypatch.chdir(tmp_path)

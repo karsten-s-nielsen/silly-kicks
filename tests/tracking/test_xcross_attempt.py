@@ -148,11 +148,14 @@ def test_faithful_module_never_imports_pitch_control():
     import and is allowed). Non-vacuous: it fails loudly the moment anyone adds the import. (A
     sys.modules check can't work here -- the tracking package __init__ imports pitch_control
     regardless.)"""
+    import inspect
     import re
 
-    src = open(xc.__file__, encoding="utf-8").read()
+    from silly_kicks.tracking import _two_arm_model  # the shared half of the model
+
+    src = "\n".join(inspect.getsource(m) for m in (xc, _two_arm_model))
     offenders = [ln for ln in src.splitlines() if re.search(r"^\s*(from|import)\b.*pitch_control", ln)]
-    assert offenders == [], f"_xcross_attempt imports pitch_control: {offenders}"
+    assert offenders == [], f"_xcross_attempt or its shared half imports pitch_control: {offenders}"
 
 
 # --- Task 4: build_xcross_labels ---
@@ -443,7 +446,7 @@ def test_compute_adds_column_and_uses_metadata_carrier_params(monkeypatch):
         X, pd.Series(y), carrier_params={"tolerance_m": 2.5, "beta": 0.0, "gamma": 0.25}
     )
     seen: dict = {}
-    import silly_kicks.tracking._xcross_attempt as mod
+    import silly_kicks.tracking._two_arm_model as mod
 
     real = mod.infer_ball_carrier
     monkeypatch.setattr(mod, "infer_ball_carrier", lambda f, **k: seen.update(k) or real(f, **k))

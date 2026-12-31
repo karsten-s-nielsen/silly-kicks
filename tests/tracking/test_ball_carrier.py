@@ -498,6 +498,19 @@ class TestEdgeCases:
         # Just verify it produces a result without error
         assert result["ball_carrier_player_id"].iloc[0] == 10
 
+    def test_a_player_has_the_team_of_the_match(self):
+        """Two matches in one table, and two players have changed sides: the team is the one of the frame's match."""
+        from silly_kicks.tracking._ball_carrier import infer_ball_carrier
+
+        at_ball, away = {"pid": 10, "x": 50.0, "y": 34.0}, {"pid": 20, "x": 60.0, "y": 34.0}
+        matches = [
+            _make_carrier_frame(game_id=g, ball_x=50.0, players=[at_ball | {"tid": a}, away | {"tid": b}])
+            for g, a, b in ((1, 1, 2), (2, 2, 1))
+        ]
+        result = infer_ball_carrier(_concat_frames(*matches))
+        assert result["ball_carrier_player_id"].tolist() == [10, 10]
+        assert result["ball_carrier_team_id"].tolist() == [1, 2]
+
     def test_multi_game_batch(self):
         from silly_kicks.tracking._ball_carrier import infer_ball_carrier
 

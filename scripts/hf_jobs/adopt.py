@@ -1303,7 +1303,12 @@ def publish(
     equal to the local one, README equal to `card_bytes(card)`, and a load round-trip in ``.venv-hfjobs``
     (``from_hub``, or the job loader for an artifact without a Hub class; see `post_verify`). The first failed check
     stops the run; ``publish.json`` adds this run's results to those of earlier runs."""
-    from scripts._hub_publish import MODEL_ONLY_ALLOWLIST, card_bytes, publish_model_with_card
+    from scripts._hub_publish import (
+        MODEL_ONLY_ALLOWLIST,
+        card_bytes,
+        publish_model_with_card,
+        require_feature_contract,
+    )
 
     staging = _outside_repo(staging)
     man = mf.load()
@@ -1317,6 +1322,7 @@ def publish(
             raise AdoptionRefusedError(f"{a.id}: not in verify.json (retrieve + verify it first)")
         if not rep["instances"][src[a.id]].get("ok"):
             raise AdoptionRefusedError(f"{a.id}: its instance {src[a.id]} did not verify")
+        require_feature_contract(_artifact_dir(staging, src[a.id]))
         plan.append((a, a.repo_id))
     missing = sorted(repo for _a, repo in plan if repo not in approved)
     if missing:
