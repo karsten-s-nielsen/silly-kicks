@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
+
 # --- multi-domain functional fixture (Task 5+) -------------------------------------------------
 # One game, one period, two teams (1=home defends x=0, 2=away defends x=105), a keeper + 5 outfield
 # each. Frames are LTR-normalized (home attacks right). Four in-possession on-ball actions exercise
@@ -21,7 +23,7 @@ import pandas as pd
 # Event clocks are jittered +0.04 s off the frame grid (liveness-gate convention) but stay within the
 # 0.2 s link tolerance.
 
-_GAME = 1
+_GAME = "1"
 _PERIOD = 1
 _SRC = "fixture"
 
@@ -146,8 +148,7 @@ def make_rest_defense_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
     frame_rows += _away_attacking_frame(102, 20.0, ball_x=35.0)  # a2 (loss); point-reflection of a0
     frame_rows += _home_attacking_frame(103, 30.0, ball_x=30.0)  # a3 (non-advanced)
     frames = pd.DataFrame(frame_rows)
-    frames["team_id"] = frames["team_id"].astype("Int64")
-    frames["player_id"] = frames["player_id"].astype("Int64")
+    frames = to_typed_ids(frames)
     frames["is_ball"] = frames["is_ball"].astype(bool)
     frames["is_goalkeeper"] = frames["is_goalkeeper"].astype(bool)
 
@@ -156,8 +157,8 @@ def make_rest_defense_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
             "game_id": [_GAME] * 4,
             "period_id": [_PERIOD] * 4,
             "action_id": [0, 1, 2, 3],
-            "team_id": pd.array([1, 1, 2, 1], dtype="Int64"),
-            "player_id": pd.array([106, 106, 206, 106], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "2", "1"], dtype=object),
+            "player_id": pd.array(["106", "106", "206", "106"], dtype=object),
             "type_id": [0, 0, 0, 0],  # pass
             "type_name": ["pass"] * 4,
             "result_id": [1, 0, 1, 1],
@@ -209,8 +210,7 @@ def make_keeper_sensitive_fixture():
         _ball(fid, t, 60.0),  # ball with A, committed forward
     ]
     frames = pd.DataFrame(rows)
-    frames["team_id"] = frames["team_id"].astype("Int64")
-    frames["player_id"] = frames["player_id"].astype("Int64")
+    frames = to_typed_ids(frames)
     frames["is_ball"] = frames["is_ball"].astype(bool)
     frames["is_goalkeeper"] = frames["is_goalkeeper"].astype(bool)
     actions = pd.DataFrame(
@@ -218,8 +218,8 @@ def make_keeper_sensitive_fixture():
             "game_id": [_GAME],
             "period_id": [_PERIOD],
             "action_id": [0],
-            "team_id": pd.array([1], dtype="Int64"),
-            "player_id": pd.array([106], dtype="Int64"),
+            "team_id": pd.array(["1"], dtype=object),
+            "player_id": pd.array(["106"], dtype=object),
             "type_id": [0],
             "type_name": ["pass"],
             "result_id": [1],
@@ -249,7 +249,7 @@ def make_scaling_fixture(n_frames: int) -> tuple[pd.DataFrame, pd.DataFrame]:
             for j in range(2):
                 rows.append(
                     {
-                        "game_id": 1,
+                        "game_id": "1",
                         "period_id": 1,
                         "frame_id": fid,
                         "team_id": team_id,
@@ -262,7 +262,7 @@ def make_scaling_fixture(n_frames: int) -> tuple[pd.DataFrame, pd.DataFrame]:
                 )
         rows.append(
             {
-                "game_id": 1,
+                "game_id": "1",
                 "period_id": 1,
                 "frame_id": fid,
                 "team_id": pd.NA,
@@ -274,15 +274,14 @@ def make_scaling_fixture(n_frames: int) -> tuple[pd.DataFrame, pd.DataFrame]:
             }
         )
     frames = pd.DataFrame(rows)
-    frames["team_id"] = frames["team_id"].astype("Int64")
-    frames["player_id"] = frames["player_id"].astype("Int64")
+    frames = to_typed_ids(frames)
     frames["is_goalkeeper"] = frames["is_goalkeeper"].astype(bool)
     samples = pd.DataFrame(
         {
-            "game_id": 1,
+            "game_id": "1",
             "period_id": 1,
             "frame_id": list(range(n_frames)),
-            "team_id": 1,
+            "team_id": "1",
             "ball_x": 52.5,
             "own_goal_x": 0.0,
         }
@@ -299,9 +298,9 @@ def make_score_scaling_fixture(n_samples: int) -> tuple[pd.DataFrame, pd.DataFra
     frames, _base = make_scaling_fixture(n_samples)
     keep = pd.DataFrame(
         {
-            "game_id": 1,
+            "game_id": "1",
             "period_id": 1,
-            "team_id": pd.array([1] * n_samples, dtype="Int64"),
+            "team_id": ["1"] * n_samples,
             "action_id": list(range(n_samples)),
             "possession_id": list(range(n_samples)),
             "frame_id": pd.array(list(range(n_samples)), dtype="Int64"),
@@ -316,5 +315,5 @@ def make_score_scaling_fixture(n_samples: int) -> tuple[pd.DataFrame, pd.DataFra
             "team_length": 30.0,
         }
     )
-    opp_map = {("1", "1"): 2, ("1", "2"): 1}
+    opp_map = {("1", "1"): "2", ("1", "2"): "1"}
     return keep, frames, opp_map

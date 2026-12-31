@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
+
 from .schema import SPEED_SOURCE_UNAVAILABLE, TRACKING_FRAMES_COLUMNS
 
 #: BOTH teams are labelled with this ONE value on purpose: a snapshot shares its event's SPADL
@@ -92,6 +94,7 @@ def snapshot_to_tracking_frames(
     if len(snapshots) == 0:
         return _empty_frames(), _empty_links()
 
+    snapshots, actions = to_typed_ids(snapshots), to_typed_ids(actions)  # before the ball row makes a number a float
     # --- action metadata lookup ---
     action_meta = actions[["action_id", "game_id", "period_id", "time_seconds", "start_x", "start_y"]].copy()
     action_ids_with_data = snapshots["action_id"].unique()
@@ -177,7 +180,9 @@ def snapshot_to_tracking_frames(
     frames = pd.concat([player_frames, ball_frames], ignore_index=True)
     frames["z_source"] = "absent"  # ADR-125: SB360 snapshots carry no continuous ball z -> is_aerial NaN
     frames = frames[list(TRACKING_FRAMES_COLUMNS.keys())]
-    frames = _cast_to_declared_schema(frames)
+    frames = frames.astype(
+        {column: pd.api.types.pandas_dtype(dtype) for column, dtype in TRACKING_FRAMES_COLUMNS.items()}
+    )
 
     # `is_actor` is a SNAPSHOT-ONLY extension column (TF-54b actor bridge). The SB360 actor is the
     # only reliable outfield identity, so it rides through to the frames -- but it is NOT part of the
@@ -202,53 +207,6 @@ def snapshot_to_tracking_frames(
     )
 
     return frames, links
-
-
-#: Columns whose dtype is decided by the CALLER's id domain rather than by this port. Everything
-#: else is the same in every declared variant, so it is cast to the base unconditionally.
-_ID_COLUMNS = ("game_id", "player_id", "team_id")
-
-
-def _cast_to_declared_schema(frames: pd.DataFrame) -> pd.DataFrame:
-    """Emit the schema this port claims to emit, rather than whatever ``concat`` inferred.
-
-    Selecting the 20 columns without applying their dtypes left ``player_id``/``team_id`` as
-    whatever the concat produced -- and because the synthesized ball row is NA in both, a numpy-int
-    source was upcast to ``float64``, i.e. ids became FLOATS. That is the shape ADR-019 records as
-    rendering ``"366.0"`` against a clean ``"366"``. It was also resolver-dependent: a nullable
-    ``Int64`` source stayed ``Int64`` on pandas 2.3.3 and was promoted to ``Float64`` on 3.0.5, so
-    one input had two answers depending on the leg.
-
-    This was unimplementable until ADR-058: the base declared a non-nullable ``int64`` for the two
-    columns that are NA on the ball row BY CONSTRUCTION, so the cast raised on every snapshot. With
-    the base at nullable ``Int64`` the port can satisfy its own declaration.
-
-    **Identifier columns follow the caller's domain, using the two declarations ADR-058 already
-    established -- no seventh variant.** Genuinely-string ids are left alone; numeric ids take the
-    base. Deciding per COLUMN rather than per frame is deliberate: a caller can legitimately pair a
-    numeric ``game_id`` with string ``team_id``s, and picking one variant for the whole frame would
-    corrupt one or the other. The "genuine string" test is ``not is_numeric_dtype`` -- NOT
-    ``== object`` -- because a string id is ``object`` on pandas 2 but the pyarrow-backed ``str``
-    dtype on pandas 3, so ``== object`` misses it and casts ``"m1"`` to the ``int64`` base (ADR-057
-    cross-major trap: assert the behaviour, never the dtype literal).
-    """
-    for col, declared in TRACKING_FRAMES_COLUMNS.items():
-        if declared == "category" and col in _ID_COLUMNS:
-            # F1b (ADR-106): team_id is `category` over the CALLER's domain. A numeric id is cast to
-            # Int64 FIRST -- else the ball row's NA upcast it to float64 and the category would hold
-            # "366.0" not "366" (the ADR-019 trap, now inside the category); a genuine string id
-            # becomes a category-of-object. Either way `id_compat._decat` unwraps it at comparison.
-            is_str_id = not pd.api.types.is_numeric_dtype(frames[col].dtype)
-            underlying = frames[col] if is_str_id else frames[col].astype("Int64")
-            frames[col] = underlying.astype("category")
-            continue
-        if col in _ID_COLUMNS and not pd.api.types.is_numeric_dtype(frames[col].dtype):
-            continue  # genuine string ids (object on pandas 2, str/string[pyarrow] on pandas 3) -- keep
-        if str(frames[col].dtype) != declared:
-            # Routed through `pandas_dtype` because the schema stores dtypes as `str` and
-            # pandas-stubs types `astype`'s parameter as a literal union, not `str`.
-            frames[col] = frames[col].astype(pd.api.types.pandas_dtype(declared))
-    return frames
 
 
 def _empty_frames() -> pd.DataFrame:

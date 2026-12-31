@@ -7,6 +7,8 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids
+
 from ._constraints import Constraint
 from ._objectives import Objective
 from ._optimizer import Optimizer, OptimizeResult, SimulatedAnnealing
@@ -55,6 +57,7 @@ def optimise_positions(
         )
         gap = result.actual_score - result.best_score  # >= 0
     """
+    frame = require_typed_ids("optimise_positions", frame, movable=movable)
     movable = list(movable)
     if not movable:
         raise ValueError("optimise_positions requires a non-empty `movable` set of player_ids.")

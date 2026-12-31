@@ -23,7 +23,7 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id, ids_equal, ids_isin
+from silly_kicks.typed_ids import to_typed_id
 
 from . import config as spadlconfig
 from ._goals import goal_mask
@@ -214,7 +214,7 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
     )
 
     def same(i: np.ndarray) -> np.ndarray:
-        return ids_equal(pd.Series(ids[i]), pd.Series(team, dtype=object)).to_numpy()
+        return (ids[i] == team) & pd.notna(team)
 
     def place(i: np.ndarray, at: str) -> tuple[np.ndarray, np.ndarray]:
         x, y = (p[f"{axis}_{at}"].to_numpy(dtype=float)[i] for axis in "xy")
@@ -315,8 +315,8 @@ def infer_goals(
     last = restarts["own"].to_numpy(dtype=bool)
     kicks = dict(zip(restarts["original_event_id"][last], restarts["time_seconds"][last], strict=True))
     taker = p["player_id"]
-    left = {canonical_id(q["id"]): q["goal"] for q in players if q.get("goal") is not None}  # goals with no row yet
-    squad = [(canonical_id(q["team_id"]), canonical_id(q["id"]), q.get("own_goal") or 0) for q in players]
+    left = {to_typed_id(q["id"]): q["goal"] for q in players if q.get("goal") is not None}  # goals with no row yet
+    squad = [(to_typed_id(q["team_id"]), to_typed_id(q["id"]), q.get("own_goal") or 0) for q in players]
     for team, other in zip(result, reversed(result), strict=True):
         own = (p["team_id"] == team).to_numpy(dtype=bool)
         by = [i for side, i, own_goals in squad if side == other for _ in range(own_goals)]
@@ -388,7 +388,7 @@ def infer_goals(
     return end, table
 
 
-def infer_keeper_saves(pp: pd.DataFrame, goalkeeper_ids: frozenset[int | str]) -> pd.DataFrame:
+def infer_keeper_saves(pp: pd.DataFrame, goalkeeper_ids: frozenset[str]) -> pd.DataFrame:
     """Infer a save where a keeper of the other team has the next possession after a shot, with nothing between.
 
     Parameters
@@ -398,7 +398,7 @@ def infer_keeper_saves(pp: pd.DataFrame, goalkeeper_ids: frozenset[int | str]) -
         Required columns: ``period``, ``time_seconds``, ``team_id``,
         ``player_id``, ``end_type``, ``x_start``, ``y_start``.
         Optional: ``game_interruption_after``.
-    goalkeeper_ids : frozenset of int or str
+    goalkeeper_ids : frozenset of str
         The keepers of the match.
 
     Returns
@@ -418,7 +418,7 @@ def infer_keeper_saves(pp: pd.DataFrame, goalkeeper_ids: frozenset[int | str]) -
     gia = (
         pp["game_interruption_after"].to_numpy() if "game_interruption_after" in pp.columns else np.full(len(pp), None)
     )
-    of_a_keeper = ids_isin(pp["player_id"], goalkeeper_ids).to_numpy()
+    of_a_keeper = pp["player_id"].isin(goalkeeper_ids).to_numpy()
 
     for i in range(len(pp) - 1):
         # After an interruption (a goal, a miss, a corner, a foul, a throw-in) the next possession is not the save.

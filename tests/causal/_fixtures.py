@@ -8,6 +8,7 @@ GEOMETRY (R2-H1): team 5 ATTACKS x=0 -> team-5 GK at HIGH x (101, defends 105); 
 import pandas as pd
 
 from silly_kicks.spadl import config as _c
+from silly_kicks.typed_ids import to_typed_ids
 
 META = {"cross_types": ["cross"], "carrier_params": {"tolerance_m": 3.0, "beta": 0.0, "gamma": 0.25}}
 WIDE = (12.0, 6.0)  # advanced (x<=35 from goal 0) + wide (y=6<14)
@@ -17,7 +18,7 @@ NEAR0 = (8.0, 6.0)
 
 def frow(pid, team, gk, x, y, t, *, is_ball=False, period=1):
     return dict(
-        game_id=1,
+        game_id="1",
         period_id=period,
         frame_id=round(t * 25),
         time_seconds=round(t, 3),
@@ -54,8 +55,7 @@ def frames(possession_by_time, ball_xy_by_time, *, period=1):
         ]
         rows.append(frow(pd.NA, pd.NA, False, bx, by, t, is_ball=True, period=period))
     f = pd.DataFrame(rows)
-    f["player_id"] = f["player_id"].astype("Int64")
-    f["team_id"] = f["team_id"].astype("Int64")
+    f = to_typed_ids(f)
     return f
 
 
@@ -101,8 +101,7 @@ def layer2_frames(*, gk_x=4.0, team=5, t0=10.0, t1=10.6, dt=0.2, ball=CENTRAL, p
         rows.append(frow(pd.NA, pd.NA, False, bx, by, t, is_ball=True, period=period))
         t += dt
     f = pd.DataFrame(rows)
-    f["player_id"] = f["player_id"].astype("Int64")
-    f["team_id"] = f["team_id"].astype("Int64")
+    f = to_typed_ids(f)
     return f
 
 
@@ -133,7 +132,7 @@ def layer2_shot_actions(distances_m=(10.0,), *, t=11.0):
 
 
 def actions(rows):
-    return pd.DataFrame(
+    table = pd.DataFrame(
         rows,
         columns=[
             "game_id",
@@ -149,6 +148,7 @@ def actions(rows):
             "end_y",
         ],
     )
+    return to_typed_ids(table)
 
 
 def simple_actions(specs):

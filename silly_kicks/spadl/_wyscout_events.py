@@ -387,7 +387,8 @@ def _convert_touches(df_events: pd.DataFrame) -> pd.DataFrame:
         (df_events["subtype_id"] == _WS_SUBTYPE_TOUCH) & ~df_events["interception"] & ~df_events["missed_ball"]
     )
 
-    selector_same_player = df_events["player_id"] == df_events1["player_id"]
+    player, next_player = df_events["player_id"], df_events1["player_id"]
+    selector_same_player = (player == next_player) | (player.isna() & next_player.isna())
     selector_same_team = df_events["team_id"] == df_events1["team_id"]
 
     # selector_touch_same_player = selector_touch & selector_same_player

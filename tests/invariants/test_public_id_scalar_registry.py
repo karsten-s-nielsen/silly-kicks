@@ -9,6 +9,7 @@ unsafe one -- the PROVENANCE of the scalar. This gate asks the behavioral questi
 
 A function that compares raw fails; a function routed through ``silly_kicks.id_compat``
 passes. No syntax is inspected, so no correct code can ever be flagged.
+A strict package has another rule (ADR-155): it answers for the text and refuses the number.
 
 See ``conftest_id_scalar.py`` for how the public surface is enumerated and why the
 enumeration is complete.
@@ -22,6 +23,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.id_gate._population import is_strict
 from tests.invariants.conftest_id_scalar import (
     COVERED_BY_AGGREGATOR_GATE,
     NOT_EXERCISABLE,
@@ -205,6 +207,11 @@ def _has_live_value(obj) -> bool:
 @pytest.mark.parametrize("entry", PUBLIC_ID_SCALAR_ENTRIES, ids=lambda e: e.key)
 def test_public_id_scalar_is_dtype_invariant(entry):
     """A value-equal id scalar of a different dtype must not change the answer."""
+    if is_strict(entry.key):
+        assert _has_live_value(entry.invoke(entry.mismatched))
+        with pytest.raises(TypeError, match="is not text"):
+            entry.invoke(entry.matched)
+        return
     matched = entry.invoke(entry.matched)
     mismatched = entry.invoke(entry.mismatched)
 

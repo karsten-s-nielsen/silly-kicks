@@ -28,7 +28,7 @@ from tests.coordination._fixtures import make_coordination_match
 pytestmark = pytest.mark.filterwarnings("ignore::silly_kicks.coordination.CoordinationCoverageWarning")
 
 _HZ = 10.0
-_A, _B = 103, 203  # a cross-team dyad: A = team 1 (ps.team_ids[0]), B = team 2 -- B is the shifted series
+_A, _B = "103", "203"  # a cross-team dyad: A = team 1 (ps.team_ids[0]), B = team 2 -- B is the shifted series
 _DYAD_X = [PairSpec("dyad", "player_x", "player_x", "canonical")]
 _ISLAND = (330.0, 340.0)  # B's 10 s island between two detection gaps: far shorter than 2 tau + 1 (tau = 60 s)
 
@@ -52,7 +52,7 @@ def test_a_scored_row_outside_every_segment_is_a_bug():
 
 
 # --------------------------------------------------------------------------- the pair families, end to end
-def _hide(f: pd.DataFrame, pid: int, t0: float, t1: float) -> int:
+def _hide(f: pd.DataFrame, pid: str, t0: float, t1: float) -> int:
     m = (
         (f["player_id"] == pid).to_numpy(dtype=bool, na_value=False)
         & (f["time_seconds"] > t0).to_numpy()
@@ -173,7 +173,7 @@ def _team_sync_case(*, b_reads_short_segment: bool):
     both = np.isfinite(amp_a) & np.isfinite(amp_b[s:e])
     kern = CC._cluster_kernels()
     obs_r = float(kern.pearson_rows(amp_a, amp_b[None, s:e], both, 4)[0])
-    ps = SimpleNamespace(segments={tb: segments}, game_id=1, period_id=1)
+    ps = SimpleNamespace(segments={tb: segments}, game_id="1", period_id=1)
     cb = cast("CC._ClusterCtx", SimpleNamespace(amp=amp_b))  # the surrogate reads only team B's amplitude
     return CC._team_sync_surrogate(ps, tb, "x", cb, amp_a, s, e, both, obs_r, params, fs, kern)
 
@@ -233,7 +233,7 @@ def _cluster_src(c, *, fs=10.0):
         min_players=2,
         min_shift_s={**CoordinationParams().min_shift_s, "player_x": 0.5, "player_y": 0.5},
     )
-    ps = SimpleNamespace(game_id=1, period_id=1)
+    ps = SimpleNamespace(game_id="1", period_id=1)
     (_m, pct, _ex), src = CC._cluster_surrogate(ps, 1, "x", c, 0, c.z.shape[0], params, fs, 0.5, CC._cluster_kernels())
     return pct, src
 

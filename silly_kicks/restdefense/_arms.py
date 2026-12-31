@@ -29,8 +29,8 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks.gkdv import GkdvParams, delta_das_batch, delta_threat_suppression_batch
-from silly_kicks.id_compat import align_join_keys, canonical_id, ids_differ
 from silly_kicks.tracking import GoalEndUnresolvedError
+from silly_kicks.typed_ids import require_typed_ids, row_keys
 
 from ._columns import (
     RD_FRAME_KEYS,
@@ -58,7 +58,7 @@ def rest_defense_outfield_deterrent(
     *,
     xt,
     ghost_outfield_model,
-    home_team_id: int | str,
+    home_team_id: str,
     goal_map=None,
     links: pd.DataFrame | None = None,
     carrier: pd.DataFrame | None = None,
@@ -77,7 +77,7 @@ def rest_defense_outfield_deterrent(
     join onto the Layer-1/2 samples (negative == more deterrent)::
 
         arm, report = rest_defense_outfield_deterrent(
-            actions, frames, xt=xt, ghost_outfield_model=ghost_outfield_model, home_team_id=1
+            actions, frames, xt=xt, ghost_outfield_model=ghost_outfield_model, home_team_id="1"
         )
         merged = merge_rest_defense(samples, arm)
     """
@@ -105,7 +105,7 @@ def rest_defense_gk_deterrent(
     *,
     xt,
     ghost_gk_model,
-    home_team_id: int | str,
+    home_team_id: str,
     goal_map=None,
     links: pd.DataFrame | None = None,
     carrier: pd.DataFrame | None = None,
@@ -123,7 +123,7 @@ def rest_defense_gk_deterrent(
     Price the in-possession keeper's counter-danger suppression vs a league-average sweeper ghost::
 
         arm, report = rest_defense_gk_deterrent(
-            actions, frames, xt=xt, ghost_gk_model=GhostGkModel.from_variant("sweeper"), home_team_id=1
+            actions, frames, xt=xt, ghost_gk_model=GhostGkModel.from_variant("sweeper"), home_team_id="1"
         )
     """
     return _deterrent(
@@ -159,21 +159,20 @@ def merge_rest_defense(samples: pd.DataFrame, *arms: pd.DataFrame) -> pd.DataFra
         merged = merge_rest_defense(samples, outfield_arm, gk_arm)
         assert len(merged) == len(samples)
     """
-    out = samples
-    sample_keys = set(zip(*[list(map(canonical_id, samples[k])) for k in RD_SAMPLE_KEYS], strict=True))
-    for arm in arms:
-        if not len(arm):
+    out = samples = require_typed_ids("merge_rest_defense", samples)
+    sample_keys = set(row_keys(samples, RD_SAMPLE_KEYS))
+    for given in arms:
+        if not len(given):
             continue
-        arm_key_tuples = set(zip(*[list(map(canonical_id, arm[k])) for k in RD_SAMPLE_KEYS], strict=True))
-        extra = arm_key_tuples - sample_keys
+        arm = require_typed_ids("merge_rest_defense", given)
+        extra = set(row_keys(arm, RD_SAMPLE_KEYS)) - sample_keys
         if extra:
             raise ValueError(
                 f"merge_rest_defense: {len(extra)} arm key(s) are not in the samples -- the arm "
                 "drop-domain must be a SUBSET of the Layer-1 gate (spec 14). Example missing key: "
                 f"{next(iter(extra))!r}."
             )
-        left, right = align_join_keys(out, arm, list(RD_SAMPLE_KEYS))
-        out = left.merge(right, on=RD_SAMPLE_KEYS, how="left")
+        out = out.merge(arm, on=RD_SAMPLE_KEYS, how="left")
     return out.reset_index(drop=True)
 
 
@@ -196,6 +195,8 @@ def _deterrent(
 ) -> tuple[pd.DataFrame, RestDefenseGhostReport]:
     from silly_kicks.tracking import resolve_defended_goals
 
+    # build_restdefense_ghost_frames checks the other ids
+    actions, frames, links = require_typed_ids(f"the rest-defense arm of the {which}", actions, frames, links)
     if goal_map is None:
         goal_map = resolve_defended_goals(frames)
 
@@ -229,14 +230,13 @@ def _deterrent(
     arm = scored[[*RD_SAMPLE_KEYS, "frame_id"]].copy()
     delta = _delta_frame(threat, space, threat_col, space_col)
     if len(delta):
-        left, right = align_join_keys(arm, delta, RD_FRAME_KEYS)
-        arm = left.merge(right, on=RD_FRAME_KEYS, how="left")
+        arm = arm.merge(delta, on=RD_FRAME_KEYS, how="left")
     else:
         arm[threat_col] = np.nan
         arm[space_col] = np.nan
 
-    computed = dict(zip(_frame_keys(scored_prov), scored_prov["actual_reads_estimate"], strict=True))
-    arm_keys = _frame_keys(arm)
+    computed = dict(zip(row_keys(scored_prov, RD_FRAME_KEYS), scored_prov["actual_reads_estimate"], strict=True))
+    arm_keys = row_keys(arm, RD_FRAME_KEYS)
     arm[source_col] = ["computed" if k in computed else "ghost_missing" for k in arm_keys]
     arm[threat_col] = pd.to_numeric(arm[threat_col], errors="coerce").astype("float64")
     arm[space_col] = pd.to_numeric(arm[space_col], errors="coerce").astype("float64")
@@ -264,14 +264,8 @@ def _frame_deltas(frames, cf, scored_prov, goal_map, xt):
     if not len(scored_prov):
         empty = pd.Series(dtype=float)
         return empty, empty
-    fk = set(_frame_keys(scored_prov))
-    mask = np.array(
-        [
-            (canonical_id(g), canonical_id(p), canonical_id(f)) in fk
-            for g, p, f in zip(frames["game_id"], frames["period_id"], frames["frame_id"], strict=True)
-        ],
-        dtype=bool,
-    )
+    fk = set(row_keys(scored_prov, RD_FRAME_KEYS))
+    mask = np.array([key in fk for key in row_keys(frames, RD_FRAME_KEYS)], dtype=bool)
     b_by_frame = _opponent_by_frame(frames, scored_prov)
     # DAS measures B's dangerous accessible space (B = the counter-attacker whose threat behind A's
     # line we price), so team_in_possession = B on BOTH legs -- the gkdv caller-sets-team_in_possession
@@ -300,8 +294,7 @@ def _with_team_in_possession(frames_subset: pd.DataFrame, b_by_frame: pd.Series)
     f = frames_subset.drop(columns=["team_in_possession"], errors="ignore")
     bdf = b_by_frame.rename("team_in_possession").reset_index()
     bdf.columns = [*RD_FRAME_KEYS, "team_in_possession"]
-    left, right = align_join_keys(f, bdf, list(RD_FRAME_KEYS))
-    return left.merge(right, on=RD_FRAME_KEYS, how="left")
+    return f.merge(bdf, on=RD_FRAME_KEYS, how="left")
 
 
 def _opponent_by_frame(frames, scored_prov) -> pd.Series:
@@ -312,14 +305,10 @@ def _opponent_by_frame(frames, scored_prov) -> pd.Series:
     non_ball = frames[~_flag(frames["is_ball"])]
     fteams = non_ball[[*RD_FRAME_KEYS, "team_id"]].dropna(subset=["team_id"]).drop_duplicates()
     a_per = scored_prov[[*RD_FRAME_KEYS, "team_id"]].drop_duplicates().rename(columns={"team_id": "a_team"})
-    left, right = align_join_keys(a_per, fteams, list(RD_FRAME_KEYS))
-    cand = left.merge(right, on=RD_FRAME_KEYS, how="left")
-    # B = the team that is NOT A. ids_differ is column-vs-column; ids_match is Series-vs-SCALAR, so
-    # `ids_match(cand["team_id"], cand["a_team"])` compared every row against the whole a_team Series
-    # object -> always False -> `~` all True -> B silently resolved to the FIRST team per frame (== A).
-    b = cand[ids_differ(cand["team_id"], cand["a_team"]).fillna(False).to_numpy(dtype=bool)].drop_duplicates(
-        RD_FRAME_KEYS
-    )
+    cand = a_per.merge(fteams, on=RD_FRAME_KEYS, how="left")
+    # B = the team that is NOT A.
+    known = cand[cand["team_id"].notna() & cand["a_team"].notna()].astype({"team_id": object, "a_team": object})
+    b = known[known["team_id"] != known["a_team"]].drop_duplicates(RD_FRAME_KEYS)
     idx = pd.MultiIndex.from_frame(b[RD_FRAME_KEYS])
     return pd.Series(b["team_id"].to_numpy(), index=idx)
 
@@ -330,10 +319,6 @@ def _delta_frame(threat: pd.Series, space: pd.Series, threat_col, space_col) -> 
     df = pd.DataFrame({threat_col: threat, space_col: space}).reset_index()
     df.columns = [*RD_FRAME_KEYS, threat_col, space_col]
     return df
-
-
-def _frame_keys(df: pd.DataFrame) -> list:
-    return list(zip(*(map(canonical_id, df[key]) for key in RD_FRAME_KEYS), strict=True))
 
 
 def _empty_arm(threat_col, space_col, source_col) -> pd.DataFrame:

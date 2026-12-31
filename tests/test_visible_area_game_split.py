@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 from scripts._sb_battery import audit_xt
+from silly_kicks.typed_ids import to_typed_ids
 from tests.invariants._link_population import COMPARATORS, comparator_for, split_by_game
 from tests.test_multigame_linking import make_two_game_inputs
 
@@ -54,10 +55,10 @@ def _calls():
             _with_xg(a), f, xg_column="audit_xg", xt=xt, visible_area=va
         ),
         "silly_kicks.territorial_defense._compute:compute_territorial_defense": lambda a, f, va: (
-            compute_territorial_defense(a, f, xt=xt, visible_area=va)
+            compute_territorial_defense(*map(to_typed_ids, (a, f)), xt=xt, visible_area=to_typed_ids(va))
         ),
         "silly_kicks.restdefense._compute:compute_rest_defense": lambda a, f, va: compute_rest_defense(
-            a, f, xt=xt, visible_area=va
+            *map(to_typed_ids, (a, f)), xt=xt, visible_area=to_typed_ids(va)
         ),
     }
 

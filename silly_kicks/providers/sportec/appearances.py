@@ -32,10 +32,8 @@ base, so it is used straight (no cross-period offset). ``periods`` = the sorted 
 +inf)``. The per-period decomposition is the shared
 :func:`~silly_kicks.keeper_identity.build_keeper_appearances_from_segments`.
 
-DFL ids are STRINGS (``MatchInfo.gk_player_ids: frozenset[str]``); the port's id columns are
-``object``, so they are stored un-coerced and every id comparison routes through
-:mod:`silly_kicks.id_compat` (ADR-019). Imports are confined to
-:mod:`silly_kicks.keeper_identity` + :mod:`silly_kicks.id_compat` + pandas/stdlib (the ``MatchInfo``
+DFL ids are STRINGS (``MatchInfo.gk_player_ids: frozenset[str]``); each is read as text (ADR-155). Imports are
+confined to :mod:`silly_kicks.keeper_identity` + :mod:`silly_kicks.typed_ids` + pandas/stdlib (the ``MatchInfo``
 type is imported ``TYPE_CHECKING``-only) -- NOT :mod:`silly_kicks.tracking`.
 
 See NOTICE for full bibliographic citations.
@@ -48,11 +46,11 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id, ids_equal
 from silly_kicks.keeper_identity import (
     KeeperSegment,
     build_keeper_appearances_from_segments,
 )
+from silly_kicks.typed_ids import to_typed_id
 
 if TYPE_CHECKING:  # type-only import -- keeps the runtime module free of the heavy `parse` chain.
     from silly_kicks.providers.sportec.parse import MatchInfo
@@ -94,34 +92,30 @@ def _is_truthy_flag(value: Any) -> bool:
     return str(value).strip().lower() not in _FALSEY_TOKENS
 
 
-def _resolve_starters(match_info: MatchInfo, df: pd.DataFrame) -> dict[object, tuple[object, object]]:
-    """``{canonical team CLU id -> (raw team CLU id, starting keeper player id)}``.
+def _resolve_starters(match_info: MatchInfo, df: pd.DataFrame) -> dict[object, object]:
+    """``{team CLU id -> starting keeper player id}``.
 
     One entry per team with a resolvable starter. ``gk_player_ids`` are the ``PlayingPosition="TW"``
     PersonIds (starters-only in real DFL); each is mapped to its CLU id via ``player_team_map``
     (``person -> "home"|"away"``) + the two team ids. When a team has exactly one such keeper it is the
     starter; a team with MORE than one (a hypothetical bench keeper also tagged ``TW``) is
     disambiguated by the earliest keeper ACTION in the bronze; a team with none seeds no starter
-    (honest gap). The key is canonical (ADR-019) so the change events -- keyed on the same CLU id --
-    close the right tenure; the raw CLU id is carried through for the stored ``team_id``.
+    (honest gap). The change events have the same CLU id, so they close the right tenure.
     """
     label_to_clu: dict[str, object] = {"home": match_info.home_team_id, "away": match_info.away_team_id}
     keepers_by_team: dict[object, list[object]] = {}
-    raw_by_key: dict[object, object] = {}
     for gk in match_info.gk_player_ids:
         label = match_info.player_team_map.get(gk)
-        clu = label_to_clu.get(label) if label is not None else None
+        clu = to_typed_id(label_to_clu.get(label)) if label is not None else None
         if clu is None:
             continue
-        key = canonical_id(clu)
-        keepers_by_team.setdefault(key, []).append(gk)
-        raw_by_key[key] = clu
+        keepers_by_team.setdefault(clu, []).append(to_typed_id(gk))
 
-    starters: dict[object, tuple[object, object]] = {}
+    starters: dict[object, object] = {}
     for clu_key, candidates in keepers_by_team.items():
         starter = candidates[0] if len(candidates) == 1 else _earliest_acting(candidates, df)
         if starter is not None:
-            starters[clu_key] = (raw_by_key[clu_key], starter)
+            starters[clu_key] = starter
     return starters
 
 
@@ -132,13 +126,13 @@ def _earliest_acting(candidates: list[object], df: pd.DataFrame) -> object | Non
     acts before any backup enters. Returns ``None`` when none of the candidates ever acts (so the team
     seeds no starter rather than fabricating one).
     """
-    player_ids = _series(df, "player_id")
+    player_ids = _series(df, "player_id").map(to_typed_id)
     periods = _series(df, "period")
     times = _series(df, "timestamp_seconds")
     best: tuple[float, float] | None = None
     winner: object | None = None
     for cand in candidates:
-        acted = ids_equal(player_ids, pd.Series([cand] * len(df), index=df.index))
+        acted = player_ids == cand
         for i in range(len(df)):
             if not bool(acted.iloc[i]):
                 continue
@@ -163,10 +157,10 @@ def _keeper_change_events(df: pd.DataFrame) -> list[dict[str, Any]]:
     period = _series(df, "period")
     time = _series(df, "timestamp_seconds")
     sub_pos = _series(df, "sub_playing_position")
-    sub_in = _series(df, "sub_player_in")
-    sub_team = _series(df, "sub_team")
-    oa_player = _series(df, "other_action_player")
-    oa_team = _series(df, "other_action_team")
+    sub_in = _series(df, "sub_player_in").map(to_typed_id)
+    sub_team = _series(df, "sub_team").map(to_typed_id)
+    oa_player = _series(df, "other_action_player").map(to_typed_id)
+    oa_team = _series(df, "other_action_team").map(to_typed_id)
     oa_becomes = _series(df, "other_action_player_becomes_goalkeeper")
 
     changes: list[dict[str, Any]] = []
@@ -191,7 +185,7 @@ def _keeper_change_events(df: pd.DataFrame) -> list[dict[str, Any]]:
             # Defensive: if `other_action_player` is null but the flag column itself carries a player
             # id (an alternative bronze encoding), fall back to it.
             if pd.isna(player) and not _is_truthy_flag_only(oa_becomes.iloc[i]):
-                player = oa_becomes.iloc[i]
+                player = to_typed_id(oa_becomes.iloc[i])
             if not pd.isna(player) and not pd.isna(team):
                 changes.append({"period": p, "time": t, "team": team, "incoming": player, "source": "emergency_keeper"})
     return changes
@@ -235,13 +229,13 @@ def extract_keeper_appearances(
         periods = [_DEFAULT_PERIOD]
     first_period, last_period = periods[0], periods[-1]
 
-    # 1) Open a starter tenure per team at (first period, 0.0). `open_seg` is keyed by CANONICAL team
-    #    id so the change events (keyed on the same CLU id) close the right tenure (ADR-019).
+    # 1) Open a starter tenure per team at (first period, 0.0). `open_seg` is keyed by team id,
+    #    so the change events close the right tenure.
     open_seg: dict[object, dict[str, Any]] = {}
     finished: list[KeeperSegment] = []
-    for clu_key, (raw_clu, starter) in _resolve_starters(match_info, df).items():
-        open_seg[clu_key] = {
-            "team_id": raw_clu,
+    for clu, starter in _resolve_starters(match_info, df).items():
+        open_seg[clu] = {
+            "team_id": clu,
             "player_id": starter,
             "source": "starting_xi",
             "start_period": first_period,
@@ -252,7 +246,7 @@ def extract_keeper_appearances(
     #    opens the incoming keeper there. A change on a team with no open tenure (unresolved starter or
     #    a second change) simply opens the incoming keeper -- nothing to close.
     for ch in sorted(_keeper_change_events(df), key=lambda c: (c["period"], c["time"])):
-        team_key = canonical_id(ch["team"])
+        team_key = ch["team"]
         prior = open_seg.pop(team_key, None)
         if prior is not None:
             finished.append(
@@ -288,4 +282,4 @@ def extract_keeper_appearances(
             )
         )
 
-    return build_keeper_appearances_from_segments(finished, periods, game_id=game_id)
+    return build_keeper_appearances_from_segments(finished, periods, game_id=to_typed_id(game_id))

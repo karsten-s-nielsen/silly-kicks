@@ -5,8 +5,7 @@ orchestrator resolves once per match and threads in: the acting team A, the oppo
 frame-x, the own/attacked goal ends, and A's rearguard-line / shape values from
 ``compute_defensive_line`` / ``compute_team_shape``). Orientation is expressed as a distance from A's
 OWN goal (``goal_relative_x = abs(x - own_goal_x)``), so every metric is identical for a scene and its
-point-reflection -- direction never comes from team identity (ADR-055 / ADR-051 D3). ids compare via
-``id_compat`` (ADR-019).
+point-reflection -- direction never comes from team identity (ADR-055 / ADR-051 D3).
 
 Column-source note (owner-ratified Option B, 2026-08-30; spec §7.1 corrected to match): both
 ``rd_compactness_x`` (rearguard x-range) and ``rd_width`` (rearguard lateral/y width) come from
@@ -25,7 +24,6 @@ import numpy as np
 import pandas as pd
 from pandas.api.typing import NAType
 
-from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import resolve_keeper_xy
 
 from ._columns import (
@@ -77,7 +75,7 @@ def _keeper(frame_rows: pd.DataFrame, team_id) -> tuple[float, bool | None]:
     the frame has no keeper, two of them, or one with no place."""
     if "is_goalkeeper" not in frame_rows.columns:
         return math.nan, None
-    mask = ids_match(frame_rows["team_id"], team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
+    mask = (frame_rows["team_id"] == team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
     x, _, estimated = resolve_keeper_xy(frame_rows.loc[mask])
     return x, estimated
 
@@ -152,7 +150,7 @@ def rd_shape_stagger(frame_rows: pd.DataFrame, ctx: SampleContext):
     An outfield player of A with no ``x``, or a ball or goal with no ``x``, makes the label ``pd.NA``: the unit is
     not known (ADR-143 point 7).
     """
-    a = frame_rows[ids_match(frame_rows["team_id"], ctx.team_id)]
+    a = frame_rows[frame_rows["team_id"] == ctx.team_id]
     if "is_goalkeeper" in a.columns:
         a = a.loc[~bool_flag(a["is_goalkeeper"])]
     x = a["x"].to_numpy(dtype=float)

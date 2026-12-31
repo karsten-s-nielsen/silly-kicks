@@ -15,7 +15,7 @@ from silly_kicks.gk_decision import GkDecisionParams, ReconstructedOptionSet, co
 from silly_kicks.keeper_identity import apply_actor_identities_to_frames
 from silly_kicks.tracking import gk_distribution_mask, snapshot_to_tracking_frames
 
-_KEEPER_ID = 777  # the real acting keeper id carried on the SPADL action (frames are anonymous)
+_KEEPER_ID = "777"  # the real acting keeper id carried on the SPADL action (frames are anonymous)
 _GOALKICK = 22  # SPADL type_id
 
 
@@ -29,7 +29,7 @@ def _actions():
                 time_seconds=10.0,
                 type_id=_GOALKICK,
                 player_id=_KEEPER_ID,
-                team_id=1,
+                team_id="1",
                 start_x=8.0,
                 start_y=34.0,
                 end_x=30.0,
@@ -44,11 +44,11 @@ def _snapshot():
     # keeper (actor) deep; 3 reachable home teammates; 1 opponent -> exactly one opponent team.
     return pd.DataFrame(
         [
-            dict(action_id=1, team_id=1, player_id=0, is_goalkeeper=True, is_actor=True, x=8.0, y=34.0),
-            dict(action_id=1, team_id=1, player_id=1, is_goalkeeper=False, is_actor=False, x=30.0, y=34.0),
-            dict(action_id=1, team_id=1, player_id=2, is_goalkeeper=False, is_actor=False, x=45.0, y=20.0),
-            dict(action_id=1, team_id=1, player_id=3, is_goalkeeper=False, is_actor=False, x=25.0, y=50.0),
-            dict(action_id=1, team_id=2, player_id=4, is_goalkeeper=False, is_actor=False, x=20.0, y=34.0),
+            dict(action_id=1, team_id="1", player_id="0", is_goalkeeper=True, is_actor=True, x=8.0, y=34.0),
+            dict(action_id=1, team_id="1", player_id="1", is_goalkeeper=False, is_actor=False, x=30.0, y=34.0),
+            dict(action_id=1, team_id="1", player_id="2", is_goalkeeper=False, is_actor=False, x=45.0, y=20.0),
+            dict(action_id=1, team_id="1", player_id="3", is_goalkeeper=False, is_actor=False, x=25.0, y=50.0),
+            dict(action_id=1, team_id="2", player_id="4", is_goalkeeper=False, is_actor=False, x=20.0, y=34.0),
         ]
     )
 

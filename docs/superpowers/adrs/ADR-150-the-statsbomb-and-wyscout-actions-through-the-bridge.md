@@ -24,8 +24,9 @@ Three faults came with that.
 
 ## Decision
 
-1. **`to_actions` gives the actions of five providers.** The converters in `silly_kicks/spadl/` keep each rule, and
-   they keep integer ids for a direct caller. The bridge gives them the facts of the typed tables in the form of the
+1. **`to_actions` gives the actions of five providers.** The converters in `silly_kicks/spadl/` keep each rule.
+   Since ADR-155 (2026-12-31) they give text ids to a direct caller too, and the Wyscout converter itself gives a
+   missing player for `0`. The bridge gives them the facts of the typed tables in the form of the
    provider's file. No script calls the StatsBomb converter or the Wyscout converter.
 
 2. **The way back to the form of the file keeps each value of an action.** The points that a reader would not expect:

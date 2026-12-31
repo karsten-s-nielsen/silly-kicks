@@ -106,7 +106,7 @@ def test_layer2_config_actually_BUILDS_opportunities():
     out = build_opportunities(
         layer2_frames(gk_x=4.0),
         layer2_shot_actions((10.0,)),
-        home_team_id=5,
+        home_team_id="5",
         model_metadata={},
         config=layer2_config({}),
     )
@@ -127,7 +127,7 @@ def test_treatment_flips_with_the_keepers_DEPTH_end_to_end():
         out = build_opportunities(
             layer2_frames(gk_x=gk_x),
             layer2_shot_actions((10.0,)),
-            home_team_id=5,
+            home_team_id="5",
             model_metadata={},
             config=layer2_config({}),
         )
@@ -147,7 +147,7 @@ def test_the_partition_reflects_shot_DISTANCE_end_to_end():
         out = build_opportunities(
             layer2_frames(gk_x=4.0),
             layer2_shot_actions((distance,)),
-            home_team_id=5,
+            home_team_id="5",
             model_metadata={},
             config=layer2_config({}),
         )

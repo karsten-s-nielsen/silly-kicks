@@ -31,7 +31,7 @@ def _invert(gm: GoalMap) -> GoalMap:
 def _build(which: Literal["keeper", "rearguard"], model, **kwargs):
     frames = _committed_frame()
     return build_restdefense_ghost_frames(
-        frames, which=which, model=model, home_team_id=1, carrier=_carrier(), **kwargs
+        frames, which=which, model=model, home_team_id="1", carrier=_carrier(), **kwargs
     )
 
 

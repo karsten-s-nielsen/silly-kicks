@@ -12,6 +12,7 @@ from silly_kicks.causal.opportunities import (
     shot_arm_config,
     xcross_config,
 )
+from silly_kicks.typed_ids import to_typed_ids
 from tests.causal._fixtures import META, WIDE, actions, frames, frow, simple_actions
 
 SHOT = spadlconfig.actiontype_id["shot"]
@@ -22,8 +23,8 @@ FAIL = spadlconfig.result_id["fail"]
 def test_xcross_default_config_reproduces_legacy_byte_identically():
     f = frames({10.0: 5, 10.2: 5}, {10.0: WIDE, 10.2: WIDE})
     a = simple_actions([("cross", 10.1)])
-    legacy = build_opportunities(f, a, home_team_id=5, model_metadata=META)
-    explicit = build_opportunities(f, a, home_team_id=5, model_metadata=META, config=xcross_config(META))
+    legacy = build_opportunities(f, a, home_team_id="5", model_metadata=META)
+    explicit = build_opportunities(f, a, home_team_id="5", model_metadata=META, config=xcross_config(META))
     pd.testing.assert_frame_equal(legacy, explicit)
 
 
@@ -42,8 +43,8 @@ def test_saved_shot_yields_zero_scored_shot_yields_one():
     cfg = shot_arm_config(META)
     saved = simple_actions([("shot", 10.1, FAIL)])
     scored = simple_actions([("shot", 10.1, SUCCESS)])
-    y_saved = build_opportunities(f, saved, home_team_id=5, model_metadata=META, config=cfg)["Y"]
-    y_scored = build_opportunities(f, scored, home_team_id=5, model_metadata=META, config=cfg)["Y"]
+    y_saved = build_opportunities(f, saved, home_team_id="5", model_metadata=META, config=cfg)["Y"]
+    y_scored = build_opportunities(f, scored, home_team_id="5", model_metadata=META, config=cfg)["Y"]
     assert int(y_saved.iloc[0]) == 0
     assert int(y_scored.iloc[0]) == 1
 
@@ -139,8 +140,7 @@ def _shot_arm_corpus(n_spells=200, seed=0):
             action_rows.append([1, aid, per, 5, _LATE_GOAL_T, SHOT, SUCCESS, 14, 6, 0, 34])
             aid += 1
     f = pd.DataFrame(frame_rows)
-    f["player_id"] = f["player_id"].astype("Int64")
-    f["team_id"] = f["team_id"].astype("Int64")
+    f = to_typed_ids(f)
     return f, actions(action_rows)
 
 
@@ -155,7 +155,7 @@ def test_builder_level_positive_control_planted_gk_confounding_clears_band():
     assert _LATE_GOAL_T <= _ENTRY + cfg.outcome_window_seconds
 
     f, acts = _shot_arm_corpus()
-    opp = build_opportunities(f, acts, home_team_id=5, model_metadata=META, config=cfg)
+    opp = build_opportunities(f, acts, home_team_id="5", model_metadata=META, config=cfg)
     assert len(opp) == 200  # one spell per period; the exit frame closed each spell
     assert opp["Z"].nunique() == 2
     # REGISTERED precondition: control Y must VARY or the ATT is confounder-invariant

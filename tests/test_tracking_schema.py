@@ -83,23 +83,16 @@ def test_dynamic_low_cardinality_columns_stay_object():
         assert TRACKING_FRAMES_COLUMNS[col] == "object", col
 
 
-def test_kloppy_variant_overrides_game_and_player_id_to_object():
-    # F1b (ADR-106): kloppy overrides only game_id + player_id to object (kloppy domain strings +
-    # dynamic player_id). team_id INHERITS the base `category` (category-of-object here).
-    assert KLOPPY_TRACKING_FRAMES_COLUMNS["game_id"] == "object"
-    assert KLOPPY_TRACKING_FRAMES_COLUMNS["player_id"] == "object"
-    assert KLOPPY_TRACKING_FRAMES_COLUMNS["team_id"] == "category"
-    for k, v in TRACKING_FRAMES_COLUMNS.items():
-        if k not in {"game_id", "player_id"}:
-            assert KLOPPY_TRACKING_FRAMES_COLUMNS[k] == v
+def test_kloppy_frames_have_the_one_schema():
+    assert KLOPPY_TRACKING_FRAMES_COLUMNS == TRACKING_FRAMES_COLUMNS
 
 
 def test_team_id_is_category_player_id_is_not():
-    # F1b (ADR-106) option A: team_id -> category (static, low-card); player_id stays Int64/object
+    # F1b (ADR-106) option A: team_id -> category (static, low-card); player_id stays object
     # (dynamic post-build, ADR-103 rule).
     assert TRACKING_FRAMES_COLUMNS["team_id"] == "category"
-    assert TRACKING_FRAMES_COLUMNS["player_id"] == "Int64"
-    assert TRACKING_FRAMES_COLUMNS["game_id"] == "int64"
+    assert TRACKING_FRAMES_COLUMNS["player_id"] == "object"
+    assert TRACKING_FRAMES_COLUMNS["game_id"] == "object"
 
 
 def test_the_base_id_dtypes_can_actually_hold_the_ball_rows_NA():

@@ -32,7 +32,7 @@ from tests.tracking.test_ghost_gk import _fitted_model
 
 
 def _defending_outfield(frames: pd.DataFrame) -> pd.DataFrame:
-    return frames[(frames["team_id"] == 1).fillna(False) & ~frames["is_goalkeeper"].astype(bool)]
+    return frames[(frames["team_id"] == "1").fillna(False) & ~frames["is_goalkeeper"].astype(bool)]
 
 
 # --- the gkdv DAS sum ----------------------------------------------------------------------------------------------
@@ -74,7 +74,7 @@ def test_a_nan_imposed_position_gives_the_keeper_no_position():
 
 def test_a_keeper_that_is_not_a_target_keeps_its_position():
     frames = _frames_two_defenders()
-    targets = _targets_one_frame().assign(defending_team_id=2)  # the target names the other team
+    targets = _targets_one_frame().assign(defending_team_id="2")  # the target names the other team
     out = _substitute_defending_keeper(frames, targets, np.array([np.nan]), np.array([np.nan]), params=GkdvParams())
     pd.testing.assert_frame_equal(out, frames)
 
@@ -89,7 +89,7 @@ def _nearest(frames: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
 def test_the_nearest_control_moves_the_nearest_defender_on_a_complete_frame():
     near = _defending_outfield(_nearest(_frames_two_defenders(), _targets_one_frame()))
     assert np.isfinite(near[["x", "y"]].to_numpy(dtype=float)).all()
-    assert float(near.loc[near["player_id"] == 101, "x"].iloc[0]) == 16.0
+    assert float(near.loc[near["player_id"] == "101", "x"].iloc[0]) == 16.0
 
 
 def test_with_no_keeper_position_the_nearest_control_is_missing():
@@ -125,7 +125,7 @@ def test_on_a_complete_frame_each_random_control_moves_one_defender():
 
 def test_with_a_defender_row_with_no_position_the_nearest_control_is_missing():
     frames = _frames_two_defenders()
-    frames.loc[frames["player_id"] == 102, ["x", "y"]] = np.nan  # the far defender has no position
+    frames.loc[frames["player_id"] == "102", ["x", "y"]] = np.nan  # the far defender has no position
     near = _defending_outfield(_nearest(frames, _targets_one_frame()))
     # Released: 101 (the nearest finite row) was moved to (16, 44) although 102 might be nearer.
     assert not ((near["x"] == 16.0) & (near["y"] == 44.0)).any()
@@ -151,7 +151,7 @@ def _drop_reason_of_changed_frame(*, coords: tuple[str, ...] | None, give_carrie
     else:
         frames.loc[keeper, list(coords)] = np.nan
     _cf, prov, report = build_ghost_frames(
-        frames, model=_fitted_model()[0], home_team_id=1, goal_map=goal_map, carrier=carrier
+        frames, model=_fitted_model()[0], home_team_id="1", goal_map=goal_map, carrier=carrier
     )
     reasons = dict(zip(prov["frame_id"], prov["drop_reason"], strict=True))
     assert pd.isna(reasons[0]), "the frame with a complete keeper row must stay in the domain"
@@ -180,7 +180,7 @@ def test_with_the_inferred_carrier_a_keeper_row_with_no_position_has_no_possessi
 
 
 def _threat(actual: pd.DataFrame, ghost: pd.DataFrame) -> float:
-    return delta_threat_suppression(actual, ghost, attacking_team_id=2, xt=arms._fitted_xt(), goal_map=arms._GOAL_MAP)
+    return delta_threat_suppression(actual, ghost, attacking_team_id="2", xt=arms._fitted_xt(), goal_map=arms._GOAL_MAP)
 
 
 def _das(actual: pd.DataFrame, ghost: pd.DataFrame) -> float:

@@ -42,8 +42,6 @@ The primary security surface remains input validation on provider DataFrames. Si
 converters enforce it via `_validate_input_columns()` at their entry point — `statsbomb`, `wyscout`,
 `opta`, `sportec`, `metrica` and `gradientsports`. The other two do not. `kloppy` is
 structural — it takes a typed `EventDataset`, not a DataFrame, so kloppy's own parser has already
-constrained the shape. **`skillcorner` is a genuine gap**: `convert_to_actions(events: pd.DataFrame,
-match_metadata: dict)` takes a caller-supplied raw provider DataFrame and indexes it directly, so a
-missing column surfaces as a bare `KeyError` rather than the converter's validation error. Two
-earlier versions of this line were wrong — first claiming "every converter entry point", then
-excusing SkillCorner as structural — and the honest statement is that it is unvalidated.
+constrained the shape. **`skillcorner` checks a part**: `convert_to_actions` raises a `ValueError`
+that names a missing end column (ADR-133). It does not check the other columns, so a missing one
+surfaces as a bare `KeyError`.

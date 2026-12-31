@@ -20,7 +20,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks.id_compat import ids_match
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._config import _DEFAULT_PARAMS, TerritorialDefenseParams
 from ._engine import remove_player_row
@@ -59,6 +59,9 @@ def arm_a_threat_suppressed(
     :func:`silly_kicks.territorial_defense._engine.remove_player_row`). Positive = D suppressed the
     attacking team's threat. No ``pitch_control_cache`` (ADR-043).
     """
+    actual_frame, cf_frame = require_typed_ids(
+        "arm_a_threat_suppressed", actual_frame, cf_frame, attacking_team_id=attacking_team_id
+    )
     from silly_kicks import tracking
     from silly_kicks.tracking import SpearmanParams
 
@@ -97,8 +100,6 @@ def arm_a_threat_suppressed_batch(
     ``attacking_team_id_by_frame`` is a scalar (applied to every frame) OR a dict keyed by the
     frame-key tuple. Returns a Series indexed by the frame keys. No ``pitch_control_cache`` (ADR-043).
     """
-    # ADR-019/ADR-068: group both legs via group_rows (canonical keys, O(1) lookup) rather than a raw
-    # `dict(tuple(df.groupby(...)))`, whose raw-tuple keys would mis-compare across a dtype skew.
     a = group_rows(actual_frames, _FRAME_KEYS)
     c = group_rows(cf_frames, _FRAME_KEYS)
     a_keys, c_keys = set(a.keys()), set(c.keys())
@@ -130,7 +131,7 @@ def nearest_defender_pos(frame: pd.DataFrame, target_xy, *, defending_team_id) -
     ``argmin`` would otherwise pick the row with no position, as the first NaN.
     """
     is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
-    on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
+    on_def = (frame["team_id"] == defending_team_id).to_numpy()
     mask = on_def & ~is_ball
     if not mask.any():
         return -1
@@ -202,8 +203,6 @@ def contesting_defender_is_d(frame: pd.DataFrame, target_xy, *, defending_team_i
     corpus (real SB360) rather than a structural value for every defender. Full-tracking frames (no
     ``is_actor`` column, real ids throughout) are measurable end to end.
     """
-    from silly_kicks.id_compat import same_id
-
     pos = nearest_defender_pos(frame, target_xy, defending_team_id=defending_team_id)
     if pos < 0:
         return float("nan")
@@ -212,4 +211,4 @@ def contesting_defender_is_d(frame: pd.DataFrame, target_xy, *, defending_team_i
         is_actor = frame["is_actor"].astype("boolean").fillna(False).to_numpy(dtype=bool)
         if not bool(is_actor[pos]):
             return float("nan")
-    return 1.0 if same_id(frame.iloc[pos]["player_id"], d_player_id) else 0.0
+    return float((frame["player_id"] == d_player_id).iloc[pos])

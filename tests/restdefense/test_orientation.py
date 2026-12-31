@@ -36,7 +36,7 @@ def _swapped_goal_map(frames):
     """A GoalMap with the two teams' defended ends EXCHANGED (built by relabelling team ids)."""
     relabelled = frames.copy()
     tid = relabelled["team_id"]
-    relabelled["team_id"] = tid.where(tid.isna(), tid.map({1: 2, 2: 1}).astype("Int64"))
+    relabelled["team_id"] = tid.where(tid.isna(), tid.map({"1": "2", "2": "1"}))
     return resolve_defended_goals(relabelled)
 
 

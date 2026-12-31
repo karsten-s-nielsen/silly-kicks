@@ -99,8 +99,8 @@ def _is_surrogate(col: str) -> bool:
 
 
 def test_identity_relabel_preserves_observed_metric_values():
-    a = compute_team_coordination(make_coordination_match(seconds=150.0, team_ids=(1, 2)), params=_FAST)
-    b = compute_team_coordination(make_coordination_match(seconds=150.0, team_ids=(7, 9)), params=_FAST)
+    a = compute_team_coordination(make_coordination_match(seconds=150.0, team_ids=("1", "2")), params=_FAST)
+    b = compute_team_coordination(make_coordination_match(seconds=150.0, team_ids=("7", "9")), params=_FAST)
     for attr, _keys, metrics in _TABLES:
         ta, tb = getattr(a, attr), getattr(b, attr)
         for m in metrics:

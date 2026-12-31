@@ -1,5 +1,6 @@
 """Metrica DataFrame SPADL converter tests."""
 
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -293,7 +294,8 @@ class TestMetricaChallengeCompoundSubtypes:
         assert len(actions) >= 1
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["tackle"]
 
-    def test_challenge_foul_pairs_with_card(self):
+    @pytest.mark.parametrize("players", [["Home_5", "Home_5"], [7, "7"], ["7", 7.0]])
+    def test_challenge_foul_pairs_with_card(self, players):
         """CHALLENGE-FAULT-LOST → foul; subsequent CARD upgrades result_id."""
         events = pd.DataFrame(
             {
@@ -304,7 +306,7 @@ class TestMetricaChallengeCompoundSubtypes:
                 "period": [1, 1],
                 "start_time_s": [10.0, 11.0],
                 "end_time_s": [10.5, 11.5],
-                "player": ["Home_5", "Home_5"],
+                "player": players,
                 "team": ["Home", "Home"],
                 "start_x": [50.0, 50.0],
                 "start_y": [34.0, 34.0],
@@ -319,7 +321,8 @@ class TestMetricaChallengeCompoundSubtypes:
 
 
 class TestMetricaSetPieceShotComposition:
-    def test_freekick_then_shot_within_5s_same_player_upgrades_shot(self):
+    @pytest.mark.parametrize("players", [["Home_11", "Home_11"], [7, "7"]])
+    def test_freekick_then_shot_within_5s_same_player_upgrades_shot(self, players):
         events = pd.DataFrame(
             {
                 "match_id": ["G1", "G1"],
@@ -329,7 +332,7 @@ class TestMetricaSetPieceShotComposition:
                 "period": [1, 1],
                 "start_time_s": [10.0, 12.0],
                 "end_time_s": [10.5, 12.5],
-                "player": ["Home_11", "Home_11"],
+                "player": players,
                 "team": ["Home", "Home"],
                 "start_x": [50.0, 95.0],
                 "start_y": [34.0, 34.0],
@@ -341,7 +344,8 @@ class TestMetricaSetPieceShotComposition:
         assert len(actions) == 1
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["shot_freekick"]
 
-    def test_freekick_then_shot_different_player_no_upgrade(self):
+    @pytest.mark.parametrize("players", [["Home_11", "Home_22"], [None, None]])
+    def test_freekick_then_shot_different_player_no_upgrade(self, players):
         events = pd.DataFrame(
             {
                 "match_id": ["G1", "G1"],
@@ -351,7 +355,7 @@ class TestMetricaSetPieceShotComposition:
                 "period": [1, 1],
                 "start_time_s": [10.0, 12.0],
                 "end_time_s": [10.5, 12.5],
-                "player": ["Home_11", "Home_22"],
+                "player": players,
                 "team": ["Home", "Home"],
                 "start_x": [50.0, 95.0],
                 "start_y": [34.0, 34.0],
@@ -596,6 +600,23 @@ class TestMetricaGoalkeeperIdsRouting:
         assert len(actions) == 2
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["keeper_pick_up"]
         assert actions["type_id"].iloc[1] == spadlconfig.actiontype_id["pass"]
+
+    @pytest.mark.parametrize("keeper", [7.0, 7, "7"])
+    @pytest.mark.parametrize("player", [7.0, 7, "7"])
+    def test_a_keeper_is_found_in_each_spelling_of_the_id(self, player, keeper):
+        df = _df_metrica_pass_by_gk().assign(player=player)
+        actions, _ = metrica_mod.convert_to_actions(
+            df, home_team_id="Home", goalkeeper_ids={keeper}, home_team_start_left=True
+        )
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id[t] for t in ("keeper_pick_up", "pass")]
+
+    @pytest.mark.parametrize("mark", [None, float("nan"), pd.NA, pd.NaT, Decimal("NaN")])
+    def test_an_event_with_no_player_is_no_act_of_a_keeper(self, mark):
+        df = _df_metrica_pass_by_gk().assign(player=pd.Series([mark], dtype=object))
+        actions, _ = metrica_mod.convert_to_actions(
+            df, home_team_id="Home", goalkeeper_ids={"7", mark}, home_team_start_left=True
+        )
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id["pass"]]
 
     def test_recovery_by_gk_maps_to_keeper_pick_up(self):
         actions, _ = metrica_mod.convert_to_actions(

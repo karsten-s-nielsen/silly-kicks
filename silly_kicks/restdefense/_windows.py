@@ -7,8 +7,8 @@ possession, its linked frame, the ball's frame-x, the team's own/attacked goal e
 ``GoalMap``), a moment-of-loss flag, and -- for actions that fail a gate -- a drop reason. Dropping
 is drop-AND-COUNT (every action gets a disposition), so the orchestrator's report conserves.
 
-All orientation comes from the ``GoalMap`` (ADR-055), never team identity; ids compare via
-``id_compat`` (ADR-019). Pure: the caller's ``actions``/``frames`` are never mutated.
+All orientation comes from the ``GoalMap`` (ADR-055), never team identity. Pure: the caller's
+``actions``/``frames`` are never mutated.
 """
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import agreed, possession_readings
-from silly_kicks.id_compat import align_join_keys, canonical_id_series, ids_equal
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl.utils import _chronological_order
 from silly_kicks.tracking import link_actions_to_frames
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
+from silly_kicks.typed_ids import row_keys
 
 from ._columns import RD_FRAME_KEYS, RD_SAMPLE_KEYS
 from ._config import RestDefenseParams
@@ -81,12 +81,11 @@ def _ownership(acts: pd.DataFrame, possession: pd.Series) -> tuple[pd.Series, pd
     """The rows whose team owns their possession, their number in it, and the last of them: the loss of the ball.
 
     A possession is (game, possession_id): add_possessions restarts its counter per game, so possession_id alone
-    merges possession k of every game (spec 2026-11-08 tracking-batch section 4.9, the W9.6 game-split property). The
-    game key is the canonical id (ADR-019). A row with no possession has no owner, and a table with none gives no
-    group (ADR-141)."""
-    key = [canonical_id_series(acts["game_id"]), possession]
+    merges possession k of every game (spec 2026-11-08 tracking-batch section 4.9, the W9.6 game-split property). A row
+    with no possession has no owner, and a table with none gives no group (ADR-141)."""
+    key = [acts["game_id"], possession]
     owner = acts["team_id"].groupby(key, sort=False).transform(_possession_owner).reindex(acts.index)
-    own = ids_equal(acts["team_id"], owner)
+    own = acts["team_id"] == owner
     count = own.groupby(key, sort=False)
     nth = count.cumsum()
     return own, nth, own & nth.eq(count.transform("sum"))
@@ -130,7 +129,7 @@ def select_rest_defense_samples(
     if readings is not None:
         numbered = acts["possession_id"].notna()
         owns, _, losses = zip(*(_ownership(acts, numbers) for numbers in readings), strict=True)
-        row, team = acts.index.to_series(), canonical_id_series(acts["team_id"])
+        row, team = acts.index.to_series(), acts["team_id"]
         is_loss = reduce(agreed, losses).astype("boolean").mask(_several_can_join(readings, row.mask(numbered)))
         owned = reduce(agreed, owns).astype("boolean").mask(_several_can_join(readings, team.mask(numbered)))
         in_possession = numbered & owned.fillna(False).astype(bool)
@@ -158,22 +157,14 @@ def select_rest_defense_samples(
         .rename(columns={"x": "ball_x"})
         .drop_duplicates(subset=RD_FRAME_KEYS, keep="first")
     )
-    la, rb = align_join_keys(acts, ball, RD_FRAME_KEYS)
-    acts = la.merge(rb, on=RD_FRAME_KEYS, how="left").reset_index(drop=True)
+    acts = acts.merge(ball, on=RD_FRAME_KEYS, how="left").reset_index(drop=True)
 
     # --- own / attacked goal ends (GoalMap, built once per match; ADR-055) ----------------------
-    g = canonical_id_series(acts["game_id"])
-    p = canonical_id_series(acts["period_id"])
-    t = canonical_id_series(acts["team_id"])
-    ckeys = list(zip(g, p, t, strict=True))
-    own_map: dict = {}
-    att_map: dict = {}
-    for key in set(ckeys):
-        cg, cp, ct = key
-        own_map[key] = goal_map.get(cg, cp, ct, allow_guess=True)
-        att_map[key] = goal_map.attacked_goal(cg, cp, ct, allow_guess=True)
-    acts["own_goal_x"] = pd.Series([own_map[k] for k in ckeys], index=acts.index, dtype="float64")
-    acts["attacked_goal_x"] = pd.Series([att_map[k] for k in ckeys], index=acts.index, dtype="float64")
+    keys = row_keys(acts, ["game_id", "period_id", "team_id"])
+    own = {key: goal_map.get(*key, allow_guess=True) for key in set(keys)}
+    attacked = {key: goal_map.attacked_goal(*key, allow_guess=True) for key in own}
+    acts["own_goal_x"] = pd.Series([own[k] for k in keys], index=acts.index, dtype="float64")
+    acts["attacked_goal_x"] = pd.Series([attacked[k] for k in keys], index=acts.index, dtype="float64")
 
     # --- gate: assign the first applicable drop reason (precedence) ------------------------------
     reason = pd.Series(pd.NA, index=acts.index, dtype="object")

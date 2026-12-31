@@ -126,7 +126,7 @@ def test_frame_metadata(actions_3, snapshots_combined):
     from silly_kicks.tracking._snapshot import snapshot_to_tracking_frames
 
     frames, _links = snapshot_to_tracking_frames(snapshots_combined, actions_3)
-    assert (frames["game_id"] == 1).all()
+    assert (frames["game_id"] == "1").all()
     assert (frames["period_id"] == 1).all()
     assert (frames["time_seconds"] == 5.0).all()
     assert (frames["frame_id"] == 10).all()  # frame_id = action_id

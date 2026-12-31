@@ -18,7 +18,6 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
 from silly_kicks._missing import missing_rows
-from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series
 from silly_kicks.tracking import (
     GoalEndUnresolvedError,
     compute_defensive_line,
@@ -27,6 +26,7 @@ from silly_kicks.tracking import (
     zero_velocity_if_unavailable,
 )
 from silly_kicks.tracking.pitch_control import PitchControlCache
+from silly_kicks.typed_ids import require_typed_ids, to_typed_ids
 
 from ._columns import (
     RD_ARM_COLUMNS,
@@ -63,12 +63,12 @@ _DEFAULT_PARAMS = RestDefenseParams()
 
 
 def _resolved_team_keys(frames: pd.DataFrame, goal_map) -> set:
-    """Canonical ``(game, period, team)`` keys whose defended end resolves (else NaN geometry)."""
+    """The ``(game, period, team)`` keys whose defended end resolves (else NaN geometry)."""
     teams = frames.loc[frames["team_id"].notna(), ["game_id", "period_id", "team_id"]].drop_duplicates()
     resolved = set()
     for g, p, t in teams.itertuples(index=False):
         if goal_map.get(g, p, t, allow_guess=True) is not None:
-            resolved.add((canonical_id(g), canonical_id(p), canonical_id(t)))
+            resolved.add((g, p, t))
     return resolved
 
 
@@ -77,10 +77,8 @@ def _engine_tables(frames: pd.DataFrame, goal_map, params: RestDefenseParams):
     resolved = _resolved_team_keys(frames, goal_map)
     if not resolved:
         return None, None
-    gk = canonical_id_series(frames["game_id"])
-    pk = canonical_id_series(frames["period_id"])
-    tk = canonical_id_series(frames["team_id"])
-    keymask = np.array([(g, p, t) in resolved for g, p, t in zip(gk, pk, tk, strict=True)])
+    keys = zip(frames["game_id"], frames["period_id"], frames["team_id"], strict=True)
+    keymask = np.array([key in resolved for key in keys])
     rframes = frames[_flag(frames["is_ball"]).to_numpy() | keymask]
     dl = compute_defensive_line(rframes, goal_map=goal_map, n=params.n_rearguard)
     team_ids = rframes.loc[rframes["team_id"].notna(), "team_id"].dropna().unique()
@@ -89,7 +87,7 @@ def _engine_tables(frames: pd.DataFrame, goal_map, params: RestDefenseParams):
 
 
 def _geometry_source_by_key(keep: pd.DataFrame, goal_map) -> dict:
-    """``{(canon game, canon period, canon team): "resolved"|"guessed"|"unresolved"}`` (IMPL-02).
+    """``{(game, period, team): "resolved"|"guessed"|"unresolved"}`` (IMPL-02).
 
     "resolved" = a GoalMap end from clear GK evidence (``allow_guess=False``); "guessed" = only an
     ``allow_guess=True`` fallback resolves it (an inference that matters on FOV-cropped SB360);
@@ -104,19 +102,18 @@ def _geometry_source_by_key(keep: pd.DataFrame, goal_map) -> dict:
             src = "guessed"
         else:
             src = "unresolved"
-        out[(canonical_id(g), canonical_id(p), canonical_id(t))] = src
+        out[g, p, t] = src
     return out
 
 
 def _opponent_map(frames: pd.DataFrame) -> dict:
-    """``{(canonical game, canonical team): opponent_id}`` for two-team games (else absent)."""
+    """``{(game, team): opponent_id}`` for two-team games (else absent)."""
     out: dict = {}
     by_game = frames.loc[frames["team_id"].notna()].groupby("game_id")["team_id"].unique()
     for game, teamlist in by_game.items():
         teams = list(teamlist)
         if len(teams) == 2:
-            out[(canonical_id(game), canonical_id(teams[0]))] = teams[1]
-            out[(canonical_id(game), canonical_id(teams[1]))] = teams[0]
+            out[game, teams[0]], out[game, teams[1]] = teams[1], teams[0]
     return out
 
 
@@ -128,9 +125,7 @@ def _merge_engine_cols(keep: pd.DataFrame, dl, ts) -> pd.DataFrame:
             for c in cols:
                 out[c] = np.nan
             continue
-        sel = table[[*merge_keys, *cols]]
-        left, right = align_join_keys(out, sel, merge_keys)
-        out = left.merge(right, on=merge_keys, how="left")
+        out = out.merge(table[[*merge_keys, *cols]], on=merge_keys, how="left")
     return out
 
 
@@ -144,7 +139,7 @@ _DEFAULT_LAYER2_BATCH = 64
 def _make_context(row, opp_map) -> SampleContext:
     return SampleContext(
         team_id=row.team_id,
-        opponent_id=opp_map.get((canonical_id(row.game_id), canonical_id(row.team_id)), pd.NA),
+        opponent_id=opp_map.get((row.game_id, row.team_id), pd.NA),
         ball_x=_f(row.ball_x),
         own_goal_x=_f(row.own_goal_x),
         attacked_goal_x=_f(row.attacked_goal_x),
@@ -213,7 +208,7 @@ def _score_chunk(chunk, keep_list, rows, frames, groups, opp_map, params, xt, go
     prepared: list = []  # (i, key, ctx, frame_rows, frame_key)
     for i in chunk:
         row = keep_list[i]
-        key = (canonical_id(row.game_id), canonical_id(row.period_id), canonical_id(row.team_id))
+        key = (row.game_id, row.period_id, row.team_id)
         frame_rows = groups.get(row.game_id, row.period_id, row.frame_id)
         ctx = _make_context(row, opp_map)
         prepared.append((i, key, ctx, frame_rows, (row.game_id, row.period_id, row.frame_id)))
@@ -304,6 +299,9 @@ def compute_rest_defense(
         samples[["team_id", "action_id", "rd_num_superiority", "rd_gk_to_line_distance"]].head()
         assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in
     """
+    actions, frames, links, visible_area = require_typed_ids(
+        "compute_rest_defense", actions, frames, links, visible_area
+    )
     if goal_map is None:
         goal_map = resolve_defended_goals(frames)
     windows = select_rest_defense_samples(actions, frames, goal_map=goal_map, params=params, links=links)
@@ -403,6 +401,7 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
         per_match = summarize_rest_defense(samples, by="match")
         per_match[["team_id", "rd_num_superiority", "n_samples"]]
     """
+    samples = require_typed_ids("summarize_rest_defense", samples)
     if by == "possession":
         keys = ["game_id", "period_id", "team_id", "possession_id"]
     elif by == "match":
@@ -426,4 +425,4 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     agg["n_samples"] = grouped.size()
     agg["n_losses"] = grouped["is_possession_loss"].sum(min_count=1)
     agg["n_losses_open"] = grouped["n_losses_open"].sum(min_count=1)
-    return agg.reset_index()
+    return to_typed_ids(agg.reset_index())

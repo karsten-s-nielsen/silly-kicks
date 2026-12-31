@@ -33,11 +33,10 @@ base, so it is used straight (no cross-period offset). ``periods`` = the sorted 
 keepers end at ``(last period, +inf)``. The per-period decomposition is the shared
 :func:`~silly_kicks.keeper_identity.build_keeper_appearances_from_segments`.
 
-Gradient Sports ids are INTEGERS; the port's id columns are ``object``, so they are stored un-coerced
-and every id comparison routes through :mod:`silly_kicks.id_compat` (ADR-019). The roster is read
+Gradient Sports ids are INTEGERS; each is read as text (ADR-155). The roster is read
 tolerantly -- nested (``it["player"]["id"]`` / ``it["team"]["id"]``) OR flat (``it["playerId"]`` /
 ``it["teamId"]``). Imports are confined to :mod:`silly_kicks.keeper_identity` +
-:mod:`silly_kicks.id_compat` + pandas/stdlib -- NOT :mod:`silly_kicks.tracking`.
+:mod:`silly_kicks.typed_ids` + pandas/stdlib -- NOT :mod:`silly_kicks.tracking`.
 
 **Starting-keeper-selection rule + roster-shape tolerance (reported).** The starter is the team GK
 that (a) is NOT introduced as a ``SUB`` ``playerOnId`` and (b) has the EARLIEST on-ball action in the
@@ -57,11 +56,11 @@ from typing import Any
 
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.keeper_identity import (
     KeeperSegment,
     build_keeper_appearances_from_segments,
 )
+from silly_kicks.typed_ids import to_typed_id
 
 __all__ = ["extract_keeper_appearances"]
 
@@ -78,20 +77,20 @@ _GK_POSITION_GROUPS = frozenset({"GK", "GOALKEEPER"})
 _STARTER_PERIOD = 1
 
 
-def _player_id(item: dict) -> object | None:
+def _player_id(item: dict) -> str | None:
     """The roster record's player id -- nested ``item["player"]["id"]`` or flat ``item["playerId"]``."""
     player = item.get("player")
     if isinstance(player, dict) and player.get("id") is not None:
-        return player["id"]
-    return item.get("playerId")
+        return to_typed_id(player["id"])
+    return to_typed_id(item.get("playerId"))
 
 
-def _team_id(item: dict) -> object | None:
+def _team_id(item: dict) -> str | None:
     """The roster record's team id -- nested ``item["team"]["id"]`` or flat ``item["teamId"]``."""
     team = item.get("team")
     if isinstance(team, dict) and team.get("id") is not None:
-        return team["id"]
-    return item.get("teamId")
+        return to_typed_id(team["id"])
+    return to_typed_id(item.get("teamId"))
 
 
 def _is_goalkeeper(item: dict) -> bool:
@@ -100,34 +99,28 @@ def _is_goalkeeper(item: dict) -> bool:
     return isinstance(pos, str) and pos.strip().upper() in _GK_POSITION_GROUPS
 
 
-def _roster_index(roster: list[dict]) -> tuple[dict[object, dict[str, Any]], dict[object, object]]:
-    """Index the roster into ``(gk_by_team, player_team)``.
+def _roster_index(roster: list[dict]) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Index the roster into ``(gk_by_team, player_team)``: the keepers of each team, and the team of EVERY player.
 
-    ``gk_by_team`` maps a CANONICAL team key -> ``{"raw_team": <raw team id>, "gks": [<raw gk id>...]}``
-    (the raw team id is carried through for the stored ``team_id``; the key is canonical so the sub
-    events -- keyed on the same team id -- line up, ADR-019). ``player_team`` maps EVERY canonical
-    player id -> its raw team id, so a ``SUB`` with a null ``teamId`` can derive its team from the
-    outgoing player. A record with no resolvable player id is skipped.
+    ``player_team`` lets a ``SUB`` with a null ``teamId`` derive its team from the outgoing player. A record with no
+    resolvable player id is skipped.
     """
-    gk_by_team: dict[object, dict[str, Any]] = {}
-    player_team: dict[object, object] = {}
+    gk_by_team: dict[str, list[str]] = {}
+    player_team: dict[str, str] = {}
     for item in roster:
-        pid = _player_id(item)
-        if pid is None:
+        pid, tid = _player_id(item), _team_id(item)
+        if pid is None or tid is None:
             continue
-        tid = _team_id(item)
-        if tid is not None:
-            player_team[canonical_id(pid)] = tid
-        if _is_goalkeeper(item) and tid is not None:
-            entry = gk_by_team.setdefault(canonical_id(tid), {"raw_team": tid, "gks": []})
-            entry["gks"].append(pid)
+        player_team[pid] = tid
+        if _is_goalkeeper(item):
+            gk_by_team.setdefault(tid, []).append(pid)
     return gk_by_team, player_team
 
 
-def _sub_events(events: list[dict], player_team: dict[object, object]) -> list[dict[str, Any]]:
+def _sub_events(events: list[dict], player_team: dict[str, str]) -> list[dict[str, Any]]:
     """The chronologically-sortable ``SUB`` gameEvents, normalized.
 
-    Each is ``{"period", "time", "team_raw", "off", "on"}``. A SUB missing its outgoing/incoming
+    Each is ``{"period", "time", "team", "off", "on"}``. A SUB missing its outgoing/incoming
     player or its period is skipped (it cannot be resolved / dated); a null ``teamId`` derives the
     team from the OUTGOING player's roster team (``None`` when the outgoing player is unknown -- such a
     sub cannot be attributed and is filtered by the walk). ``startGameClock`` is period-relative
@@ -138,21 +131,18 @@ def _sub_events(events: list[dict], player_team: dict[object, object]) -> list[d
         ge = event.get("gameEvents") or {}
         if ge.get("gameEventType") != _SUB_EVENT_TYPE:
             continue
-        off = ge.get("playerOffId")
-        on = ge.get("playerOnId")
+        off, on = to_typed_id(ge.get("playerOffId")), to_typed_id(ge.get("playerOnId"))
         period = ge.get("period")
         if off is None or on is None or period is None:
             continue  # cannot resolve the change / date it to a period
         time = ge.get("startGameClock")
-        team_raw = ge.get("teamId")
-        if team_raw is None or (not isinstance(team_raw, str) and pd.isna(team_raw)):
-            # Null teamId -> derive from the OUTGOING player's roster team (may be None -> unattributable).
-            team_raw = player_team.get(canonical_id(off))
+        # Null teamId -> derive from the OUTGOING player's roster team (may be None -> unattributable).
+        team = to_typed_id(ge.get("teamId")) or player_team.get(off)
         subs.append(
             {
                 "period": int(period),
                 "time": float(time) if time is not None and not pd.isna(time) else 0.0,
-                "team_raw": team_raw,
+                "team": team,
                 "off": off,
                 "on": on,
             }
@@ -160,26 +150,23 @@ def _sub_events(events: list[dict], player_team: dict[object, object]) -> list[d
     return subs
 
 
-def _earliest_actions(events: list[dict], candidate_keys: set[Any]) -> dict[object, tuple[float, float]]:
-    """``{canonical player id -> earliest (period, startGameClock)}`` over on-ball gameEvents.
+def _earliest_actions(events: list[dict], candidates: set[str]) -> dict[str, tuple[float, float]]:
+    """``{player id -> earliest (period, startGameClock)}`` over on-ball gameEvents.
 
     The starter action signal (the sportec ``_earliest_acting`` idiom, but keyed on GS
     ``gameEvents.playerId`` + ``startGameClock``): the smallest ``(period, time)`` at which each
     candidate GK is the acting ``playerId`` of an ORDINARY (non-``SUB``) event -- SUB rows are
-    substitution markers, not on-ball actions. Restricted to ``candidate_keys`` (the non-subbed-on GK
+    substitution markers, not on-ball actions. Restricted to ``candidates`` (the non-subbed-on GK
     ids) so an unused bench keeper simply never appears here. A NaN/absent ``period`` or ``time`` sorts
     LAST (``math.inf``), so a dated action always beats an undated one.
     """
-    earliest: dict[object, tuple[float, float]] = {}
+    earliest: dict[str, tuple[float, float]] = {}
     for event in events:
         ge = event.get("gameEvents") or {}
         if ge.get("gameEventType") == _SUB_EVENT_TYPE:
             continue  # a substitution marker is not an on-ball action
-        pid = ge.get("playerId")
-        if pid is None:
-            continue
-        key = canonical_id(pid)
-        if key not in candidate_keys:
+        pid = to_typed_id(ge.get("playerId"))
+        if pid not in candidates:
             continue
         period = ge.get("period")
         time = ge.get("startGameClock")
@@ -187,15 +174,15 @@ def _earliest_actions(events: list[dict], candidate_keys: set[Any]) -> dict[obje
             float(period) if period is not None and not pd.isna(period) else math.inf,
             float(time) if time is not None and not pd.isna(time) else math.inf,
         )
-        if key not in earliest or stamp < earliest[key]:
-            earliest[key] = stamp
+        if pid not in earliest or stamp < earliest[pid]:
+            earliest[pid] = stamp
     return earliest
 
 
 def _resolve_starters(
-    gk_by_team: dict[object, dict[str, Any]], subs: list[dict[str, Any]], events: list[dict]
-) -> dict[object, tuple[object, object]]:
-    """``{canonical team key -> (raw team id, starting keeper id)}``.
+    gk_by_team: dict[str, list[str]], subs: list[dict[str, Any]], events: list[dict]
+) -> dict[str, str]:
+    """``{team id -> starting keeper id}``.
 
     The starter is the team GK that is NOT introduced by a substitution AND actually PLAYED -- i.e.
     among the roster GKs whose id is never a ``SUB`` ``playerOnId``, the one with the EARLIEST on-ball
@@ -204,20 +191,18 @@ def _resolve_starters(
     tie (degenerate) is broken by the smallest canonical id. A team with no acting, non-subbed-on GK
     seeds no starter (honest gap). See the module docstring's reported selection rule.
     """
-    subbed_on = {canonical_id(s["on"]) for s in subs}
-    candidate_keys = {canonical_id(g) for entry in gk_by_team.values() for g in entry["gks"]} - subbed_on
-    earliest = _earliest_actions(events, candidate_keys)
-    starters: dict[object, tuple[object, object]] = {}
-    for team_key, entry in gk_by_team.items():
+    subbed_on = {s["on"] for s in subs}
+    earliest = _earliest_actions(events, {g for keepers in gk_by_team.values() for g in keepers} - subbed_on)
+    starters: dict[str, str] = {}
+    for team, keepers in gk_by_team.items():
         # A starter candidate is a roster GK that is NOT introduced by a sub AND actually acted on the
-        # ball; `earliest` already excludes subbed-on ids (its `candidate_keys` filter), so membership
+        # ball; `earliest` already excludes subbed-on ids (its `candidates` filter), so membership
         # in `earliest` is the acting-and-not-subbed-on test.
-        acting = [g for g in entry["gks"] if canonical_id(g) in earliest]
+        acting = [g for g in keepers if g in earliest]
         if not acting:
             continue  # no acting, non-subbed-on GK -> seed no starter (honest gap)
-        # Earliest on-ball action wins; a residual tie falls back to the smallest canonical id.
-        starter = min(acting, key=lambda g: (earliest[canonical_id(g)], str(canonical_id(g))))
-        starters[team_key] = (entry["raw_team"], starter)
+        # Earliest on-ball action wins; a residual tie falls back to the smallest id.
+        starters[team] = min(acting, key=lambda g: (earliest[g], g))
     return starters
 
 
@@ -260,35 +245,31 @@ def extract_keeper_appearances(
     periods = sorted(observed | {_STARTER_PERIOD})
     first_period, last_period = periods[0], periods[-1]
 
-    # 1) Open a starter tenure per team at (first period, 0.0). `open_seg` is keyed by CANONICAL team
-    #    id so the change events (keyed on the same team id) close the right tenure (ADR-019);
+    # 1) Open a starter tenure per team at (first period, 0.0). `open_seg` is keyed by team id,
+    #    so the change events close the right tenure;
     #    `current_keeper` tracks each team's on-pitch keeper forward so a SUB is classified.
-    open_seg: dict[object, dict[str, Any]] = {}
-    current_keeper: dict[object, object] = {}
+    open_seg: dict[str, dict[str, Any]] = {}
+    current_keeper: dict[str, str] = {}
     finished: list[KeeperSegment] = []
-    for team_key, (raw_team, starter) in _resolve_starters(gk_by_team, subs, events).items():
-        open_seg[team_key] = {
-            "team_id": raw_team,
+    for team, starter in _resolve_starters(gk_by_team, subs, events).items():
+        open_seg[team] = {
+            "team_id": team,
             "player_id": starter,
             "source": "starting_xi",
             "start_period": first_period,
             "start_time": 0.0,
         }
-        current_keeper[team_key] = starter
+        current_keeper[team] = starter
 
     # 2) Apply keeper substitutions chronologically. A SUB is a KEEPER change iff the outgoing player
     #    is the team's CURRENT keeper; it then closes that tenure at (period, time) and opens the
     #    incoming keeper there. A SUB whose team is unattributable (null teamId + outgoing not in the
     #    roster) or whose outgoing player is not the current keeper (a non-keeper sub) is ignored.
     for ch in sorted(subs, key=lambda c: (c["period"], c["time"])):
-        team_raw = ch["team_raw"]
-        if team_raw is None or (not isinstance(team_raw, str) and pd.isna(team_raw)):
-            continue  # team unresolvable -> cannot attribute this substitution
-        team_key = canonical_id(team_raw)
-        cur = current_keeper.get(team_key)
-        if cur is None or not same_id(ch["off"], cur):
-            continue  # the outgoing player is not this team's current keeper -> a non-keeper sub
-        prior = open_seg.pop(team_key, None)
+        team = ch["team"]
+        if current_keeper.get(team) != ch["off"]:
+            continue  # no team, or the outgoing player is not its current keeper -> a non-keeper sub
+        prior = open_seg.pop(team, None)
         if prior is not None:
             finished.append(
                 KeeperSegment(
@@ -301,14 +282,14 @@ def extract_keeper_appearances(
                     end_time=ch["time"],
                 )
             )
-        open_seg[team_key] = {
-            "team_id": team_raw,
+        open_seg[team] = {
+            "team_id": team,
             "player_id": ch["on"],
             "source": "sub_events",
             "start_period": ch["period"],
             "start_time": ch["time"],
         }
-        current_keeper[team_key] = ch["on"]
+        current_keeper[team] = ch["on"]
 
     # 3) Close every still-open tenure at (last period, +inf) ("still on at the match end").
     for seg in open_seg.values():
@@ -324,4 +305,4 @@ def extract_keeper_appearances(
             )
         )
 
-    return build_keeper_appearances_from_segments(finished, periods, game_id=game_id)
+    return build_keeper_appearances_from_segments(finished, periods, game_id=to_typed_id(game_id))

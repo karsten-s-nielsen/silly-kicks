@@ -156,7 +156,7 @@ def run(
 
     def _work(item):
         _provider, match_id, _actions, frames, home_team_id, *_ = item
-        htid = cast("int | str", home_team_id)  # loader yields `object`; the engine wants int | str
+        htid = cast(str, home_team_id)  # loader yields `object`; the engine wants text
         _cf, prov, report = build_ghost_frames(frames, model=ghost_model, home_team_id=htid)
         targets = provenance_to_targets(prov, frames=frames, home_team_id=htid)
         # One full substitution_deltas per variant per match (spec S5): recomputing the pool-independent

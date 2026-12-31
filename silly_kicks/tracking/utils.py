@@ -565,7 +565,7 @@ def link_actions_to_frames(
         unlinked = a_group.iloc[n_timed:].copy()  # no frame in this game and period, or no time
         unlinked["frame_id"] = pd.array([pd.NA] * len(unlinked), dtype="Int64")
         unlinked["frame_time"] = float("nan")
-        unlinked["source_provider"] = None
+        unlinked["source_provider"] = pd.Series(None, index=unlinked.index, dtype=f_group["source_provider"].dtype)
         if n_timed == 0:
             parts.append(unlinked)
             continue

@@ -21,9 +21,9 @@ def test_fitted_xt_is_fitted():
 def test_keeper_sensitive_fixture_has_receiver_behind_A_rearguard():
     _actions, frames, _xt = make_keeper_sensitive_fixture()
     f = frames[frames["frame_id"] == frames["frame_id"].iloc[0]]
-    outfield = f[(f["team_id"] == 1) & ~f["is_goalkeeper"].astype(bool) & ~f["is_ball"].astype(bool)]
+    outfield = f[(f["team_id"] == "1") & ~f["is_goalkeeper"].astype(bool) & ~f["is_ball"].astype(bool)]
     a_line = outfield["x"].nsmallest(4).max()
-    a_gk = f[(f["team_id"] == 1) & f["is_goalkeeper"].astype(bool)]["x"].iloc[0]
-    b_deep = f[(f["team_id"] == 2) & ~f["is_ball"].astype(bool)]["x"].min()
+    a_gk = f[(f["team_id"] == "1") & f["is_goalkeeper"].astype(bool)]["x"].iloc[0]
+    b_deep = f[(f["team_id"] == "2") & ~f["is_ball"].astype(bool)]["x"].min()
     assert a_gk < b_deep < a_line  # B receiver between A's keeper and A's back line
     assert {"vx", "vy"} <= set(frames.columns)

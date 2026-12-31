@@ -13,6 +13,7 @@ import pytest
 
 from silly_kicks import corners as C
 from silly_kicks.spadl.config import actiontype_id
+from silly_kicks.typed_ids import require_typed_ids
 from tests.corners import test_keeper
 from tests.id_gate._population import derive_population
 from tests.spadl import test_restart_kicks as kicks
@@ -59,7 +60,7 @@ def _numbered(actions):
 
 
 def _rows(actions, frames):
-    return C.prepare_corner_routine_training_data(actions, frames, provider="sportec")
+    return C.prepare_corner_routine_training_data(actions.assign(**_KICK), frames, provider="sportec")
 
 
 def _runs(snapshots):
@@ -115,6 +116,7 @@ PLACES = [
     (_identify, "events.game_id.native", {"t_kick_earliest": None}),
     (_identify, "events.original_event_id possessions.original_event_id", {"t_kick_latest": None}),
     (_numbered, "actions.game_id", {"corner_id": 1}),
+    (_rows, "frames.player_id", {"moment": "target"}),
     (_runs, "snapshots.game_id", {"n_runs": 1}),
     (_runs, "snapshots.player_id", {"n_runs": 1}),
     (C.compute_corner_chance_quality, "corners.game_id actions.game_id", {"n_shots": 0, "n_goals": 0}),
@@ -142,5 +144,6 @@ def test_a_missing_id_has_one_answer_for_each_mark(call, lost, expected, mark, o
         gone = tables[name].isin(who).any(axis=1) | (not who)
         ids = [next(marks) if g else i for i, g in zip(tables[name][column], gone, strict=True)]
         tables[name] = tables[name].assign(**{column: pd.Series(ids, index=gone.index, dtype=object)})
-    row = call(**tables).iloc[-1]
+    require_typed_ids("the next function", answer := call(**tables))  # a table of the library is an input of it too
+    row = answer.iloc[-1]
     assert {c: None if pd.isna(row[c]) else row[c] for c in expected} == expected

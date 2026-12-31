@@ -765,10 +765,10 @@ class TestGradientsportsTackle:
             home_team_start_left=True,
             home_team_start_left_extratime=True,
         )
-        assert actions.iloc[0]["tackle_winner_player_id"] == 5
-        assert actions.iloc[0]["tackle_winner_team_id"] == 200
-        assert actions.iloc[0]["tackle_loser_player_id"] == 1
-        assert actions.iloc[0]["tackle_loser_team_id"] == 100
+        assert actions.iloc[0]["tackle_winner_player_id"] == "5"
+        assert actions.iloc[0]["tackle_winner_team_id"] == "200"
+        assert actions.iloc[0]["tackle_loser_player_id"] == "1"
+        assert actions.iloc[0]["tackle_loser_team_id"] == "100"
 
     def test_tackle_winner_columns_populated_when_carrier_holds(self):
         """Carrier (1/100) wins (== event_player_id) → challenger (5/200) lost."""
@@ -779,10 +779,10 @@ class TestGradientsportsTackle:
             home_team_start_left=True,
             home_team_start_left_extratime=True,
         )
-        assert actions.iloc[0]["tackle_winner_player_id"] == 1
-        assert actions.iloc[0]["tackle_winner_team_id"] == 100
-        assert actions.iloc[0]["tackle_loser_player_id"] == 5
-        assert actions.iloc[0]["tackle_loser_team_id"] == 200
+        assert actions.iloc[0]["tackle_winner_player_id"] == "1"
+        assert actions.iloc[0]["tackle_winner_team_id"] == "100"
+        assert actions.iloc[0]["tackle_loser_player_id"] == "5"
+        assert actions.iloc[0]["tackle_loser_team_id"] == "200"
 
     def test_tackle_passthrough_NaN_on_non_tackle_rows(self):
         """A pass row has NA on all four tackle columns."""
@@ -1159,7 +1159,7 @@ class TestGradientsportsNullActorEvents:
         )
         assert len(actions) == 2
         # First row: valid pass with real team_id
-        assert actions.iloc[0]["team_id"] == 100
+        assert actions.iloc[0]["team_id"] == "100"
         # Second row: null-actor challenge with NaN team_id (no canonical actor to resolve)
         assert pd.isna(actions.iloc[1]["team_id"])
 
@@ -1425,8 +1425,8 @@ class TestGradientsportsSyntheticMatchE2E:
         assert len(null_actor_rows) >= 2, f"Expected >=2 null-actor rows (OTB+CH + FOUL+FO), got {len(null_actor_rows)}"
         assert null_actor_rows["player_id"].isna().all()
         # And never a sentinel 0 anywhere.
-        assert int((actions["team_id"] == 0).sum()) == 0
-        assert int((actions["player_id"] == 0).sum()) == 0
+        assert int((actions["team_id"] == "0").sum()) == 0
+        assert int((actions["player_id"] == "0").sum()) == 0
 
 
 class TestGradientsportsAtomicComposability:
@@ -1548,8 +1548,8 @@ class TestGradientsportsOwnGoalCapture:
         actions, _ = _gs_convert(df, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True)
         assert actions.iloc[0]["type_id"] == spadlconfig.actiontype_id["bad_touch"]
         assert actions.iloc[0]["result_id"] == spadlconfig.result_id["owngoal"]
-        assert actions.iloc[0]["team_id"] == 100
-        assert actions.iloc[0]["player_id"] == 7
+        assert actions.iloc[0]["team_id"] == "100"
+        assert actions.iloc[0]["player_id"] == "7"
 
     @pytest.mark.parametrize(("player", "type_name"), [(1, "keeper_save"), (2, "interception")])
     def test_re_without_g_is_no_own_goal(self, player, type_name):
@@ -1613,8 +1613,8 @@ class TestGradientsportsCrossGoal:
         assert actions.iloc[0]["result_id"] == spadlconfig.result_id["fail"]
         assert actions.iloc[1]["type_id"] == spadlconfig.actiontype_id["shot_freekick"]
         assert actions.iloc[1]["result_id"] == spadlconfig.result_id["success"]
-        assert actions.iloc[1]["player_id"] == 9
-        assert actions.iloc[1]["team_id"] == 100
+        assert actions.iloc[1]["player_id"] == "9"
+        assert actions.iloc[1]["team_id"] == "100"
         assert list(actions["action_id"]) == [0, 1]
 
     def test_cross_goal_with_foul_orders_shot_before_foul(self):
@@ -1653,7 +1653,7 @@ class TestGradientsportsGoalCaptureRealistic:
         og = actions[actions["result_id"] == spadlconfig.result_id["owngoal"]]
         assert len(og) == 1
         assert (og["type_id"] == spadlconfig.actiontype_id["bad_touch"]).all()
-        assert (og["team_id"] == 100).all()
+        assert (og["team_id"] == "100").all()
         # the cross-goal's synthetic shot is present (a successful shot-class action by the crosser)
         shot_ids = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_freekick", "shot_penalty")]
         shots = actions[actions["type_id"].isin(shot_ids)]
@@ -2095,14 +2095,14 @@ class TestGradientsportsTeamAttributionNoSentinel:
         assert len(challenge) == 1
         assert pd.isna(challenge.iloc[0]["team_id"]), "null-actor challenge team_id must be NaN, not 0"
         assert pd.isna(challenge.iloc[0]["player_id"]), "null-actor challenge player_id must be NaN, not 0"
-        assert int((actions["team_id"] == 0).sum()) == 0
-        assert int((actions["player_id"] == 0).sum()) == 0
+        assert int((actions["team_id"] == "0").sum()) == 0
+        assert int((actions["player_id"] == "0").sum()) == 0
 
-    def test_team_id_and_player_id_dtype_nullable_int64(self):
+    def test_a_team_and_a_player_are_text(self):
         df = _df_two_attributed_passes_plus_null_team_row(null_player=True)
         actions, _ = _gs_convert(df, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True)
-        assert str(actions["team_id"].dtype) == "Int64"
-        assert str(actions["player_id"].dtype) == "Int64"
+        assert actions["team_id"].dtype == object
+        assert actions["player_id"].dtype == object
 
     def test_self_heal_fills_team_from_canonical_player_within_match(self):
         # Challenge row carries a real canonical player_id (7) but NULL team_id;
@@ -2111,8 +2111,10 @@ class TestGradientsportsTeamAttributionNoSentinel:
         actions, _ = _gs_convert(df, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True)
         challenge = actions[actions["type_id"] == spadlconfig.actiontype_id["tackle"]]
         assert len(challenge) == 1
-        assert challenge.iloc[0]["team_id"] == 100, "self-heal must resolve team from the canonical player's match team"
-        assert challenge.iloc[0]["player_id"] == 7
+        assert challenge.iloc[0]["team_id"] == "100", (
+            "self-heal must resolve team from the canonical player's match team"
+        )
+        assert challenge.iloc[0]["player_id"] == "7"
 
     def test_self_heal_ambiguous_player_team_raises(self):
         # Player 7 appears on both team 100 (row 0) and team 200 (row 1) -> refuse to guess.
@@ -2127,8 +2129,8 @@ class TestGradientsportsTeamAttributionNoSentinel:
         actions, _ = _gs_convert(
             events, home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True
         )
-        assert int((actions["team_id"] == 0).sum()) == 0, "no team_id sentinel 0 may remain"
-        assert int((actions["player_id"] == 0).sum()) == 0, "no player_id sentinel 0 may remain"
+        assert int((actions["team_id"] == "0").sum()) == 0, "no team_id sentinel 0 may remain"
+        assert int((actions["player_id"] == "0").sum()) == 0, "no player_id sentinel 0 may remain"
 
 
 class TestGradientsportsBlockDetection:
@@ -2201,7 +2203,7 @@ def test_a_shoot_out_kick_after_the_last_end_is_period_5():
 
     actions = _shoot_out([("OTB", "SH", "P", "G", 100, 7402.0, 41.0, 0.0)])
     assert actions["period_id"].tolist() == [4, 4, 5] and actions["time_seconds"].iloc[2] == 0.0
-    assert match_goal_counts(actions) == {100: 0, 200: 0}
+    assert match_goal_counts(actions) == {"100": 0, "200": 0}
 
 
 def test_a_shoot_out_row_on_the_end_rows_ball_position_has_none():

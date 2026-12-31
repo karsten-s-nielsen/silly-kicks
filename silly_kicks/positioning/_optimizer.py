@@ -18,13 +18,13 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, cast, runtime_checkable
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import ids_match
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._config import SAParams
 from ._constraints import Constraint
@@ -130,6 +130,7 @@ class SimulatedAnnealing:
                 frame, movable=ids, objective=obj, constraints=cs, rng=np.random.default_rng(1)
             )
         """
+        frame = require_typed_ids("SimulatedAnnealing.optimize", frame, movable=movable)
         p = self._params
         real = frame  # read-only: feasibility is ALWAYS vs the real position + velocity
         movable = list(movable)
@@ -137,8 +138,8 @@ class SimulatedAnnealing:
         # Iteration-0 incumbent: the factual shape, via the SAME code path as every trial score.
         actual_score = float(objective.score(real))
 
-        # F1b (ADR-106): `current`/`trial` are scratch COMPUTE frames the SA loop mutates via `.at`.
-        # If `frame` stores float32 coords, a float64 `.at` assign raises pandas 3's LossySetitemError,
+        # F1b (ADR-106): `current`/`trial` are scratch COMPUTE frames the SA loop mutates via `.iat`.
+        # If `frame` stores float32 coords, a float64 assign raises pandas 3's LossySetitemError,
         # so work the mutable copy in float64 (compute dtype; nothing here is persisted). `real` is left
         # untouched (read-only, feasibility vs the real position).
         current = real.copy()
@@ -149,10 +150,10 @@ class SimulatedAnnealing:
         best = real.copy()
         best_score = actual_score
 
-        # Pre-resolve each movable player's row index in `current` (stable across the run).
+        # Pre-resolve each movable player's place in `current` (stable across the run). A row label can stand two times.
         row_of: dict = {}
         for pid in movable:
-            idx = current.index[ids_match(current["player_id"], pid) & ~_flag(current["is_ball"])]
+            idx = np.flatnonzero((current["player_id"] == pid) & ~_flag(current["is_ball"]))
             if len(idx):
                 row_of[pid] = idx[0]
         movable = [pid for pid in movable if pid in row_of]
@@ -167,12 +168,13 @@ class SimulatedAnnealing:
         if not movable:
             return OptimizeResult(best, best_score, actual_score, 0, 0, False)
 
+        x, y = (cast(int, current.columns.get_loc(c)) for c in ("x", "y"))
         for _ in range(int(p.num_iterations)):
             n_iter += 1
             pid = movable[int(rng.integers(len(movable)))]
             di = row_of[pid]
-            cx = float(current.at[di, "x"])  # type: ignore[arg-type]  (pandas .at -> Scalar; a real float here)
-            cy = float(current.at[di, "y"])  # type: ignore[arg-type]
+            cx = float(current.iat[di, x])  # type: ignore[arg-type]  (pandas .iat -> Scalar; a real float here)
+            cy = float(current.iat[di, y])  # type: ignore[arg-type]
             dx, dy = rng.normal(0.0, sigma, 2)
             candidate = (cx + float(dx), cy + float(dy))
 
@@ -184,9 +186,9 @@ class SimulatedAnnealing:
                 continue  # rejected proposal -- does not advance the patience plateau
 
             n_feasible += 1
-            trial = current.copy()  # float64 compute frame (see `current` above) -> `.at` is lossless
-            trial.at[di, "x"] = candidate[0]
-            trial.at[di, "y"] = candidate[1]
+            trial = current.copy()  # float64 compute frame (see `current` above) -> `.iat` is lossless
+            trial.iat[di, x] = candidate[0]
+            trial.iat[di, y] = candidate[1]
             new_score = float(objective.score(trial))
 
             delta = new_score - current_score

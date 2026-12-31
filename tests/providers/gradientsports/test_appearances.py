@@ -65,8 +65,8 @@ def _events_gk_sub() -> list[dict]:  # 2 periods present; team-20 keeper 902 sub
 
 def test_gk_sub_distinct_keepers_and_non_keeper_ignored() -> None:
     ap = extract_keeper_appearances(_events_gk_sub(), _roster(), game_id="gs1")
-    team10 = {int(x) for x in ap[ap["team_id"] == 10]["player_id"]}
-    team20 = {int(x) for x in ap[ap["team_id"] == 20]["player_id"]}
+    team10 = {int(x) for x in ap[ap["team_id"] == "10"]["player_id"]}
+    team20 = {int(x) for x in ap[ap["team_id"] == "20"]["player_id"]}
     assert team10 == {901}  # team 10 keeper plays throughout; non-keeper sub ignored
     assert team20 == {902, 999}  # team 20: starter 902 then replacement 999
     assert (ap["source"] == "sub_events").any()  # the replacement segment is sub-sourced
@@ -75,10 +75,10 @@ def test_gk_sub_distinct_keepers_and_non_keeper_ignored() -> None:
 def test_per_period_rows() -> None:
     ap = extract_keeper_appearances(_events_gk_sub(), _roster(), game_id="gs1")
     # team-10 unsubbed keeper 901 has one row per period (both periods present)
-    t10 = ap[(ap["team_id"] == 10)]
+    t10 = ap[(ap["team_id"] == "10")]
     assert set(t10["period_id"]) == {1, 2}
     # team-20 starter 902: p1 open + p2 closed at 130; replacement 999: p2 from 130
-    t20_902 = ap[(ap["team_id"] == 20) & (ap["player_id"].astype(str) == "902")]
+    t20_902 = ap[(ap["team_id"] == "20") & (ap["player_id"].astype(str) == "902")]
     assert set(t20_902["period_id"]) == {1, 2}
 
 
@@ -135,8 +135,8 @@ def test_real_world_shape_acting_starter_not_smallest_id() -> None:
     ]
     ap = extract_keeper_appearances(events, roster, game_id="10502")
     # The ACTING starter is picked, NOT the smallest canonical id (8020 / 21000).
-    assert {int(x) for x in ap[ap["team_id"] == 366]["player_id"]} == {11241}
-    assert {int(x) for x in ap[ap["team_id"] == 900]["player_id"]} == {22000}
+    assert {int(x) for x in ap[ap["team_id"] == "366"]["player_id"]} == {11241}
+    assert {int(x) for x in ap[ap["team_id"] == "900"]["player_id"]} == {22000}
     # No interval is emitted for a never-acting bench keeper.
     all_players = {int(x) for x in ap["player_id"]}
     assert all_players.isdisjoint({8020, 11099, 21000})
@@ -154,8 +154,8 @@ def test_flat_roster_and_null_teamid_derivation() -> None:
         {"playerId": 500, "teamId": 10, "positionGroupType": "DEF"},
     ]
     ap = extract_keeper_appearances(_events_gk_sub(), flat_roster, game_id="gs1")
-    assert {int(x) for x in ap[ap["team_id"] == 20]["player_id"]} == {902, 999}
-    assert {int(x) for x in ap[ap["team_id"] == 10]["player_id"]} == {901}
+    assert {int(x) for x in ap[ap["team_id"] == "20"]["player_id"]} == {902, 999}
+    assert {int(x) for x in ap[ap["team_id"] == "10"]["player_id"]} == {901}
 
 
 def test_no_subs_one_interval_per_team_period() -> None:

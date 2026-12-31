@@ -50,7 +50,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from silly_kicks.id_compat import ids_equal
+from silly_kicks.typed_ids import to_typed_id
 
 from ._dfl_tables import (
     _EVENT_TYPE_PREFIX,
@@ -653,10 +653,9 @@ def _resolve_idsse_team_from_qualifiers(df: pd.DataFrame) -> None:
         still_unknown = (df["team"] == "unknown") & df[qual_col].notna() & (df[qual_col] != "")
         if not still_unknown.any():
             continue
-        # ADR-019 (spec 2026-11-08 tracking-batch W8.6, R2): a dtype-safe comparison. A raw `==` silently missed an
-        # int CLU id against a str one.
-        is_home = still_unknown & ids_equal(df[qual_col], df["home_team_id_native"]).to_numpy()
-        is_away = still_unknown & ids_equal(df[qual_col], df["away_team_id_native"]).to_numpy()
+        ids = df[qual_col].map(to_typed_id)
+        is_home = still_unknown & (ids == df["home_team_id_native"].map(to_typed_id))
+        is_away = still_unknown & (ids == df["away_team_id_native"].map(to_typed_id))
         df.loc[is_home, "team"] = "home"
         df.loc[is_away, "team"] = "away"
 

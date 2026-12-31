@@ -48,13 +48,13 @@ def _match(game: int, team_ids: tuple[int, int], seed: int):
     frames = make_coordination_match(
         seconds=_SECONDS, provider="sportec", periods=2, team_ids=team_ids, seed=seed, dead_intervals=[(100.0, 130.0)]
     )
-    frames["game_id"] = game
+    frames["game_id"] = str(game)
     parts = []
     for period, fp in frames.groupby("period_id", sort=True):
         acts = make_coordination_actions(
             fp, restarts=[(t, "tackle") for t in _TACKLES], goals=_SHOTS, possession_every_s=_POSSESSION_S
         )
-        acts["game_id"] = game
+        acts["game_id"] = str(game)
         acts["period_id"] = period
         parts.append(acts)
     actions = pd.concat(parts, ignore_index=True)

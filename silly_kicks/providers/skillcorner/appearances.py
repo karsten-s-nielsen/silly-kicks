@@ -35,8 +35,7 @@ carries a REDUCED ``match.json`` with no ``match_periods`` / ``by_period`` (only
 intervals to extract) -- interval resolution then falls back to the coarse keeper map downstream. The
 by_period-bearing A-League schema is where intervals are extractable.
 
-SkillCorner ids are STRINGS; the port's id columns are ``object``, so they are stored un-coerced and
-every downstream id comparison routes through :mod:`silly_kicks.id_compat` (ADR-019). Imports are
+SkillCorner ids are STRINGS; the port's id columns are ``object``, so they are stored as they are. Imports are
 confined to :mod:`silly_kicks.keeper_identity` + pandas/stdlib -- NOT :mod:`silly_kicks.tracking`.
 
 See NOTICE for full bibliographic citations.

@@ -9,7 +9,7 @@ from tests.tracking.test_ghost_gk import _fitted_model
 from tests.tracking.test_ghost_outfield_model import _fit_toy
 
 
-def _carrier(team=1):
+def _carrier(team="1"):
     return pd.DataFrame([{"game_id": "G1", "period_id": 1, "frame_id": 1000, "ball_carrier_team_id": team}])
 
 
@@ -29,7 +29,7 @@ def _committed_frame() -> pd.DataFrame:
         return {
             **base,
             "player_id": (pd.NA if ball else pid),
-            "team_id": (pd.NA if ball else team),
+            "team_id": (pd.NA if ball else str(team)),
             "x": float(x),
             "y": float(y),
             "vx": 0.0,
@@ -63,7 +63,7 @@ def test_pure_and_conserves():
     frames = _committed_frame()
     before = frames.copy(deep=True)
     _cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     pd.testing.assert_frame_equal(frames, before)  # PURE
     assert rep.n_frames_scored + sum(rep.drop_reasons.values()) == rep.n_frames_in
@@ -74,7 +74,7 @@ def test_writeback_moves_only_As_rearguard():
     model, _ = _fit_toy()
     frames = _committed_frame()
     cf, prov, _rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     scored = prov[prov["drop_reason"].isna()]
     assert len(scored) >= 1
@@ -82,7 +82,7 @@ def test_writeback_moves_only_As_rearguard():
     changed = merged[(merged["x_cf"] != merged["x"]) | (merged["y_cf"] != merged["y"])]
     assert set(changed["player_id"]) == set(scored["player_id"])
     assert set(changed["player_id"]) <= {"h1", "h2", "h3", "h4"}  # team-1 deepest-4 rearguard only
-    assert (changed["team_id"] == 1).all()
+    assert (changed["team_id"] == "1").all()
 
 
 def test_not_committed_frame_is_dropped_and_counted_not_zero():
@@ -90,7 +90,7 @@ def test_not_committed_frame_is_dropped_and_counted_not_zero():
     frames = _committed_frame()
     frames.loc[frames["is_ball"], "x"] = 20.0  # |20-0|=20 < 52.5 -> not committed-forward
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.n_frames_scored == 0
     assert rep.drop_reasons.get("not_committed_forward", 0) == 1
@@ -99,7 +99,7 @@ def test_not_committed_frame_is_dropped_and_counted_not_zero():
 
 def _rearguard(frames):
     return build_restdefense_ghost_frames(
-        frames, which="rearguard", model=_fit_toy()[0], home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=_fit_toy()[0], home_team_id="1", carrier=_carrier()
     )
 
 
@@ -136,7 +136,7 @@ def test_keeper_path_scores_and_moves_only_As_keeper():
     model = _fitted_model()[0]
     frames = _committed_frame()
     cf, prov, rep = build_restdefense_ghost_frames(
-        frames, which="keeper", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="keeper", model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.n_frames_scored == 1
     assert rep.drop_reasons.get("no_ghost_served", 0) == 0
@@ -145,7 +145,7 @@ def test_keeper_path_scores_and_moves_only_As_keeper():
     merged = cf.merge(frames, on=["game_id", "period_id", "frame_id", "player_id"], suffixes=("_cf", ""))
     changed = merged[(merged["x_cf"] != merged["x"]) | (merged["y_cf"] != merged["y"])]
     assert set(changed["player_id"]) == {"h_gk"}
-    assert (changed["team_id"] == 1).all()
+    assert (changed["team_id"] == "1").all()
 
 
 def test_nonfinite_computed_ghost_on_scored_frame_raises(monkeypatch):
@@ -159,7 +159,7 @@ def test_nonfinite_computed_ghost_on_scored_frame_raises(monkeypatch):
                     "game_id": "G1",
                     "period_id": 1,
                     "frame_id": 1000,
-                    "team_id": 1,
+                    "team_id": "1",
                     "slot_index": 1.0,
                     "player_id": "h1",
                     "ghost_gr_x": 10.0,
@@ -175,22 +175,19 @@ def test_nonfinite_computed_ghost_on_scored_frame_raises(monkeypatch):
 
     monkeypatch.setattr(tracking, "serve_ghost_outfield_positions", _bad_serve)
     with pytest.raises(ValueError, match="non-finite"):
-        build_restdefense_ghost_frames(frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier())
+        build_restdefense_ghost_frames(frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier())
 
 
 @pytest.mark.parametrize("which", ["keeper", "rearguard"])
-@pytest.mark.parametrize("key", ["game_id", "period_id", "frame_id"])
-def test_a_carrier_key_in_another_spelling_keeps_the_frames_key_dtypes(which, key):
-    # The provenance is joined back to the frames on its keys, so it keeps the frames' spelling (ADR-019).
+@pytest.mark.parametrize("key", ["period_id", "frame_id"])
+def test_a_carrier_number_spelled_as_text_gives_the_same_ghost(which, key):
     model = _fitted_model()[0] if which == "keeper" else _fit_toy()[0]
-    frames, carrier = _committed_frame().assign(game_id=7), _carrier().assign(game_id=7)
-    text = carrier.assign(**{key: carrier[key].map(str)})
-    assert frames[key].dtype == np.int64 and not pd.api.types.is_numeric_dtype(text[key])  # two spellings
+    frames, carrier = _committed_frame(), _carrier()
 
     def run(c):
-        return build_restdefense_ghost_frames(frames, which=which, model=model, home_team_id=1, carrier=c)
+        return build_restdefense_ghost_frames(frames, which=which, model=model, home_team_id="1", carrier=c)
 
-    want, got = run(carrier), run(text)
+    want, got = run(carrier), run(carrier.assign(**{key: carrier[key].map(str)}))
     assert want[2].n_frames_scored == 1  # non-vacuity: the frame is scored
     pd.testing.assert_frame_equal(got[0], want[0])
     pd.testing.assert_frame_equal(got[1], want[1])
@@ -220,7 +217,7 @@ def test_a_needed_row_with_no_position_is_dropped_as_incomplete(which, pid, reas
     model = _fit_toy()[0] if which == "rearguard" else _fitted_model()[0]
     frames = _blank_player(_committed_frame(), pid)
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+        frames, which=which, model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.n_frames_scored == 0
     assert rep.drop_reasons == {reason: 1}
@@ -232,7 +229,7 @@ def test_a_keeper_path_frame_with_a_blank_field_row_has_no_ghost():
     which reads A's defenders, so the frame has no served ghost (``no_ghost_served``), not ``incomplete_frame``."""
     frames = _blank_player(_committed_frame(), "h1")
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which="keeper", model=_fitted_model()[0], home_team_id=1, carrier=_carrier()
+        frames, which="keeper", model=_fitted_model()[0], home_team_id="1", carrier=_carrier()
     )
     assert rep.drop_reasons == {"no_ghost_served": 1}
     pd.testing.assert_frame_equal(cf, frames)
@@ -246,7 +243,7 @@ def test_a_ghost_with_no_position_drops_the_frame_never_raises(which):
     frames = _committed_frame()
     frames.loc[frames["is_ball"], ["vx", "vy"]] = np.nan
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+        frames, which=which, model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.n_frames_scored == 0
     assert rep.drop_reasons == {"no_ghost_served": 1}
@@ -269,7 +266,7 @@ def test_a_partly_served_rearguard_drops_the_whole_frame(monkeypatch):
 
     monkeypatch.setattr(tracking, "serve_ghost_outfield_positions", _partial)
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.drop_reasons == {"no_ghost_served": 1}
     pd.testing.assert_frame_equal(cf, frames)
@@ -289,7 +286,7 @@ def test_a_frame_with_no_row_of_a_keeps_its_released_reason(which, remove, reaso
     frames = _committed_frame()
     frames = frames[~frames["player_id"].isin(remove)].reset_index(drop=True)
     cf, _prov, rep = build_restdefense_ghost_frames(
-        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+        frames, which=which, model=model, home_team_id="1", carrier=_carrier()
     )
     assert rep.drop_reasons == {reason: 1}
     pd.testing.assert_frame_equal(cf, frames)
@@ -301,7 +298,7 @@ def test_the_provenance_marks_the_player_whose_place_is_an_estimate(which, playe
     frames = _committed_frame()
 
     def build(table):
-        return build_restdefense_ghost_frames(table, which=which, model=model, home_team_id=1, carrier=_carrier())[:2]
+        return build_restdefense_ghost_frames(table, which=which, model=model, home_team_id="1", carrier=_carrier())[:2]
 
     cf_seen, seen = build(frames)
     frames.loc[frames["player_id"] == player, "visibility"] = False

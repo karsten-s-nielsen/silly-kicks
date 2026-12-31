@@ -75,14 +75,32 @@ pip install "silly-kicks[kloppy,xgboost]"
 
 ## Quick Start
 
+The examples read one public match that this repository holds (SkillCorner Open Data).
+Run them from the root of a clone. Each example runs on its own, with no token and no
+download.
+
 ```python
-import silly_kicks.spadl as spadl
+from silly_kicks.bridge import to_actions, to_frames
+from silly_kicks.ingest.skillcorner import read_skillcorner_match
+from silly_kicks.spadl import add_names
+from silly_kicks.tracking.features import add_action_context
 
-# Convert StatsBomb events to SPADL actions
-actions, report = spadl.statsbomb.convert_to_actions(events, home_team_id=123)
+folder = "tests/datasets/skillcorner/open_1886347/1886347_"
+match = read_skillcorner_match(
+    folder + "match.json",
+    folder + "tracking_extrapolated_cut.jsonl",
+    events_path=folder + "dynamic_events.csv",
+)
 
-# Add human-readable names
-actions = spadl.add_names(actions)
+# Events: one row for each action, with the names of its type, result and body part
+actions = add_names(to_actions(match.tables))
+print(actions[["time_seconds", "player_id", "type_name", "result_name"]].head())
+
+# Tracking: this file holds the first 10 minutes of each period
+early = actions[actions["time_seconds"] < 600]
+early = add_action_context(early, to_frames(match.tables))
+# Meters to the nearest opponent: at 1 the player is under pressure, at 10 the player is free
+print(early[["type_name", "nearest_defender_distance"]].dropna().head())
 ```
 
 ## VAEP Workflow
@@ -91,24 +109,31 @@ The full pipeline: convert provider events to SPADL, train a VAEP model, and
 rate individual actions.
 
 ```python
-from silly_kicks.spadl import statsbomb
+from silly_kicks.bridge import to_actions
+from silly_kicks.ingest.skillcorner import read_skillcorner_match
 from silly_kicks.vaep import VAEP
 
 # 1. Convert provider events to SPADL
-actions, report = statsbomb.convert_to_actions(
-    events_df, home_team_id=home_team_id,
-    xy_fidelity_version=2, shot_fidelity_version=2,
+folder = "tests/datasets/skillcorner/open_1886347/1886347_"
+match = read_skillcorner_match(
+    folder + "match.json",
+    folder + "tracking_extrapolated_cut.jsonl",
+    events_path=folder + "dynamic_events.csv",
 )
+actions = to_actions(match.tables)
+game = match.tables["metadata"].to_pandas().iloc[0]
 
-# 2. Train a VAEP model
+# 2. Train a VAEP model. One match shows the steps; a useful model needs many matches
+# (needs the extra: pip install "silly-kicks[xgboost]")
 model = VAEP(nb_prev_actions=3)
 features = model.compute_features(game, actions)
 labels = model.compute_labels(game, actions)
 model.fit(features, labels, learner="xgboost", random_state=42)
 
 # 3. Rate actions
+# vaep_value above 0: the action helped the team. Below 0: it hurt the team
 ratings = model.rate(game, actions)
-# Returns DataFrame with offensive_value, defensive_value, vaep_value
+print(ratings[["offensive_value", "defensive_value", "vaep_value"]].head())
 ```
 
 ### Hybrid-VAEP
@@ -128,14 +153,18 @@ model = HybridVAEP(nb_prev_actions=3)
 ### Multi-Provider Support
 
 All converters share the same output schema, so downstream code works
-identically regardless of the data provider.
+identically regardless of the data provider. A reader takes the files of a provider,
+and `silly_kicks.bridge.to_actions` makes the actions. A converter takes a table that
+you hold.
 
-```python
-from silly_kicks.spadl import opta, wyscout
-
-actions_opta, _ = opta.convert_to_actions(opta_events, home_team_id)
-actions_wyscout, _ = wyscout.convert_to_actions(wyscout_events, home_team_id)
-```
+| Provider | Reader of the files | Converter of a table |
+|---|---|---|
+| StatsBomb | `silly_kicks.ingest.statsbomb` | `silly_kicks.spadl.statsbomb` |
+| Wyscout | `silly_kicks.ingest.wyscout` | `silly_kicks.spadl.wyscout` |
+| SkillCorner | `silly_kicks.ingest.skillcorner` | `silly_kicks.spadl.skillcorner` |
+| Gradient Sports | `silly_kicks.ingest.gradientsports` | `silly_kicks.spadl.gradientsports` |
+| Sportec / DFL | `silly_kicks.ingest.dfl` | `silly_kicks.spadl.sportec` |
+| Opta, Metrica | | `silly_kicks.spadl.opta`, `silly_kicks.spadl.metrica` |
 
 ## Architecture
 

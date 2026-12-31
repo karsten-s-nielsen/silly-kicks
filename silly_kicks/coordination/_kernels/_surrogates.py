@@ -29,7 +29,7 @@ _NEAR_CHUNK_ELEMENTS = 1 << 20
 def key_words(key: tuple[object, ...]) -> tuple[int, int, int, int]:
     """Deterministic 4x uint32 spawn key from a coordination key.
 
-    The caller passes CANONICAL id values (``str(canonical_id(...))`` / ``int``), so id dtype cannot matter;
+    The caller passes ids in the one text form (ADR-155) and whole numbers;
     the kernel stays free of any silly-kicks import (spec 7.6 -- ``_kernels/*`` is numpy/scipy/stdlib/numba only).
     """
     payload = json.dumps([str(k) for k in key])

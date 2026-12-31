@@ -17,9 +17,9 @@ def test_provenance_is_declared_as_frames_computed():
 def test_mart_sourced_join_is_refused_by_name():
     """A mart-sourced join would hand Layer 2 pre-ADR-045 away-team pressure, and nothing else in
     this package would notice."""
-    spells = pd.DataFrame({"game_id": [1], "period_id": [1], "entry_frame_id": [10], "possessing_team": [5]})
+    spells = pd.DataFrame({"game_id": ["1"], "period_id": [1], "entry_frame_id": [10], "possessing_team": ["5"]})
     with pytest.raises(ValueError, match="fct_action_context"):
-        join_layer2_confounders(spells, frames=None, actions=None, home_team_id=5, source="fct_action_context")
+        join_layer2_confounders(spells, frames=None, actions=None, home_team_id="5", source="fct_action_context")
 
 
 def test_absent_score_differential_raises_rather_than_nan_filling():
@@ -34,7 +34,7 @@ def test_absent_score_differential_raises_rather_than_nan_filling():
             pd.DataFrame({"game_id": [], "period_id": [], "entry_frame_id": [], "possessing_team": []}),
             frames=None,
             actions=None,
-            home_team_id=5,
+            home_team_id="5",
             source=CONFOUNDER_SOURCE,
         )
 
@@ -42,13 +42,13 @@ def test_absent_score_differential_raises_rather_than_nan_filling():
 def _frames(*rows) -> pd.DataFrame:
     """One row for each (period, time, ball row, position)."""
     table = pd.DataFrame(rows, columns=["period_id", "time_seconds", "is_ball", "x"])
-    return table.assign(game_id=1, y=table["x"])
+    return table.assign(game_id="1", y=table["x"])
 
 
 def test_time_remaining_is_measured_from_the_periods_own_maximum():
     spells = pd.DataFrame(
         {
-            "game_id": [1, 1, 1],
+            "game_id": ["1", "1", "1"],
             "period_id": [1, 1, 2],
             "entry_time": [10.0, 40.0, 5.0],
             "end_time": [20.0, 50.0, 30.0],
@@ -58,12 +58,11 @@ def test_time_remaining_is_measured_from_the_periods_own_maximum():
     assert got == pytest.approx([40.0, 10.0, 25.0])
 
 
-@pytest.mark.parametrize("game_id", [1, "1"])  # one game, spelled as in the frames and as text
-def test_time_remaining_ends_at_the_last_frame_that_holds_something(game_id):
+def test_time_remaining_ends_at_the_last_frame_that_holds_something():
     """The last spell can end long before the period does, and the file can go on with frames that show nobody."""
     nan = float("nan")
     spells = pd.DataFrame(
-        {"game_id": game_id, "period_id": [1, 1, 2], "entry_time": [10.0, 40.0, 5.0], "end_time": [20.0, 50.0, 30.0]}
+        {"game_id": "1", "period_id": [1, 1, 2], "entry_time": [10.0, 40.0, 5.0], "end_time": [20.0, 50.0, 30.0]}
     )
     frames = _frames(
         (1, 0.0, True, 50.0),
@@ -76,20 +75,18 @@ def test_time_remaining_ends_at_the_last_frame_that_holds_something(game_id):
     assert _time_remaining(spells, frames) == pytest.approx([80.0, 50.0, 55.0])
 
 
-def test_defending_team_is_resolved_dtype_safely():
-    """ADR-019: the frame `team_id` is nullable Int64 while the spell's `possessing_team` may be a
-    plain int -- a raw `!=` mis-resolves across dtypes."""
+def test_defending_team_is_the_team_without_the_ball():
     from silly_kicks.causal._confounders import _defending_team_id
 
     frames = pd.DataFrame(
         {
-            "game_id": [1, 1, 1],
-            "team_id": pd.array([5, 6, pd.NA], dtype="Int64"),
+            "game_id": ["1", "1", "1"],
+            "team_id": pd.array(["5", "6", pd.NA], dtype=object),
             "is_ball": [False, False, True],
         }
     )
-    spells = pd.DataFrame({"game_id": [1], "possessing_team": [5]})
-    assert int(_defending_team_id(spells, frames).iloc[0]) == 6
+    spells = pd.DataFrame({"game_id": ["1"], "possessing_team": ["5"]})
+    assert _defending_team_id(spells, frames).tolist() == ["6"]
 
 
 @pytest.fixture
@@ -101,9 +98,9 @@ def layer2_fixture():
 
     frames = layer2_frames(gk_x=4.0)
     actions = layer2_shot_actions((10.0,))
-    spells = build_opportunities(frames, actions, home_team_id=5, model_metadata={}, config=layer2_config({}))
+    spells = build_opportunities(frames, actions, home_team_id="5", model_metadata={}, config=layer2_config({}))
     assert len(spells) > 0, "fixture produced no spells -- downstream tests would be vacuous"
-    return {"spells": spells, "frames": frames, "actions": actions, "home_team_id": 5}
+    return {"spells": spells, "frames": frames, "actions": actions, "home_team_id": "5"}
 
 
 def test_every_layer2_confounder_column_is_present_after_the_join(layer2_fixture):
@@ -134,6 +131,16 @@ def test_the_join_measures_the_time_left_to_the_last_frame(layer2_fixture):
     assert (out["entry_time"] + out["time_remaining_s"]).to_numpy() == pytest.approx(last + 10.0)
 
 
+@pytest.mark.parametrize(
+    ("name", "column"), [("spells", "possessing_team"), ("frames", "team_id"), ("actions", "game_id")]
+)
+def test_the_join_refuses_a_table_with_number_ids(layer2_fixture, name, column):
+    """With numbers in the frames alone, a plain compare finds no team, and the confounders are another team's."""
+    numbers = layer2_fixture[name].assign(**{column: 1})
+    with pytest.raises(TypeError, match="to_typed_ids"):
+        join_layer2_confounders(**{**layer2_fixture, name: numbers})
+
+
 def test_the_join_does_not_mutate_the_input_spells(layer2_fixture):
     before = layer2_fixture["spells"].copy(deep=True)
     join_layer2_confounders(**layer2_fixture)
@@ -151,7 +158,7 @@ def test_the_line_confounders_take_the_nan_of_an_incomplete_line(layer2_fixture)
     assert np.isfinite(placed[line].to_numpy(dtype=float)).all()
 
     frames = layer2_fixture["frames"].copy()
-    frames.loc[frames["player_id"] == 22, ["x", "y"]] = np.nan  # a team-6 (defending) outfielder, on every frame
+    frames.loc[frames["player_id"] == "22", ["x", "y"]] = np.nan  # a team-6 (defending) outfielder, on every frame
     blank = join_layer2_confounders(**{**layer2_fixture, "frames": frames})
     assert blank[line].isna().all(axis=None)
 
@@ -166,7 +173,7 @@ def _entry_carrier(frames: pd.DataFrame) -> Any:
         seen.append(synth)
         return synth.assign(pressure_on_actor__bekkers_pi=float("nan"))
 
-    spells = pd.DataFrame({"game_id": [1], "period_id": [1], "entry_frame_id": [10], "possessing_team": [5],
+    spells = pd.DataFrame({"game_id": ["1"], "period_id": [1], "entry_frame_id": [10], "possessing_team": ["5"],
                            "entry_time": [0.0]})  # fmt: skip
     _pressure_at_entry(spells, frames, _record)
     return seen[0]["player_id"].iloc[0]
@@ -176,11 +183,11 @@ def _entry_frame(b_xy: tuple[float, float]) -> pd.DataFrame:
     # player 2 of team 5 comes first, so the released `np.argmin` met its distance first
     return pd.DataFrame(
         {
-            "game_id": [1, 1, 1, 1],
+            "game_id": ["1", "1", "1", "1"],
             "period_id": [1, 1, 1, 1],
             "frame_id": [10, 10, 10, 10],
-            "player_id": pd.array([2, 1, 3, pd.NA], dtype="Int64"),
-            "team_id": pd.array([5, 5, 6, pd.NA], dtype="Int64"),
+            "player_id": pd.array(["2", "1", "3", pd.NA], dtype=object),
+            "team_id": pd.array(["5", "5", "6", pd.NA], dtype=object),
             "x": [b_xy[0], 51.0, 60.0, 50.0],
             "y": [b_xy[1], 30.0, 30.0, 30.0],
             "is_ball": [False, False, False, True],
@@ -195,4 +202,4 @@ def test_a_team_row_with_no_position_makes_the_carrier_missing(b_xy):
 
 
 def test_a_complete_team_frame_keeps_the_nearest_player_as_the_carrier():
-    assert _entry_carrier(_entry_frame((70.0, 30.0))) == 1
+    assert _entry_carrier(_entry_frame((70.0, 30.0))) == "1"

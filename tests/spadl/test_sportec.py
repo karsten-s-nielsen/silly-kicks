@@ -1,5 +1,6 @@
 """Sportec (DFL) DataFrame SPADL converter tests."""
 
+from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
@@ -508,13 +509,22 @@ class TestSportecActionMappingShotsTacklesFoulsGK:
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["foul"]
         assert actions["result_id"].iloc[0] == spadlconfig.result_id["fail"]
 
-    def test_foul_with_paired_caution_upgrades_result(self):
-        actions, _ = sportec_mod.convert_to_actions(
-            _df_foul_with_yellow_caution_paired(), home_team_id="T-HOME", home_team_start_left=True
-        )
+    @pytest.mark.parametrize("named", [True, False])
+    @pytest.mark.parametrize("players", [["P-FOULER", "P-FOULER"], [7, "7"]])
+    def test_foul_with_paired_caution_upgrades_result(self, players, named):
+        df = _df_foul_with_yellow_caution_paired().assign(player_id=players)
+        df["foul_fouler"], df["caution_player"] = ([players[0], None], [None, players[1]]) if named else (None, None)
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
         assert len(actions) == 1
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["foul"]
         assert actions["result_id"].iloc[0] == spadlconfig.result_id["yellow_card"]
+
+    @pytest.mark.parametrize("mark", [None, float("nan"), pd.NA, pd.NaT, Decimal("NaN")])
+    def test_a_foul_and_a_card_that_name_no_player_are_no_pair(self, mark):
+        df = _df_foul_with_yellow_caution_paired().drop(columns=["foul_fouler", "caution_player"], errors="ignore")
+        df["player_id"] = pd.Series([mark, mark], dtype=object)
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        assert actions["result_id"].tolist() == [spadlconfig.result_id["fail"]]
 
     @pytest.mark.parametrize(
         "gk_action,expected_type",
@@ -1006,6 +1016,23 @@ class TestSportecGoalkeeperIdsSupplementary:
         assert len(actions) == 2
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["keeper_pick_up"]
         assert actions["type_id"].iloc[1] == spadlconfig.actiontype_id["pass"]
+
+    @pytest.mark.parametrize("keeper", [7.0, 7, "7"])
+    @pytest.mark.parametrize("player", [7.0, 7, "7"])
+    def test_a_keeper_is_found_in_each_spelling_of_the_id(self, player, keeper):
+        df = _df_play_default().assign(player_id=player)
+        actions, _ = sportec_mod.convert_to_actions(
+            df, home_team_id="T-HOME", goalkeeper_ids={keeper}, home_team_start_left=True
+        )
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id[t] for t in ("keeper_pick_up", "pass")]
+
+    @pytest.mark.parametrize("mark", [None, float("nan"), pd.NA, pd.NaT, Decimal("NaN")])
+    def test_an_event_with_no_player_is_no_act_of_a_keeper(self, mark):
+        df = _df_play_default().assign(player_id=pd.Series([mark], dtype=object))
+        actions, _ = sportec_mod.convert_to_actions(
+            df, home_team_id="T-HOME", goalkeeper_ids={"7", mark}, home_team_start_left=True
+        )
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id["pass"]]
 
     def test_player_not_in_goalkeeper_ids_unchanged(self):
         df = _df_play_default()

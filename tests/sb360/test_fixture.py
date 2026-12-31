@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.id_compat import ids_equal
 from tests.sb360 import _fixture as F
 
 
@@ -65,7 +66,7 @@ def test_positions_match_exactly_at_linked_frames():
     for action_id in map_a:
         a = _players_at(frames_a, map_a[action_id])
         b = _players_at(frames_b, map_b[action_id])
-        assert list(a["player_id"]) == list(b["player_id"]), f"roster differs at action {action_id}"
+        assert ids_equal(a["player_id"], b["player_id"]).all(), f"roster differs at action {action_id}"
         np.testing.assert_array_equal(a["x"].to_numpy(), b["x"].to_numpy())
         np.testing.assert_array_equal(a["y"].to_numpy(), b["y"].to_numpy())
 
@@ -233,4 +234,4 @@ def test_an_entry_variant_moves_only_its_own_players_in_its_own_frames():
         diff = moved[(moved[["x", "y"]].to_numpy() != shared[["x", "y"]].to_numpy()).any(axis=1)]
         over = F._VARIANT_BASE[variant]
         assert set(diff["frame_id"]) == set(over)  # Leg A: one frame per action, frame_id == action_id
-        assert set(diff["player_id"]) == {pid for players in over.values() for pid in players}
+        assert set(diff["player_id"]) == {str(pid) for players in over.values() for pid in players}

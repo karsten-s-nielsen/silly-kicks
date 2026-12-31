@@ -41,7 +41,6 @@ from silly_kicks._missing import (
     warn_left_out,
     whole_micros,
 )
-from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
 from silly_kicks.tracking._ball_carrier import derive_team_in_possession, infer_ball_carrier
@@ -53,6 +52,7 @@ from silly_kicks.tracking._xcross_attempt import (
     _has_results,
     _in_wide_area,
 )
+from silly_kicks.typed_ids import require_typed_ids
 
 #: The time column as the reader reads it, once for the table (ADR-141). The spell walk keeps the raw times.
 _TIME_READ = "_time_seconds_read"
@@ -255,12 +255,13 @@ def build_opportunities(
     >>> import pandas as pd
     >>> from tests.causal._fixtures import META, WIDE, actions, frames  # doctest: +SKIP
     >>> f = frames({10.0: 5, 10.2: 5}, {10.0: WIDE, 10.2: WIDE})  # doctest: +SKIP
-    >>> build_opportunities(f, actions([]), home_team_id=5, model_metadata=META).shape[0]  # doctest: +SKIP
+    >>> build_opportunities(f, actions([]), home_team_id="5", model_metadata=META).shape[0]  # doctest: +SKIP
     1
     >>> shot_arm = build_opportunities(  # doctest: +SKIP
-    ...     f, actions([]), home_team_id=5, model_metadata=META, config=shot_arm_config(META)
+    ...     f, actions([]), home_team_id="5", model_metadata=META, config=shot_arm_config(META)
     ... )
     """
+    frames, actions = require_typed_ids("build_opportunities", frames, actions, home_team_id=home_team_id)
     cfg = xcross_config(model_metadata) if config is None else config
     if cfg.domain not in ("wide_area", "attacking_third"):
         raise ValueError(f"OpportunityConfig.domain must be 'wide_area' or 'attacking_third', got {cfg.domain!r}")
@@ -272,7 +273,7 @@ def build_opportunities(
     poss = poss.assign(**{_TIME_READ: float_values(poss["time_seconds"])})  # one read of the column (ADR-141)
     goal_map = resolve_defended_goals(frames)
     score_fn = None
-    if _has_results(actions) and home_team_id is not None:
+    if _has_results(actions) and pd.notna(home_team_id):
         from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
         score_fn = _build_score_lookup(actions, home_team_id)
@@ -289,10 +290,10 @@ def build_opportunities(
         for fid, t in frame_keys:
             grp = frame_groups.get(fid)
             team, goal_x, in_dom = _frame_domain_state(grp, goal_map, gid, per, advance_m, cfg)
-            if (  # spell continues iff same team, still in domain, under the dedup cap (R2-L2: same_id)
+            if (  # spell continues iff same team, still in domain, under the dedup cap
                 spell is not None
                 and in_dom
-                and same_id(team, spell["team"])
+                and team == spell["team"]
                 and (t - spell["entry_time"]) <= cfg.max_spell_seconds
             ):
                 spell["end_time"], spell["end_frame_id"] = float(t), fid
@@ -343,7 +344,7 @@ def _frame_domain_state(grp, goal_map, gid, per, advance_m, cfg):
     if "ball_state" in grp.columns and len(ball) and str(ball["ball_state"].iloc[0]) == "dead":
         return poss_team, None, False
     non_ball = grp[~_flag(grp["is_ball"])]
-    defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, poss_team)]
+    defending = [d for d in non_ball["team_id"].dropna().unique() if d != poss_team]
     if not defending:
         return poss_team, None, False
     goal_x = goal_map.get(gid, per, defending[0], allow_guess=True)
@@ -362,14 +363,14 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict | None:
     carrier_s = grp["ball_carrier_player_id"].dropna()
     carrier_pid = carrier_s.iloc[0] if not carrier_s.empty else None
     non_ball = grp[~_flag(grp["is_ball"])]
-    defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, team)]
+    defending = [d for d in non_ball["team_id"].dropna().unique() if d != team]
     sd = np.nan
     if score_fn is not None:
         # R2-L1: _build_score_lookup scores 0.0 for a game with no goal rows -> raw is NaN beside a goal with no time.
         raw = score_fn(gid, int(per), sp["entry_time"])  # home - away; the spell's period
         if np.isnan(raw):
             return None
-        sd = float(raw) if same_id(team, home_team_id) else -float(raw)
+        sd = float(raw) if team == home_team_id else -float(raw)
     time_s = frame_time(grp[_TIME_READ].to_numpy(dtype=np.float64))  # the slice of the one read (ADR-141)
     feats = _extract_row(
         cfg, grp, gk_team_id=defending[0], goal_x=goal_x, carrier_pid=carrier_pid, sd=sd, time_s=time_s
@@ -415,10 +416,10 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict | None:
 
 def _team_period_actions(actions, gid, per, team, type_names) -> pd.DataFrame:
     type_ids = {_spc.actiontype_id[n] for n in type_names}
-    sel = (  # ids_match: dtype-safe action<->frame team/game id seam (ADR-019)
-        ids_match(actions["game_id"], gid)
+    sel = (
+        (actions["game_id"] == gid)
         & (actions["period_id"] == per)  # both are numbers here (build_opportunities, ADR-141)
-        & ids_match(actions["team_id"], team)
+        & (actions["team_id"] == team)
         & actions["type_id"].isin(type_ids)
     )
     return actions[sel]

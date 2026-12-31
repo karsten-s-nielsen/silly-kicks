@@ -85,13 +85,13 @@ def test_halftime_gk_sub_splits_by_period() -> None:
 
     # Team 100 outgoing starter (9001): a period-1 row open to +inf, and NO period-2 tenure
     # (subbed at the very start of period 2 -> the period-2 slice has start >= end and is dropped).
-    out_starter = ap[(ap["team_id"] == 100) & (ap["player_id"] == 9001)]
+    out_starter = ap[(ap["team_id"] == "100") & (ap["player_id"] == "9001")]
     assert set(out_starter["period_id"]) == {1}
     assert np.isinf(out_starter.iloc[0]["end_time_seconds"])
     assert out_starter.iloc[0]["source"] == "starting_xi"
 
     # Team 100 half-time replacement (9098): a single period-2 row, start=0.0, end=+inf, sub-sourced.
-    repl = ap[(ap["team_id"] == 100) & (ap["player_id"] == 9098)]
+    repl = ap[(ap["team_id"] == "100") & (ap["player_id"] == "9098")]
     assert list(repl["period_id"]) == [2]
     r = repl.iloc[0]
     assert r["start_time_seconds"] == 0.0
@@ -100,7 +100,7 @@ def test_halftime_gk_sub_splits_by_period() -> None:
 
     # Team 200 starter (9201) subbed mid-period-2 at t=300: its period-2 row ends at 300 (period_id=2,
     # NOT a fabricated period_id=1 row ending at 300); its period-1 row stays open.
-    t200_starter = ap[(ap["team_id"] == 200) & (ap["player_id"] == 9201)]
+    t200_starter = ap[(ap["team_id"] == "200") & (ap["player_id"] == "9201")]
     p2 = t200_starter[t200_starter["period_id"] == 2].iloc[0]
     assert p2["start_time_seconds"] == 0.0
     assert p2["end_time_seconds"] == 300.0
@@ -110,7 +110,7 @@ def test_halftime_gk_sub_splits_by_period() -> None:
     assert not (np.isfinite(t200_starter[t200_starter["period_id"] == 1]["end_time_seconds"])).any()
 
     # Team 200 mid-period-2 replacement (9298): period-2, start=300.0, sub-sourced.
-    repl2 = ap[(ap["team_id"] == 200) & (ap["player_id"] == 9298)]
+    repl2 = ap[(ap["team_id"] == "200") & (ap["player_id"] == "9298")]
     assert list(repl2["period_id"]) == [2]
     assert repl2.iloc[0]["start_time_seconds"] == 300.0
     assert repl2.iloc[0]["source"] == "sub_events"
@@ -146,14 +146,14 @@ def test_keeper_player_off_ends_tenure() -> None:
     ]
     ap = extract_keeper_appearances(events, game_id="POFF")
     # 901's period-2 tenure ends at the Player Off (1800s), NOT open to the period end.
-    p2 = ap[(ap["player_id"] == 901) & (ap["period_id"] == 2)].iloc[0]
+    p2 = ap[(ap["player_id"] == "901") & (ap["period_id"] == 2)].iloc[0]
     assert p2["end_time_seconds"] == 1800.0
     assert not np.isinf(p2["end_time_seconds"])
     # No emergency keeper was fabricated for team 10 after the Player Off.
-    team10_p2 = ap[(ap["team_id"] == 10) & (ap["period_id"] == 2)]
-    assert set(team10_p2["player_id"]) == {901}
+    team10_p2 = ap[(ap["team_id"] == "10") & (ap["period_id"] == 2)]
+    assert set(team10_p2["player_id"]) == {"901"}
     # Team 20's keeper is unaffected (open to the period end).
-    assert bool(np.isinf(ap[ap["player_id"] == 902]["end_time_seconds"]).all())
+    assert bool(np.isinf(ap[ap["player_id"] == "902"]["end_time_seconds"]).all())
     validate_keeper_appearances(ap)
 
 
@@ -180,9 +180,9 @@ def test_player_off_then_tactical_shift_identifies_emergency_keeper() -> None:
     ]
     ap = extract_keeper_appearances(events, game_id="EMER")
     # 901 ends at the Player Off (1800s).
-    assert ap[(ap["player_id"] == 901) & (ap["period_id"] == 2)].iloc[0]["end_time_seconds"] == 1800.0
+    assert ap[(ap["player_id"] == "901") & (ap["period_id"] == 2)].iloc[0]["end_time_seconds"] == 1800.0
     # 950 (emergency keeper) opens at the Tactical Shift (1805s), open to the period end, emergency-sourced.
-    emer = ap[ap["player_id"] == 950]
+    emer = ap[ap["player_id"] == "950"]
     assert list(emer["period_id"]) == [2]
     row = emer.iloc[0]
     assert row["start_time_seconds"] == 1805.0

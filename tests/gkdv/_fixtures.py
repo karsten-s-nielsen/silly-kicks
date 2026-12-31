@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking.test_ghost_gk import _make_ghost_gk_frames
 
 #: Away (team 2) attacks the x=0 goal, so an in-domain ball sits near x=0.
@@ -41,7 +42,7 @@ def in_domain_frames(**kwargs) -> pd.DataFrame:
     Resulting geometry: home (team 1) keeps the x=0 goal and IS the defending team; away
     (team 2) is in possession and attacks x=0; the ball sits 20 m from the attacked goal.
     """
-    frames = _make_ghost_gk_frames(**kwargs).copy()
+    frames = to_typed_ids(_make_ghost_gk_frames(**kwargs))
     ball = frames["is_ball"].astype(bool)
     frames.loc[ball, "x"] = _BALL_XY[0]
     frames.loc[ball, "y"] = _BALL_XY[1]

@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 
 _AMP_M = 15.0  # centroid longitudinal oscillation amplitude
 _CENTRE_X = 52.5
@@ -146,7 +147,7 @@ def make_coordination_actions(
             rows.append(_action_row(game, period, teams[0], float(gt), "shot", "success"))
     actions = pd.DataFrame(rows).sort_values("time_seconds").reset_index(drop=True)
     actions["action_id"] = np.arange(len(actions))
-    return actions
+    return to_typed_ids(actions)
 
 
 # --------------------------------------------------------------------------- internals
@@ -312,8 +313,7 @@ def _push(
 
 
 def _finalize(df: pd.DataFrame) -> pd.DataFrame:
-    df["player_id"] = pd.to_numeric(df["player_id"], errors="coerce").astype("Int64")
-    df["team_id"] = pd.to_numeric(df["team_id"], errors="coerce").astype("Int64")
+    df = to_typed_ids(df)
     df["ball_state"] = df["ball_state"].astype("category")
     df["source_provider"] = df["source_provider"].astype("category")
     df["is_goalkeeper_source"] = df["is_goalkeeper_source"].astype("category")

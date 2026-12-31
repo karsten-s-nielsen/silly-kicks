@@ -5,6 +5,77 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.169.0] — 2026-12-31 — the converters give text ids, and seven more packages read text alone (PR-S235)
+
+### Changed (behaviour notice)
+
+> **The ids of StatsBomb, Opta, Wyscout and Gradient Sports are text now, and a compare with a number finds no row and
+> raises no error** (ADR-155). `actions["team_id"] == 772` is false for each row; `== "772"` is right. The same holds for a
+> join, `isin` and `map` with own numbers. `silly_kicks.typed_ids.to_typed_ids(table)`, one time for each own or stored
+> table, repairs it. The ids in frames that a caller gives to `bridge.on_pitch_view` must be text too.
+>
+> **Seven more packages refuse a number id:** `causal`, `coordination`, `gk_decision`, `gkdv`, `positioning`,
+> `restdefense` and `territorial_defense`. The `TypeError` names the function, the column and the adapter. Tables of
+> `silly_kicks.bridge` go in as they are.
+
+**The converters, the frames and the readers**
+
+| What | Before | Now | What a caller must do |
+|---|---|---|---|
+| `game_id`, `team_id`, `player_id` of `statsbomb`, `opta` and `wyscout.convert_to_actions` | `int64` | text in an `object` column | compare or join with text; an own table goes to `to_typed_ids` |
+| `gradientsports.convert_to_actions`: these ids and the four tackle columns | `Int64`, the game `int64` | text; a missing one is `nan` | the same |
+| `original_event_id`, from a converter called directly | the id as the events have it, so a whole number for Gradient Sports, Wyscout and Metrica | text, as the bridge gives it | the same |
+| `sportec`, `skillcorner`, `metrica`, `kloppy`, events whose ids are numbers | `sportec` and `metrica` kept them | text | the same; nothing for the ids of the provider |
+| `convert_to_atomic` | the id dtype of its input | text | the same |
+| the schemas of the actions and the frames, for an id | `int64` or `Int64` | `object`; a category for the team of a frame | a cast of numbers with the schema gives numbers in an `object` column: use the adapter |
+| a kept column whose name ends as an id, such as `preserve_native=["possession_team_id"]` | the dtype of the file | text | the same |
+| `validate_spadl`, `validate_atomic_spadl` | a warning for text ids | a warning for ids in a number column | the adapter, or no change |
+| `wyscout.convert_to_actions`, an event with the player `0` | the player 0 | a missing player | read it with `isna()` |
+| `tracking.gradientsports.convert_to_frames`; `snapshot_to_tracking_frames` with number ids | numbers | text; the team is a category of texts | join with text |
+| the keeper readers of Gradient Sports and StatsBomb | whole numbers | text | join with text |
+| `bridge.on_pitch_view`, and `bridge.to_actions` for DFL, with number ids in the frames | each spelling worked | `TypeError` where the tables hold a mark | `to_typed_ids(frames)` |
+| `bridge.to_actions`, two ids that are one integer (`"7"` and `"07"`) | `ValueError` | two ids | nothing |
+| the order of rows, and a tie, by a number id | 9 before 10 | `"10"` before `"9"` | set tables side by side by their keys, never by the place of a row |
+
+**The seven packages**
+
+| What | Before | Now | What a caller must do |
+|---|---|---|---|
+| a table with whole-number, `Int64` or nullable `string` ids, or with an id column that holds no id and has a number or a time dtype; a table with no rows too | worked | `TypeError` | `to_typed_ids` for each table, or `pd.DataFrame({"game_id": []}, dtype=object)` for an empty one |
+| a single id: `home_team_id=`, `attacking_team_id=`, `keeper_ids=`; the `keeper_id` of an own option set | each spelling worked | a number raises the same `TypeError` | give text |
+| two tables that spell one id in two ways | one id | `TypeError` | the adapter |
+| numeric text in `period_id` or `frame_id` of one table, for `join_layer2_confounders` and `arm_a_threat_suppressed` | another answer, or a `ValueError` | the answer of the number | nothing |
+| frames whose `player_id` mixes `nan`, `None` and `pd.NA`, for `compute_rest_defense`, `compute_territorial_defense`, `compute_positioning_gap`, `ThreatObjective.score` and `arm_a_threat_suppressed` | another answer than with one mark | the answer of one mark | nothing |
+| `compute_rest_defense`, a row with no team marked `pd.NA` | `TypeError` | the answer of `nan` | nothing |
+| `build_opportunities(home_team_id=nan)` or `pd.NA` | another answer than with `None` | no score, as with `None` | nothing |
+| **a table in which two rows share a row label**, for the twelve functions of the seven packages that a caller reaches and that read a label | seven gave another answer with no error, or a `ValueError` for some tables; five raised an error that did not name the cause | the answer of a table with a label for each row, and the labels of the caller | nothing; a result of such a table from an earlier release is wrong. A plain `pd.concat` of two matches makes one |
+| an output in which an id column has no value in any row, such as a summary of samples with no game id | `float64` | `object`; the ids stay missing | nothing |
+| the text of the error of `arm_a_threat_suppressed` for a frame with no game id | it named the mark of the table | it names `nan` | nothing |
+| the text of the error of `provenance_to_targets` for a wrong team | two causes, one of them the id dtypes | one cause: another match | nothing |
+
+The seven are `paired_vector_controls` of `gkdv` and of `restdefense`, `impose_rearguard_dose`,
+`build_restdefense_ghost_frames`, the two deterrents of `restdefense`, and `PressureObjective.score` with the objectives
+that hold it. The five are `build_ghost_frames`, `impose_defending_keeper_dose`, `compute_positioning_gap`,
+`optimise_positions` and `SimulatedAnnealing.optimize`. No value changes for a caller of the bridge whose rows have
+labels of their own. The other packages still take each spelling of an id (ADR-019).
+
+### Added
+
+- **`silly_kicks.typed_ids.to_typed_id(value)`:** one id as text, or `None` for a missing one.
+- `require_typed_ids` gives its tables back. In them a missing id is `nan`, and numeric text in `period_id`, `frame_id` or
+  `action_id` is its number.
+
+### Fixed
+
+- **A missing id in the events.** `statsbomb`, `wyscout` and `opta` raised a `TypeError` or a `ValueError`, and
+  `gradientsports` raised one for `NaT`. The action comes now, with a missing id.
+- **A pass could become an act of the keeper** in `sportec` and `metrica`, when `goalkeeper_ids` held a missing id and the
+  event had no player. A keeper whose id has another spelling than the events (`7` and `7.0`) is found now.
+- `sportec`: a card finds its foul where the two spell the player in two ways. `metrica`: a free kick and its shot are one
+  action where they spell the player in two ways, and two actions where a player is missing, for each mark.
+- The first example of the README raised a `FutureWarning` of pandas (`tracking.link_actions_to_frames`).
+- `NOTICE`, `tracking._pausa` and the glossary credit PAUSA to its paper (Lee et al., MIT Sloan 2026). They named another one.
+
 ## [4.168.0] — 2026-12-31 — one form for doubled code, and the rows of a fit as public functions (PR-S234)
 
 ### Added

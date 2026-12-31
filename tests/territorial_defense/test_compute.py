@@ -8,6 +8,8 @@ import pytest
 # ``._compute`` / ``._columns`` path for the redesign.
 from silly_kicks.territorial_defense._columns import TD_SAMPLE_COLUMNS, TD_SOURCE_VALUES
 from silly_kicks.territorial_defense._compute import compute_territorial_defense
+from silly_kicks.territorial_defense._engine import select_arm_a_domain
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._fixtures import _reflect_rows, _rich_rows, _typed, make_e2e_fixture, make_fitted_xt, make_per_action_ltr_fixture
 
@@ -22,7 +24,7 @@ def test_compute_shape_conservation_and_both_arms():
     assert list(samples.columns) == ["game_id", "player_id", *TD_SAMPLE_COLUMNS]
     assert len(samples) == 1
     row = samples.iloc[0]
-    assert row["player_id"] == 102
+    assert row["player_id"] == "102"
 
     # Arm A: 3 scored interception frames, positive suppression
     assert int(row["a_frames_scored"]) == 3
@@ -53,28 +55,6 @@ def test_unfitted_xt_is_refused():
         compute_territorial_defense(actions, frames, xt=None)
 
 
-def test_id_dtype_invariance_string_ids_match_numeric(ids_as_str=True):
-    """ADR-019: stringified ids yield the SAME defender + the SAME suppression values as numeric."""
-    actions, frames = make_e2e_fixture()
-    xt = make_fitted_xt()
-    num_samples, _ = compute_territorial_defense(actions, frames, xt=xt, frame_convention="match_ltr")
-
-    a2 = actions.copy()
-    f2 = frames.copy()
-    for col in ("team_id", "player_id"):
-        a2[col] = a2[col].astype("string")
-        f2[col] = f2[col].astype("string")
-    str_samples, _ = compute_territorial_defense(a2, f2, xt=xt, frame_convention="match_ltr")
-
-    assert len(str_samples) == len(num_samples) == 1
-    n, s = num_samples.iloc[0], str_samples.iloc[0]
-    assert str(n["player_id"]) == str(s["player_id"])
-    assert abs(float(n["a_threat_suppressed"]) - float(s["a_threat_suppressed"])) < 1e-9
-    assert abs(float(n["b_threat_suppressed"]) - float(s["b_threat_suppressed"])) < 1e-9
-    assert int(n["a_frames_scored"]) == int(s["a_frames_scored"])
-    assert int(n["b_frames_scored"]) == int(s["b_frames_scored"])
-
-
 def test_arm_b_slippage_is_honest_nan_when_contesting_defender_is_anonymous():
     """IMPL-01: on a realistic SB360 opponent-pass frame the ACTOR is the passer, so the contesting
     team-1 defender is a NON-actor with an anonymous (snapshot-numbered) id. Arm B still SCORES the
@@ -85,9 +65,9 @@ def test_arm_b_slippage_is_honest_nan_when_contesting_defender_is_anonymous():
     f = frames.copy()
     on_pass_frame = f["frame_id"] == 3  # the opponent pass (action_id 3, team 2)
     # Realistic SB360: the passer (#201, team 2) is the ACTOR; every other row (incl. D #102) is anonymous.
-    f["is_actor"] = (f["is_actor"] & ~on_pass_frame) | (on_pass_frame & (f["player_id"] == 201))
+    f["is_actor"] = (f["is_actor"] & ~on_pass_frame) | (on_pass_frame & (f["player_id"] == "201"))
     samples, _ = compute_territorial_defense(actions, f, xt=make_fitted_xt(), frame_convention="match_ltr")
-    row = samples[samples["player_id"] == 102].iloc[0]
+    row = samples[samples["player_id"] == "102"].iloc[0]
     assert int(row["b_frames_scored"]) == 1  # the pass still scores for Arm B (threat is measurable)
     assert pd.isna(row["b_attribution_slippage"])  # ...but attribution is un-measurable -> honest-NaN
 
@@ -101,7 +81,7 @@ def test_per_action_ltr_scores_both_arms():
     )
     assert len(samples) == 1  # D (#102)
     row = samples.iloc[0]
-    assert row["player_id"] == 102
+    assert row["player_id"] == "102"
     assert int(row["a_frames_scored"]) == 3 and row["a_threat_suppressed"] > 0.0  # Arm A non-vacuity
     assert int(row["b_frames_scored"]) >= 1 and row["b_threat_suppressed"] > 0.0  # Arm B non-vacuity
     # conservation (ADR-042)
@@ -163,6 +143,16 @@ def test_no_defensive_actions_returns_empty_typed_samples():
     assert report.n_frames_in == 0 and report.n_frames_scored == 0
 
 
+@pytest.mark.parametrize("column", ["game_id", "player_id"])
+def test_a_table_with_no_id_in_a_column_is_in_the_one_id_form(column):
+    actions, frames = make_e2e_fixture()
+    lost = actions.assign(**{column: None})
+    got, _ = compute_territorial_defense(lost, frames, xt=make_fitted_xt(), frame_convention="match_ltr")
+    assert len(got) and got[column].isna().all()
+    require_typed_ids("the samples go back in", got)
+    require_typed_ids("the domain goes back in", select_arm_a_domain(lost), select_arm_a_domain(actions.iloc[:0]))
+
+
 def test_an_incomplete_arm_b_frame_is_dropped_as_incomplete_frame():
     """ADR-143 point 7: an Arm-B pass frame with a player row that has no position is dropped as
     ``incomplete_frame`` before the defender count, never scored from the rows that have a position and never named
@@ -176,7 +166,9 @@ def test_an_incomplete_arm_b_frame_is_dropped_as_incomplete_frame():
     assert base.arm_b_n_in == 1 and base.arm_b_n_scored == 1  # non-vacuity: the pass is scored when complete
 
     f = frames.copy()
-    row = ((f["frame_id"] == 3) & (f["player_id"] == 201)).fillna(False).to_numpy(dtype=bool)  # the pass frame, passer
+    row = (
+        ((f["frame_id"] == 3) & (f["player_id"] == "201")).fillna(False).to_numpy(dtype=bool)
+    )  # the pass frame, passer
     assert row.sum() == 1  # precondition: one row
     f.loc[row, "x"] = np.nan
     _s, report = compute_territorial_defense(actions, f, xt=xt, frame_convention="match_ltr")

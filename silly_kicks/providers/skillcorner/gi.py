@@ -3,7 +3,7 @@
 Extracts the pre-computed option set the GK-decision metric's native tier consumes, from the 294-column
 SkillCorner GI possession model. Raw loading (pining/parquet) stays scripts-side; this is pure shaping.
 
-Imports ``id_compat`` (none needed yet) + pandas ONLY -- never ``silly_kicks.tracking``. (This import
+Imports ``typed_ids`` + pandas ONLY -- never ``silly_kicks.tracking``. (This import
 boundary is NOT yet gated: ``tests/providers/test_appearances_import_allowlist.py`` sweeps
 ``providers/*/appearances.py``, NOT this module.)
 """
@@ -11,6 +11,8 @@ boundary is NOT yet gated: ``tests/providers/test_appearances_import_allowlist.p
 from __future__ import annotations
 
 import pandas as pd
+
+from silly_kicks.typed_ids import to_typed_ids
 
 _OUT_COLS = [
     "game_id",
@@ -52,7 +54,7 @@ def parse_passing_options(gi_events: pd.DataFrame, *, game_id) -> pd.DataFrame:
         return pd.DataFrame(columns=_OUT_COLS)
     out = pd.DataFrame(
         {
-            "game_id": str(game_id),
+            "game_id": game_id,
             "period_id": po["period"].astype("Int64"),
             "decision_id": po["associated_player_possession_event_id"].astype(str),
             "possessor_id": po["player_in_possession_id"],
@@ -65,4 +67,4 @@ def parse_passing_options(gi_events: pd.DataFrame, *, game_id) -> pd.DataFrame:
             "opponents_bypassed": pd.to_numeric(po["n_opponents_bypassed"], errors="coerce"),
         }
     )
-    return out.reset_index(drop=True)[_OUT_COLS]
+    return to_typed_ids(out.reset_index(drop=True)[_OUT_COLS])

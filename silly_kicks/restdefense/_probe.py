@@ -10,7 +10,7 @@ import-allowlist rule): ``SATURATING_MULTIPLE`` / ``MIN_DOMAIN_FRAMES`` / ``PHYS
 are private module constants inside ``gkdv/_probe.py`` and the verdict functions read them internally.
 
 Reported-not-gated (repo convention). Depends on ``silly_kicks.tracking`` / ``silly_kicks.gkdv``
-PUBLIC seams + ``silly_kicks.id_compat`` + ``silly_kicks._frame_index`` ONLY (ADR-037).
+PUBLIC seams + ``silly_kicks.typed_ids`` + ``silly_kicks._frame_index`` ONLY (ADR-037).
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ from silly_kicks._flags import _flag
 # Public verdict FUNCTIONS only (they read the private gkdv thresholds internally); re-exported so the
 # driver can import the whole probe surface from one place, exactly as gkdv/_probe defines them.
 from silly_kicks.gkdv import layer0_instrument_verdict, layer1_responsiveness_verdict
-from silly_kicks.id_compat import align_join_keys, canonical_id
 from silly_kicks.tracking import resolve_defended_goals
+from silly_kicks.typed_ids import row_keys
 
 from ._columns import (
     RD_FRAME_KEYS,
@@ -110,7 +110,7 @@ def impose_rearguard_dose(
     frames: pd.DataFrame,
     *,
     which: Literal["keeper", "rearguard"],
-    home_team_id: int | str,
+    home_team_id: str,
     dose: Dose,
     displacement: float | None = None,
     model=None,
@@ -139,7 +139,7 @@ def impose_rearguard_dose(
     Impose a 2 m ladder dose on the in-possession rearguard for a Layer-1 responsiveness probe::
 
         imposed, targets = impose_rearguard_dose(
-            frames, which="rearguard", home_team_id=1, dose="ladder", displacement=2.0, model=model
+            frames, which="rearguard", home_team_id="1", dose="ladder", displacement=2.0, model=model
         )
     """
     _cf, provenance, _report = build_restdefense_ghost_frames(
@@ -193,7 +193,7 @@ def impose_rearguard_dose(
         imp_y = targets["ghost_y"].to_numpy(dtype=float)
         # Keep a FRAME iff its rearguard max displacement clears the floor (a coherent whole-set move,
         # never a partial rearguard). Frame keys are canonicalised for the group-max.
-        fkey = list(zip(_idk(targets["game_id"]), _idk(targets["period_id"]), _idk(targets["frame_id"]), strict=True))
+        fkey = row_keys(targets, RD_FRAME_KEYS)
         disp = targets["displacement_m"].to_numpy(dtype=float)
         frame_max: dict = {}
         for k, d in zip(fkey, disp, strict=True):
@@ -240,14 +240,13 @@ def _substitute(frames: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
 
     Only ``x``/``y`` are overwritten (mirroring ``_counterfactual._write_back`` -- the ghost/dose keeps
     the actual velocity so the dose is comparable to the arm's ghost leg)."""
-    out = frames.copy()
     if not len(targets):
-        return out
+        return frames.copy()
+    out = frames.reset_index(drop=True)  # a row label of the caller can stand two times
     non_ball = ~_flag(out["is_ball"])
     side = out.loc[non_ball, [*RD_FRAME_KEYS, "team_id", "player_id"]]
     move = targets[[*RD_FRAME_KEYS, "team_id", "player_id", "imp_x", "imp_y"]]
-    left, right = align_join_keys(side, move, [*RD_FRAME_KEYS, "team_id", "player_id"])
-    joined = left.merge(right, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
+    joined = side.merge(move, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
     joined.index = side.index
     hit = joined["imp_x"].notna().to_numpy() & joined["imp_y"].notna().to_numpy()
     idx = joined.index[hit]
@@ -255,11 +254,8 @@ def _substitute(frames: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
         # F1b (ADR-106): cast to the frame's coord dtype (float32); pandas 3 masked setitem is strict.
         out.loc[idx, "x"] = joined.loc[idx, "imp_x"].to_numpy(dtype=float).astype(str(out["x"].dtype))
         out.loc[idx, "y"] = joined.loc[idx, "imp_y"].to_numpy(dtype=float).astype(str(out["y"].dtype))
+    out.index = frames.index
     return out
-
-
-def _idk(values) -> list:
-    return [canonical_id(v) for v in values]
 
 
 def paired_vector_controls(
@@ -298,13 +294,13 @@ def paired_vector_controls(
     if not len(targets):
         return {name: frames.copy() for name in control_names}
 
+    labels_in, frames = frames.index, frames.reset_index(drop=True)  # a row label of the caller can stand two times
     # Pool = A's outfielders that are NOT dose targets. The target exclusion happens ONCE (an anti-join
     # before grouping), so the per-frame loop is O(1) group lookups -- never a rescan (ADR-073).
     outfield = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))]
     tkeys = targets[[*RD_FRAME_KEYS, "team_id", "player_id"]].drop_duplicates().copy()
     tkeys["_is_target"] = True
-    left, right = align_join_keys(outfield, tkeys, [*RD_FRAME_KEYS, "team_id", "player_id"])
-    marked = left.merge(right, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
+    marked = outfield.merge(tkeys, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
     pool = outfield[marked["_is_target"].isna().to_numpy()]
     groups = group_rows(pool, (*RD_FRAME_KEYS, "team_id"))
 
@@ -345,5 +341,6 @@ def paired_vector_controls(
             dys = np.array([d for _, _, d in recs], dtype=float)
             cf.loc[labels, "x"] = (cf.loc[labels, "x"].to_numpy(dtype=float) + dxs).astype(str(cf["x"].dtype))
             cf.loc[labels, "y"] = (cf.loc[labels, "y"].to_numpy(dtype=float) + dys).astype(str(cf["y"].dtype))
+        cf.index = labels_in
         out[name] = cf
     return out

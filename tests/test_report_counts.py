@@ -25,6 +25,7 @@ from silly_kicks.restdefense._compute import compute_rest_defense
 from silly_kicks.restdefense._counterfactual import build_restdefense_ghost_frames
 from silly_kicks.tracking import validate_time_base
 from silly_kicks.tracking.utils import link_actions_to_frames, link_actions_to_frames_elastic
+from silly_kicks.typed_ids import to_typed_ids
 from tests.coordination._fixtures import make_coordination_match
 from tests.gk_decision.test_report_conservation_reconstruct import _ball, _FakeXPass, _keeper_row, _p
 from tests.gkdv._fixtures import multi_frame_in_domain
@@ -61,8 +62,10 @@ def _two_players(n_frames: int) -> pd.DataFrame:
 def test_the_ghost_frames_report_counts_a_frame_row_with_no_period_and_keeps_its_identity() -> None:
     frames = multi_frame_in_domain(6)
     model = _fitted_model()[0]
-    full = _quiet(build_ghost_frames, frames, model=model, home_team_id=1)[2]
-    got = _quiet(build_ghost_frames, _missing(frames, {len(frames) // 3: "period_id"}), model=model, home_team_id=1)[2]
+    full = _quiet(build_ghost_frames, frames, model=model, home_team_id="1")[2]
+    got = _quiet(build_ghost_frames, _missing(frames, {len(frames) // 3: "period_id"}), model=model, home_team_id="1")[
+        2
+    ]
     # the row is in no frame, so it adds no frame in: the report's identity holds
     assert got.n_frames_scored + sum(got.drop_reasons.values()) == got.n_frames_in == full.n_frames_in
     assert full.n_frame_rows_left_out == 0
@@ -282,10 +285,10 @@ def test_the_rest_defense_ghost_frames_read_no_phantom_frame_and_count_the_row()
     frames = _committed_frame()
     r = 2  # "h1": a non-keeper row of team 1
     full_cf, full_prov, full = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     cf, prov, got = build_restdefense_ghost_frames(
-        _missing(frames, {r: "period_id"}), which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+        _missing(frames, {r: "period_id"}), which="rearguard", model=model, home_team_id="1", carrier=_carrier()
     )
     # the row is in no frame: no phantom frame, no false drop reason, no provenance row of its own
     assert got.n_frames_in == full.n_frames_in == 1
@@ -326,20 +329,20 @@ def test_the_rest_defense_report_counts_a_frame_row_with_no_period_and_not_one_w
 
 def _gk_actions() -> pd.DataFrame:
     """One keeper pass (player 99, team 7) in period 1."""
-    row = dict(game_id="g", period_id=1, action_id=1, type_id=22, player_id=99, team_id=7)
+    row = dict(game_id="g", period_id=1, action_id=1, type_id=22, player_id="99", team_id="7")
     return pd.DataFrame([row | dict(start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0)])
 
 
 def _gk_frames() -> pd.DataFrame:
     """The keeper's frame: the keeper, four team-mates, one opponent and the ball."""
     rows = [_keeper_row(1), _p(1, 11, 7, 30.0, 20.0), _p(1, 12, 7, 30.0, 48.0), _p(1, 13, 7, 50.0, 34.0)]
-    return pd.DataFrame([*rows, _p(1, 14, 7, 40.0, 10.0), _p(1, 21, 8, 20.0, 34.0), _ball(1)])
+    return to_typed_ids(pd.DataFrame([*rows, _p(1, 14, 7, 40.0, 10.0), _p(1, 21, 8, 20.0, 34.0), _ball(1)]))
 
 
 def _gk_option_set(frames: pd.DataFrame) -> ReconstructedOptionSet:
     params = GkDecisionParams(reachability_min_xpass=0.0)
     return ReconstructedOptionSet(
-        _gk_actions(), frames, xpass=_FakeXPass(), params=params, keeper_ids=[99], frame_convention="per_action_ltr"
+        _gk_actions(), frames, xpass=_FakeXPass(), params=params, keeper_ids=["99"], frame_convention="per_action_ltr"
     )
 
 
@@ -407,8 +410,8 @@ def test_the_ghost_frames_report_counts_the_rows_of_a_whole_frame() -> None:
     frames = multi_frame_in_domain(6)
     model = _fitted_model()[0]
     out, k = _frame_out(frames, sorted(frames["frame_id"].unique())[2])
-    full = _quiet(build_ghost_frames, frames, model=model, home_team_id=1)[2]
-    got = _quiet(build_ghost_frames, out, model=model, home_team_id=1)[2]
+    full = _quiet(build_ghost_frames, frames, model=model, home_team_id="1")[2]
+    got = _quiet(build_ghost_frames, out, model=model, home_team_id="1")[2]
     assert k > 1 and got.n_frame_rows_left_out == k
     assert got.n_frames_in == full.n_frames_in - 1  # the frame is gone, not a phantom
     assert got.n_frames_scored + sum(got.drop_reasons.values()) == got.n_frames_in
@@ -456,8 +459,8 @@ def test_the_rest_defense_reports_count_the_rows_of_a_whole_frame() -> None:
     two = pd.concat([_committed_frame(), _committed_frame().assign(frame_id=1001)], ignore_index=True)
     carrier = pd.concat([_carrier(), _carrier().assign(frame_id=1001)], ignore_index=True)
     out, k = _frame_out(two, 1001)
-    full = build_restdefense_ghost_frames(two, which="rearguard", model=model, home_team_id=1, carrier=carrier)[2]
-    got = build_restdefense_ghost_frames(out, which="rearguard", model=model, home_team_id=1, carrier=carrier)[2]
+    full = build_restdefense_ghost_frames(two, which="rearguard", model=model, home_team_id="1", carrier=carrier)[2]
+    got = build_restdefense_ghost_frames(out, which="rearguard", model=model, home_team_id="1", carrier=carrier)[2]
     assert k > 1 and got.n_frame_rows_left_out == k
     assert (full.n_frames_in, got.n_frames_in) == (2, 1)
     actions, frames = make_rest_defense_fixture()

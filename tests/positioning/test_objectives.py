@@ -23,7 +23,7 @@ def test_threat_objective_is_frame_to_float_and_moving_a_defender_changes_it(
     assert isinstance(s0, float)
 
     moved = frames.copy()
-    di = moved.index[moved["player_id"] == 10][0]  # deep flank defender: pivotal (see conftest)
+    di = moved.index[moved["player_id"] == "10"][0]  # deep flank defender: pivotal (see conftest)
     moved.loc[di, "x"] = float(moved.loc[di, "x"]) - 4.0  # deeper toward the x=0 goal
     s1 = obj.score(moved)
     assert s1 != s0, "moving a defender must change the threat surface (PitchControlCache NOT served)"
@@ -121,7 +121,6 @@ def test_a_ball_with_no_position_gives_a_missing_pressure_score(one_frame, who):
 
 
 def test_das_objective_is_frame_to_float(one_frame):
-    pytest.importorskip("accessible_space")
     from silly_kicks.positioning import DasObjective
     from silly_kicks.tracking import derive_team_in_possession, infer_ball_carrier
 

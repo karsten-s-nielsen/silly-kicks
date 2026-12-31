@@ -33,8 +33,8 @@ def _one_decision():
                 period_id=1,
                 action_id=1,
                 type_id=22,  # goalkick (gk_distribution)
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=30.0,
@@ -48,8 +48,8 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 x=10.0,
                 y=34.0,
                 is_ball=False,
@@ -60,8 +60,8 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=11,
-                team_id=7,
+                player_id="11",
+                team_id="7",
                 x=30.0,
                 y=34.0,
                 is_ball=False,
@@ -72,8 +72,8 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=12,
-                team_id=7,
+                player_id="12",
+                team_id="7",
                 x=95.0,
                 y=34.0,
                 is_ball=False,
@@ -84,8 +84,8 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=13,
-                team_id=7,
+                player_id="13",
+                team_id="7",
                 x=5.0,
                 y=34.0,
                 is_ball=False,
@@ -96,8 +96,8 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=21,
-                team_id=8,
+                player_id="21",
+                team_id="8",
                 x=20.0,
                 y=34.0,
                 is_ball=False,
@@ -108,7 +108,7 @@ def _one_decision():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=1,
+                player_id="1",
                 team_id=None,
                 x=10.0,
                 y=34.0,
@@ -128,7 +128,7 @@ def test_reconstructed_uniform_schema_and_chosen_is_actual_pass():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     )
     rows = os_.option_rows()
@@ -148,7 +148,7 @@ def test_reachability_filter_prunes_unreachable_alternatives():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.2),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     ).option_rows()
     prune = ReconstructedOptionSet(
@@ -156,7 +156,7 @@ def test_reachability_filter_prunes_unreachable_alternatives():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.5),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     ).option_rows()
     # teammate 12 at (95,34): xPass ~= 1 - 85/120 = 0.292 -> kept at 0.2, pruned at 0.5
@@ -176,8 +176,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 period_id=1,
                 action_id=1,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=50.0,
@@ -191,8 +191,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 x=10.0,
                 y=34.0,
                 is_ball=False,
@@ -203,8 +203,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=13,
-                team_id=7,
+                player_id="13",
+                team_id="7",
                 x=5.0,
                 y=34.0,
                 is_ball=False,
@@ -215,8 +215,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=21,
-                team_id=8,
+                player_id="21",
+                team_id="8",
                 x=5.0,
                 y=34.0,
                 is_ball=False,
@@ -227,8 +227,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=22,
-                team_id=8,
+                player_id="22",
+                team_id="8",
                 x=30.0,
                 y=34.0,
                 is_ball=False,
@@ -239,8 +239,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=23,
-                team_id=8,
+                player_id="23",
+                team_id="8",
                 x=50.0,
                 y=34.0,
                 is_ball=False,
@@ -251,8 +251,8 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=24,
-                team_id=8,
+                player_id="24",
+                team_id="8",
                 x=70.0,
                 y=34.0,
                 is_ball=False,
@@ -263,7 +263,7 @@ def test_packing_boundaries_match_glossaried_definition():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=1,
+                player_id="1",
                 team_id=None,
                 x=10.0,
                 y=34.0,
@@ -278,7 +278,7 @@ def test_packing_boundaries_match_glossaried_definition():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     ).option_rows()
     chosen = rows[rows["is_chosen"]].iloc[0]
@@ -300,8 +300,8 @@ def _mirror_scene():
                 action_id=1,
                 time_seconds=0.0,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=30.0,
@@ -315,8 +315,8 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 x=10.0,
                 y=34.0,
                 is_ball=False,
@@ -327,8 +327,8 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=11,
-                team_id=7,
+                player_id="11",
+                team_id="7",
                 x=30.0,
                 y=34.0,
                 is_ball=False,
@@ -339,8 +339,8 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=12,
-                team_id=7,
+                player_id="12",
+                team_id="7",
                 x=50.0,
                 y=34.0,
                 is_ball=False,
@@ -351,8 +351,8 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=21,
-                team_id=8,
+                player_id="21",
+                team_id="8",
                 x=20.0,
                 y=34.0,
                 is_ball=False,
@@ -363,8 +363,8 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=88,
-                team_id=8,
+                player_id="88",
+                team_id="8",
                 x=105.0,
                 y=34.0,
                 is_ball=False,
@@ -375,7 +375,7 @@ def _mirror_scene():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=1,
+                player_id="1",
                 team_id=None,
                 x=10.0,
                 y=34.0,
@@ -395,14 +395,14 @@ def test_orientation_mirror_invariance_away_possession():
     actions, frames = _mirror_scene()
     p = GkDecisionParams(reachability_min_xpass=0.0)  # keep every option so the mirror is compared in full
     leg_a = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=p, keeper_ids=[99], frame_convention="per_action_ltr"
+        actions, frames, xpass=_FakeXPass(), params=p, keeper_ids=["99"], frame_convention="per_action_ltr"
     ).option_rows()
     # Leg B: reflect ALL frame positions to match-LTR (team7 now attacks x=0); the action end stays action-LTR.
     fb = frames.copy()
     fb["x"] = 105.0 - fb["x"]
     fb["y"] = 68.0 - fb["y"]
     leg_b = ReconstructedOptionSet(
-        actions, fb, xpass=_FakeXPass(), params=p, keeper_ids=[99], frame_convention="match_ltr"
+        actions, fb, xpass=_FakeXPass(), params=p, keeper_ids=["99"], frame_convention="match_ltr"
     ).option_rows()
     cols = ["is_chosen", "completion", "opponents_bypassed"]
     a = leg_a[cols].sort_values(cols).reset_index(drop=True)
@@ -411,7 +411,7 @@ def test_orientation_mirror_invariance_away_possession():
     # NON-VACUITY: scoring leg B's (match-LTR) frame AS per_action_ltr (no reflection) MUST differ --
     # otherwise the reflection is doing nothing and the invariance above is vacuous.
     wrong = ReconstructedOptionSet(
-        actions, fb, xpass=_FakeXPass(), params=p, keeper_ids=[99], frame_convention="per_action_ltr"
+        actions, fb, xpass=_FakeXPass(), params=p, keeper_ids=["99"], frame_convention="per_action_ltr"
     ).option_rows()
     w = wrong[cols].sort_values(cols).reset_index(drop=True)
     assert not a.equals(w)
@@ -425,7 +425,7 @@ def test_orientation_mirror_invariance_away_possession():
     a_mltr["start_y"] = 68.0 - a_mltr["start_y"]
     a_mltr["end_y"] = 68.0 - a_mltr["end_y"]
     reflected_action = ReconstructedOptionSet(
-        a_mltr, fb, xpass=_FakeXPass(), params=p, keeper_ids=[99], frame_convention="match_ltr"
+        a_mltr, fb, xpass=_FakeXPass(), params=p, keeper_ids=["99"], frame_convention="match_ltr"
     ).option_rows()
     ra = reflected_action[cols].sort_values(cols).reset_index(drop=True)
     assert not a.equals(ra)  # reflecting the action too (a match-LTR action) breaks orientation-invariance
@@ -441,8 +441,8 @@ def test_chosen_into_space_no_receiver_exclusion():
                 period_id=1,
                 action_id=1,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=60.0,
@@ -456,8 +456,8 @@ def test_chosen_into_space_no_receiver_exclusion():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 x=10.0,
                 y=34.0,
                 is_ball=False,
@@ -468,8 +468,8 @@ def test_chosen_into_space_no_receiver_exclusion():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=11,
-                team_id=7,
+                player_id="11",
+                team_id="7",
                 x=30.0,
                 y=20.0,
                 is_ball=False,
@@ -480,8 +480,8 @@ def test_chosen_into_space_no_receiver_exclusion():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=12,
-                team_id=7,
+                player_id="12",
+                team_id="7",
                 x=30.0,
                 y=48.0,
                 is_ball=False,
@@ -492,8 +492,8 @@ def test_chosen_into_space_no_receiver_exclusion():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=21,
-                team_id=8,
+                player_id="21",
+                team_id="8",
                 x=40.0,
                 y=34.0,
                 is_ball=False,
@@ -504,7 +504,7 @@ def test_chosen_into_space_no_receiver_exclusion():
                 game_id="g",
                 period_id=1,
                 frame_id=1,
-                player_id=1,
+                player_id="1",
                 team_id=None,
                 x=10.0,
                 y=34.0,
@@ -519,31 +519,13 @@ def test_chosen_into_space_no_receiver_exclusion():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     ).option_rows()
     assert rows["is_chosen"].sum() == 1
     chosen = rows[rows["is_chosen"]].iloc[0]
     assert chosen["completion"] == pytest.approx(1.0 - 50.0 / 120.0)  # keeper(10,34)->end(60,34)=50, never snapped
     assert (~rows["is_chosen"]).sum() == 2  # BOTH teammates kept as alternatives (no wrongful exclusion)
-
-
-def test_keeper_frame_id_dtype_mismatch_still_scores():
-    # CONSIDER-10 / ADR-019: action player_id is int 99 while the frame keeper row is str "99" --
-    # ids_match bridges the cross-source dtype so the keeper still resolves and the decision scores.
-    actions, frames = _one_decision()
-    frames = frames.copy()
-    frames["player_id"] = frames["player_id"].astype(object)
-    frames.loc[frames["player_id"] == 99, "player_id"] = "99"  # keeper row id now a STRING
-    rows = ReconstructedOptionSet(
-        actions,
-        frames,
-        xpass=_FakeXPass(),
-        params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
-        frame_convention="per_action_ltr",
-    ).option_rows()
-    assert not rows.empty and rows["is_chosen"].sum() == 1  # keeper matched despite int-vs-str
 
 
 # --- a row with no position that the reconstruction reads (ADR-143 point 7) ---------------------------------------
@@ -561,14 +543,14 @@ def _options(frames: pd.DataFrame, *, polygon: np.ndarray | None = None) -> tupl
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.2),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         visible_area=visible_area,
         frame_convention="per_action_ltr",
     )
     return os_.option_rows(), os_.drop_counts()
 
 
-def _no_position(player_id: int, coords: tuple[str, ...], frames: pd.DataFrame | None = None) -> pd.DataFrame:
+def _no_position(player_id: str, coords: tuple[str, ...], frames: pd.DataFrame | None = None) -> pd.DataFrame:
     frames = _one_decision()[1] if frames is None else frames
     frames.loc[frames["player_id"] == player_id, list(coords)] = np.nan
     return frames
@@ -577,8 +559,8 @@ def _no_position(player_id: int, coords: tuple[str, ...], frames: pd.DataFrame |
 def _two_opponents() -> pd.DataFrame:
     """The one-decision frame with a second, complete opponent 22 far from the pass."""
     frames = _one_decision()[1]
-    extra = frames[frames["player_id"] == 21].copy()
-    extra[["player_id", "x", "y"]] = [22, 60.0, 10.0]
+    extra = frames[frames["player_id"] == "21"].copy()
+    extra[["player_id", "x", "y"]] = ["22", 60.0, 10.0]
     return pd.concat([frames, extra], ignore_index=True)
 
 
@@ -588,7 +570,7 @@ def test_a_complete_frame_keeps_its_options_and_counts_no_position_drop():
     assert drops.get("player_position_missing", 0) == 0 and drops.get("keeper_position_missing", 0) == 0
 
 
-@pytest.mark.parametrize(("player_id", "coords"), [(13, ("x", "y")), (12, ("x",)), (13, ("y",))])
+@pytest.mark.parametrize(("player_id", "coords"), [("13", ("x", "y")), ("12", ("x",)), ("13", ("y",))])
 def test_a_teammate_with_no_position_drops_the_decision(player_id, coords):
     # Released: `np.argmin` met the distance of the row with no position first, so the receiver 11 stayed among the
     # alternatives (three option rows).
@@ -600,7 +582,7 @@ def test_a_teammate_with_no_position_drops_the_decision(player_id, coords):
 def test_a_teammate_with_no_position_is_not_read_as_unreachable():
     # Released: the receiver 11 with no position had no completion and left the alternatives as "unreachable", so the
     # decision kept the options of a complete frame.
-    rows, drops = _options(_no_position(11, ("x", "y")))
+    rows, drops = _options(_no_position("11", ("x", "y")))
     assert len(rows) == 0
     assert drops.get("player_position_missing", 0) == 1
 
@@ -614,7 +596,7 @@ def test_an_opponent_with_a_position_keeps_the_released_options():
 def test_an_opponent_with_no_position_drops_the_decision():
     # Released: the packing counted the other opponents (made counts); with the packing rule alone, each option held a
     # missing count and value, and no reason counted the decision.
-    rows, drops = _options(_no_position(21, ("x",), _two_opponents()))
+    rows, drops = _options(_no_position("21", ("x",), _two_opponents()))
     assert len(rows) == 0
     assert drops.get("player_position_missing", 0) == 1
 
@@ -624,10 +606,10 @@ def test_a_row_that_the_valuation_does_not_read_keeps_the_decision(case):
     # The packing reads the x of the opponent outfield rows only: an opponent's y and the opponent keeper are not read.
     frames = _two_opponents()
     if case == "opponent_y":
-        frames = _no_position(21, ("y",), frames)
+        frames = _no_position("21", ("y",), frames)
     else:
-        frames.loc[frames["player_id"] == 22, "is_goalkeeper"] = True
-        frames = _no_position(22, ("x", "y"), frames)
+        frames.loc[frames["player_id"] == "22", "is_goalkeeper"] = True
+        frames = _no_position("22", ("x", "y"), frames)
     rows, drops = _options(frames)
     assert rows["is_chosen"].sum() == 1
     assert drops.get("player_position_missing", 0) == 0
@@ -637,7 +619,7 @@ def test_a_row_that_the_valuation_does_not_read_keeps_the_decision(case):
 def test_a_keeper_with_no_position_is_dropped_as_position_missing(polygon):
     # Released: with no visible area, a chosen row with no completion; with one, the field-of-view check read the
     # keeper's missing neighbourhood as "fov_cropped".
-    rows, drops = _options(_no_position(99, ("x", "y")), polygon=polygon)
+    rows, drops = _options(_no_position("99", ("x", "y")), polygon=polygon)
     assert len(rows) == 0
     assert drops.get("keeper_position_missing", 0) == 1
     assert drops["fov_cropped"] == 0

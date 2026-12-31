@@ -48,7 +48,7 @@ def _sb_item():
     """
     actions, frames = make_e2e_fixture()
     actions = actions.copy()
-    actions["player_name"] = ["Virgil van Dijk" if p == 102 else None for p in actions["player_id"]]
+    actions["player_name"] = ["Virgil van Dijk" if p == "102" else None for p in actions["player_id"]]
     return ("statsbomb", 1, actions, frames, 1, None)
 
 
@@ -61,8 +61,8 @@ def test_measure_match_emits_a_battery_row_per_scored_frame():
     # "sample" row per library-samples defender (IMPL-04).
     assert len(battery) == 3
     assert len(sample) >= 1
-    assert (battery["player_id"] == 102).all()
-    assert (sample["player_id"] == 102).all()
+    assert (battery["player_id"] == "102").all()
+    assert (sample["player_id"] == "102").all()
     # 4.77.1 (non-vacuous under the reindex): each declared BATTERY column is a REAL key populated on
     # battery rows, and each SAMPLE column is populated on sample rows -- a dropped key would surface as
     # an all-NaN column on its own row kind, not a phantom reindex-NaN that the column-list check misses.

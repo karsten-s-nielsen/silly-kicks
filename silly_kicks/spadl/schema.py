@@ -7,14 +7,15 @@ They replace the pandera DataFrameModel that previously served this role.
 import dataclasses
 
 SPADL_COLUMNS: dict[str, str] = {
-    "game_id": "int64",
+    # An id is text or missing (ADR-155); ``action_id`` and ``period_id`` are numbers.
+    "game_id": "object",
     "original_event_id": "object",
     "action_id": "int64",
     "period_id": "int64",
     # PERIOD-RELATIVE: seconds since the start of the period, resets to 0 each period (ADR-017)
     "time_seconds": "float64",
-    "team_id": "int64",
-    "player_id": "int64",
+    "team_id": "object",
+    "player_id": "object",
     "start_x": "float64",
     "start_y": "float64",
     "end_x": "float64",
@@ -49,12 +50,7 @@ SPADL_CONSTRAINTS: dict[str, tuple[float, float]] = {
     "end_y": (0, 68.0),
 }
 
-KLOPPY_SPADL_COLUMNS: dict[str, str] = {
-    **SPADL_COLUMNS,
-    "game_id": "object",
-    "team_id": "object",
-    "player_id": "object",
-}
+KLOPPY_SPADL_COLUMNS: dict[str, str] = SPADL_COLUMNS
 
 SPORTEC_SPADL_COLUMNS: dict[str, str] = {
     **KLOPPY_SPADL_COLUMNS,
@@ -76,35 +72,18 @@ event clock), ``"elastic"`` (the frame that ELASTIC aligns it to, when
 
 GRADIENTSPORTS_SPADL_COLUMNS: dict[str, str] = {
     **SPADL_COLUMNS,
-    # team_id / player_id are nullable Int64 (NOT the SPADL_COLUMNS int64): the
-    # canonical gameEvents actor is genuinely absent on the null-actor duel/foul
-    # events (OTB+CH challenges, FOUL+FO fouls), so team_id/player_id must carry
-    # NaN there rather than a sentinel 0 that masquerades as a real id and
-    # crashes downstream id-resolution guards. ADR-001 forbids back-filling them
-    # from the duel/foul qualifiers; NaN is the correct "no single actor" value.
-    "team_id": "Int64",
-    "player_id": "Int64",
-    "tackle_winner_player_id": "Int64",
-    "tackle_winner_team_id": "Int64",
-    "tackle_loser_player_id": "Int64",
-    "tackle_loser_team_id": "Int64",
+    "tackle_winner_player_id": "object",
+    "tackle_winner_team_id": "object",
+    "tackle_loser_player_id": "object",
+    "tackle_loser_team_id": "object",
     "is_synthetic": "bool",
 }
-"""Gradient Sports (formerly PFF FC) SPADL output schema: SPADL_COLUMNS with
-nullable-``Int64`` ``team_id`` / ``player_id`` + 4 nullable Int64 tackle-actor
-passthrough columns. NaN on rows where no challenge winner/loser is
-identifiable (i.e., everywhere except CH events), and NaN on ``team_id`` /
-``player_id`` for the null-actor duel/foul events.
+"""Gradient Sports (formerly PFF FC) SPADL output schema: SPADL_COLUMNS + 4 tackle-actor passthrough columns. They are
+missing on rows where no challenge winner/loser is identifiable (i.e., everywhere except CH events). ``team_id`` /
+``player_id`` are missing on the null-actor duel/foul events (OTB+CH challenges, FOUL+FO fouls): the canonical
+gameEvents actor is absent there, and ADR-001 forbids a back-fill from the duel/foul qualifiers.
 
-Identifier-conventions rationale (ADR-001) shared with SPORTEC_SPADL_COLUMNS.
-
-Dtype departure from SPADL_COLUMNS (which uses non-nullable ``int64`` for
-``team_id`` / ``player_id``) AND from SPORTEC_SPADL_COLUMNS (which uses
-``object`` strings): Gradient Sports native player/team identifiers are
-integers, whereas kloppy hands sportec strings. Using ``Int64`` (pandas
-nullable) preserves int-ness while allowing NaN where the canonical actor is
-absent. Long-term unification of the two extended schemas under a common name
-is a follow-up TODO."""
+Identifier-conventions rationale (ADR-001) shared with SPORTEC_SPADL_COLUMNS."""
 
 
 SKILLCORNER_SPADL_COLUMNS: dict[str, str] = {
@@ -113,7 +92,7 @@ SKILLCORNER_SPADL_COLUMNS: dict[str, str] = {
     "result_source": "object",
     "time_source": "object",
 }
-"""SkillCorner SPADL output schema: KLOPPY_SPADL_COLUMNS (object-dtype IDs) +
+"""SkillCorner SPADL output schema: SPADL_COLUMNS +
 ``action_provenance`` column (``"native"`` or ``"derived"``) + ``result_source``
 (``"native"`` / ``"inferred"`` / ``"stopgap"``: the pass-completion-label tier behind
 ``result_id``; native = SkillCorner ``pass_outcome``, inferred = ``received==True``,

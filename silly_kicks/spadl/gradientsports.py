@@ -43,7 +43,7 @@ qualifier values (``challenge_winner_player_id`` / ``challenger_player_id``)
 surface via dedicated output columns.
 
 ``team_id`` / ``player_id`` mirror the canonical ``gameEvents`` actor and are
-nullable ``Int64``: on the null-actor duel/foul events (``OTB``+``CH``
+text (ADR-155): on the null-actor duel/foul events (``OTB``+``CH``
 challenges — a two-sided 50/50 duel with no single owning team — and dedicated
 ``FOUL``+``FO`` fouls) both ``gameEvents.teamId`` AND ``playerId`` are NULL, so
 both output ids are ``NaN`` — NEVER a sentinel ``0`` (a non-NaN sentinel
@@ -74,8 +74,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import ids_differ, ids_equal, ids_isin
 from silly_kicks.tracking import direction
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import config as spadlconfig
 from ._goals import SHOOTOUT_PERIOD
@@ -334,8 +334,8 @@ def _reset_synthetic_end(rows: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
-    """Resolve per-row ``team_id`` as nullable ``Int64`` (ADR-001-compliant).
+def _resolve_team_ids(events: pd.DataFrame) -> pd.Series:
+    """Resolve per-row ``team_id`` (ADR-001-compliant), missing where the actor is.
 
     ``team_id`` mirrors the canonical ``gameEvents`` actor verbatim. On the
     Gradient Sports feed the actor is genuinely absent on the *null-actor* duel
@@ -356,18 +356,17 @@ def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
     team in the match) raises rather than guesses. Rows with no canonical player
     stay ``NaN``.
     """
-    team = events["team_id"].astype("Int64").reset_index(drop=True)
-    player = events["player_id"].astype("Int64").reset_index(drop=True)
+    team, player = events["team_id"].copy(), events["player_id"]
 
     needs_fill = (team.isna() & player.notna()).to_numpy()
     if not needs_fill.any():
-        return team.array  # type: ignore[return-value]
+        return team
 
     needed_players = set(player[needs_fill].dropna().tolist())
     attributed = pd.DataFrame({"player_id": player[team.notna()], "team_id": team[team.notna()]}).dropna()
     attributed = attributed[attributed["player_id"].isin(needed_players)]
     if attributed.empty:
-        return team.array  # type: ignore[return-value]  # nothing resolvable; rows stay NaN
+        return team  # nothing resolvable; rows stay NaN
 
     teams_per_player = attributed.groupby("player_id")["team_id"].nunique()
     ambiguous = sorted(teams_per_player[teams_per_player > 1].index.tolist())
@@ -379,8 +378,8 @@ def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
         )
     mapping = attributed.drop_duplicates("player_id").set_index("player_id")["team_id"]
     fill_vals = player[needs_fill].map(mapping)  # NaN where player_id not in the map
-    team.loc[needs_fill] = fill_vals.to_numpy()
-    return team.array  # type: ignore[return-value]
+    team.loc[needs_fill] = fill_vals
+    return team
 
 
 #: The kickoff game event of each period, whose ``start_time`` anchors that period's clock (ADR-133).
@@ -423,7 +422,7 @@ def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
 
 
 def _touch_actions(
-    events: pd.DataFrame, voided: np.ndarray, goalkeeper_ids: frozenset[int | str]
+    events: pd.DataFrame, voided: np.ndarray, goalkeeper_ids: frozenset[str]
 ) -> tuple[np.ndarray, np.ndarray]:
     """The SPADL type and result, by name, of each rebound (``RE``) and of each receipt (``IT``) that is an action of a
     keeper; ``""`` on each other row.
@@ -438,24 +437,25 @@ def _touch_actions(
     rows = sort_actions_chronologically(rows, by=("game_id", "period_id", "event_time"), tiebreak=_TIEBREAK)
     in_play = rows["game_event_type"].fillna("") == "OTB"
     kind = rows["possession_event_type"].fillna("")
-    rows["__team__"] = pd.Series(_resolve_team_ids(rows[kind != ""]), index=rows.index[kind != ""])
+    rows["__team__"] = _resolve_team_ids(rows[kind != ""])
     period = ["game_id", "period_id"]
     after = rows.groupby(period)["__team__"].shift(-1)
     of_before = ["possession_event_type", "shot_outcome_type", "keeper_player_id", "__team__"]
     before = rows[kind != ""].groupby(period)[of_before].shift().reindex(rows.index)
     saved = (before["possession_event_type"].fillna("") == "SH") & (before["shot_outcome_type"].fillna("") == "S")
     crossed = before["possession_event_type"].fillna("") == "CR"
-    keeper = ids_isin(rows["player_id"], goalkeeper_ids)
+    keeper = rows["player_id"].isin(goalkeeper_ids)
+    turnover = before["__team__"].notna() & rows["__team__"].notna() & (before["__team__"] != rows["__team__"])
 
     rebound, receipt = in_play & (kind == "RE"), in_play & (kind == "IT") & keeper
     hands = receipt & rows["initial_body_type"].isin(_HANDS)
     rules = [
-        (receipt & saved & ids_equal(before["keeper_player_id"], rows["player_id"]), "keeper_save", "success"),
-        (hands & crossed & ids_differ(before["__team__"], rows["__team__"]), "keeper_claim", "success"),
+        (receipt & saved & (before["keeper_player_id"] == rows["player_id"]), "keeper_save", "success"),
+        (hands & crossed & turnover, "keeper_claim", "success"),
         (hands, "keeper_pick_up", "success"),
         (rebound & keeper & saved, "keeper_save", "success"),
         (rebound & keeper, "keeper_save", "fail"),
-        (rebound & ids_equal(rows["__team__"], after), "interception", "success"),
+        (rebound & (rows["__team__"] == after), "interception", "success"),
         (rebound, "interception", "fail"),
     ]
     types, results = np.full(len(events), "", dtype=object), np.full(len(events), "", dtype=object)
@@ -496,7 +496,7 @@ def _event_clock_time_seconds(events: pd.DataFrame, anchors: dict[int, float]) -
 
 def convert_to_actions(
     events: pd.DataFrame,
-    home_team_id: int,
+    home_team_id: int | str,
     home_team_start_left: bool,
     home_team_start_left_extratime: bool | None = None,
     preserve_native: list[str] | None = None,
@@ -510,7 +510,7 @@ def convert_to_actions(
     events : pd.DataFrame
         Gradient Sports events DataFrame. Required columns:
         :data:`EXPECTED_INPUT_COLUMNS`.
-    home_team_id : int
+    home_team_id : int or str
         Home-team identifier (``homeTeam.id`` from metadata JSON).
     home_team_start_left : bool
         Whether the home team attacks toward the left goal in period 1
@@ -566,6 +566,8 @@ def convert_to_actions(
     """
     _validate_input_columns(events, set(EXPECTED_INPUT_COLUMNS), provider="gradientsports")
     _validate_preserve_native(events, preserve_native, provider="gradientsports", schema=GRADIENTSPORTS_SPADL_COLUMNS)
+    events = to_typed_ids(events)
+    events = events.astype(dict.fromkeys(events.select_dtypes("category"), object))  # two categories have no compare
     keepers = _known_goalkeepers(goalkeeper_ids, events["player_id"], provider="gradientsports")
 
     total_events_input = len(events)
@@ -694,13 +696,6 @@ def convert_to_actions(
     # Empty-input fast path (after exclusion): empty schema-compliant output.
     if len(events) == 0:
         actions = pd.DataFrame({col: [] for col in GRADIENTSPORTS_SPADL_COLUMNS.keys()})
-        for col in (
-            "tackle_winner_player_id",
-            "tackle_winner_team_id",
-            "tackle_loser_player_id",
-            "tackle_loser_team_id",
-        ):
-            actions[col] = pd.array([], dtype="Int64")
         for col in preserve_native or ():
             actions[col] = events[col].reset_index(drop=True)  # empty, with the input dtype
         actions = _finalize_output(actions, schema=GRADIENTSPORTS_SPADL_COLUMNS, extra_columns=preserve_native)
@@ -763,17 +758,17 @@ def convert_to_actions(
     # ------------------------------------------------------------------
     actions = pd.DataFrame(
         {
-            "game_id": events["game_id"].astype("int64").values,
+            "game_id": events["game_id"].values,
             "original_event_id": events["event_id"].astype("object").values,
             "action_id": np.arange(len(events), dtype="int64"),
             "period_id": float_values(events["period_id"]),
             "time_seconds": events["time_seconds"].astype("float64").values,
-            # team_id / player_id mirror the canonical gameEvents actor as nullable
-            # Int64 (NaN where the actor is absent — the null-actor duel/foul events).
+            # team_id / player_id mirror the canonical gameEvents actor
+            # (NaN where the actor is absent — the null-actor duel/foul events).
             # NEVER a sentinel 0: see _resolve_team_ids + ADR-001. team_id self-heals
             # from the canonical player's same-match team where resolvable.
-            "team_id": _resolve_team_ids(events),
-            "player_id": events["player_id"].astype("Int64").reset_index(drop=True).array,
+            "team_id": _resolve_team_ids(events).values,
+            "player_id": events["player_id"].values,
             "start_x": (events["ball_x"].astype("float64") + 52.5).values,
             "start_y": (events["ball_y"].astype("float64") + 34.0).values,
             "end_x": (events["ball_x"].astype("float64") + 52.5).values,
@@ -781,10 +776,6 @@ def convert_to_actions(
             "type_id": type_id_arr,
             "result_id": result_id_arr,
             "bodypart_id": bodypart_id_arr,
-            "tackle_winner_player_id": pd.array([pd.NA] * len(events), dtype="Int64"),
-            "tackle_winner_team_id": pd.array([pd.NA] * len(events), dtype="Int64"),
-            "tackle_loser_player_id": pd.array([pd.NA] * len(events), dtype="Int64"),
-            "tackle_loser_team_id": pd.array([pd.NA] * len(events), dtype="Int64"),
             # Provenance (ADR-018): True on converter-INJECTED rows (synthesized fouls + cross-goal
             # shots) that share their parent's original_event_id. A row of the provider is False, also
             # where two of them share one id (a game event can hold several possession events).
@@ -808,36 +799,15 @@ def convert_to_actions(
     # ------------------------------------------------------------------
     # Tackle winner/loser passthrough (ADR-001)
     # ------------------------------------------------------------------
-    is_tackle = np.asarray(
-        events["possession_event_type"].fillna("") == "CH",
-        dtype=bool,
-    )
-    if is_tackle.any():
-        # Restrict every right-hand-side array to the tackle rows so the
-        # length matches the .loc[mask, ...] left-hand side exactly.
-        tackle_events = events.loc[is_tackle]
-        winner_pid = tackle_events["challenge_winner_player_id"].astype("Int64")
-        winner_tid = tackle_events["challenge_winner_team_id"].astype("Int64")
-        challenger_pid = tackle_events["challenger_player_id"].astype("Int64")
-        challenger_tid = tackle_events["challenger_team_id"].astype("Int64")
-        event_pid = tackle_events["player_id"].astype("Int64")
-        event_tid = tackle_events["team_id"].astype("Int64")
-
-        challenger_won = np.asarray((winner_pid == challenger_pid).fillna(False), dtype=bool)
-        loser_pid = pd.array(  # type: ignore[reportCallIssue]
-            np.where(challenger_won, event_pid.to_numpy(), challenger_pid.to_numpy()),
-            dtype="Int64",
+    is_tackle = (events["possession_event_type"] == "CH").to_numpy(dtype=bool)
+    won = events["challenge_winner_player_id"] == events["challenger_player_id"]
+    for kind in ("player_id", "team_id"):
+        winner = events[f"challenge_winner_{kind}"].astype(object)
+        loser = events[kind].where(won, events[f"challenger_{kind}"]).astype(object)
+        actions[f"tackle_winner_{kind}"], actions[f"tackle_loser_{kind}"] = (
+            winner.where(is_tackle),
+            loser.where(is_tackle),
         )
-        loser_tid = pd.array(  # type: ignore[reportCallIssue]
-            np.where(challenger_won, event_tid.to_numpy(), challenger_tid.to_numpy()),
-            dtype="Int64",
-        )
-
-        tackle_mask = pd.Series(is_tackle, index=actions.index)
-        actions.loc[tackle_mask, "tackle_winner_player_id"] = winner_pid.to_numpy()
-        actions.loc[tackle_mask, "tackle_winner_team_id"] = winner_tid.to_numpy()
-        actions.loc[tackle_mask, "tackle_loser_player_id"] = loser_pid
-        actions.loc[tackle_mask, "tackle_loser_team_id"] = loser_tid
 
     # ------------------------------------------------------------------
     # Derive end_x/end_y from next-action start for pass-class types.
