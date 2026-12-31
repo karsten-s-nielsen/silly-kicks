@@ -1,6 +1,6 @@
 """ruthless CachedObjective for XSuccess XGBoost HPO (TF-61, ADR-009 pattern).
 
-Mirrors ``tracking/_xshot_occurrence_objective.py``: ``prepare()`` builds the trial-invariant
+Mirrors ``tracking/_two_arm_objective.py``: ``prepare()`` builds the trial-invariant
 ``(X, y, groups)`` once; ``evaluate_patch()`` runs StratifiedGroupKFold-by-match CV with the candidate
 hyperparameters and returns held-out **log-loss** (a proper score — no ``scale_pos_weight``, since the
 output is a calibrated probability) plus Brier / PR-AUC diagnostics; ``evaluate()`` is the independent

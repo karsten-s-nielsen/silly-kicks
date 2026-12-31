@@ -43,9 +43,9 @@ def _build_xshot_fold(n_games=2, seed=0):
 
 
 def _build_xshot_objective():
-    from silly_kicks.tracking._xshot_occurrence_objective import XShotOccurrenceObjective
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
-    return XShotOccurrenceObjective(fold=_build_xshot_fold())
+    return TwoArmObjective(fold=_build_xshot_fold())
 
 
 def test_objective_optuna_smoke_3_trials():
@@ -82,12 +82,12 @@ def test_objective_search_excludes_scale_pos_weight_and_uses_stratified_cv():
     """M2: no scale_pos_weight (xS is a calibrated P(shot)); M1: label-stratified CV."""
     import inspect
 
-    from silly_kicks.tracking import _xshot_occurrence_objective as obj_mod
+    from silly_kicks.tracking import _two_arm_training as obj_mod
 
     assert "scale_pos_weight" not in obj_mod._SEARCH_KEYS
-    # ADR-128 ruling 4: the splitter is single-sourced in `cv_fold_plan`, which `_cv_logloss` composes.
-    assert "cv_fold_plan(" in inspect.getsource(obj_mod._cv_logloss)
-    src = inspect.getsource(obj_mod.cv_fold_plan)
+    # ADR-128 ruling 4: the splitter is single-sourced in `_cv_fold_plan`, which `_cv_logloss` composes.
+    assert "_cv_fold_plan(" in inspect.getsource(obj_mod._cv_logloss)
+    src = inspect.getsource(obj_mod._cv_fold_plan)
     assert "StratifiedGroupKFold(" in src
     # The plain (non-stratified) splitter must NOT be the one constructed.
     assert "= GroupKFold(" not in src and "=GroupKFold(" not in src
@@ -128,9 +128,9 @@ def test_objective_cache_equivalence_with_train_subsample():
     gate (evaluate vs evaluate_patch == 1e-9) still holds with subsampling ON."""
     from ruthless import Candidate, assert_cache_equivalence
 
-    from silly_kicks.tracking._xshot_occurrence_objective import XShotOccurrenceObjective
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
-    obj = XShotOccurrenceObjective(fold=_build_xshot_fold(), negative_subsample=0.5, subsample_seed=11)
+    obj = TwoArmObjective(fold=_build_xshot_fold(), negative_subsample=0.5, subsample_seed=11)
     candidates = [
         Candidate(
             id="t0",
@@ -307,8 +307,8 @@ def test_objective_handles_mixed_dtype_groups():
     StratifiedGroupKFold must not choke on the int-vs-str sort."""
     from ruthless import Candidate
 
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
     from silly_kicks.tracking._xshot_occurrence import XSHOT_FEATURE_NAMES_FAITHFUL
-    from silly_kicks.tracking._xshot_occurrence_objective import XShotOccurrenceObjective
 
     rng = np.random.default_rng(1)
 
@@ -322,7 +322,7 @@ def test_objective_handles_mixed_dtype_groups():
 
     # provider A: str game_id (kloppy); provider B: int game_id (Gradient Sports)
     fold = {"sk": [_match("kloppy-hash-1"), _match("kloppy-hash-2")], "gs": [_match(101), _match(102)]}
-    obj = XShotOccurrenceObjective(fold=fold)
+    obj = TwoArmObjective(fold=fold)
     inv = obj.prepare()
     m = obj.evaluate_patch(inv, Candidate(id="t0", params={"n_estimators": 20.0, "max_depth": 3.0}))
     assert "logloss" in m and m["logloss"] == m["logloss"]  # finite, no crash
@@ -616,32 +616,6 @@ def _assert_failed_on_a_skill_bound(store):
     assert not all(acc.values())
     assert not all(acc[k] for k in ("brier_gain_lb95_gt_0", "log_loss_gain_lb95_gt_0", "pr_auc_lift_lb95_gt_0")), acc
     assert "skill" in failed["candidates"][failed["shipped_variant"]]["metrics"]
-
-
-def test_publish_verify_only(tmp_path):
-    """Publish script's --verify-only path: load + SHA-verify + sanity predict, no network."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    from silly_kicks.tracking._xshot_occurrence import XSHOT_FEATURE_NAMES_FAITHFUL, XShotOccurrenceModel
-
-    rng = np.random.default_rng(0)
-    X = pd.DataFrame(rng.normal(size=(40, 27)), columns=XSHOT_FEATURE_NAMES_FAITHFUL)
-    y = pd.Series((rng.random(40) < 0.3).astype(int))
-    art = Path(tmp_path) / "xshot_occurrence_v1"
-    XShotOccurrenceModel().fit(X, y).save(art)
-    repo_root = Path(__file__).resolve().parents[2]
-    result = subprocess.run(  # noqa: S603
-        [sys.executable, "scripts/publish_xshot_occurrence.py", "--artifact-dir", str(art), "--verify-only"],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=str(repo_root),
-        env=dict(os.environ, PYTHONPATH=str(repo_root)),
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def _paired_synthetic_corpus(seed=0):

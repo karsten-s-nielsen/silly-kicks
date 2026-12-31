@@ -91,29 +91,6 @@ def _assert_float64_coords(frames: pd.DataFrame, fp: pathlib.Path) -> None:
             )
 
 
-def _subsample_frames(frames: pd.DataFrame, fps: float = 1.0) -> pd.DataFrame:
-    """Keep every step-th unique frame_id per (game_id, period_id), step = round(frame_rate/fps).
-
-    The ghost models train on frames subsampled to ~1 fps (`prepare_ghost_gk_training_data` does this
-    internally; `train_ghost_outfield` does it before extraction). Measuring the delta at full fps would
-    (a) cost ~25x and (b) score frames the model never trains on. The keep is by frame_id, so the float64
-    and float32 arms select the SAME frames and align row-for-row.
-    """
-    if fps <= 0 or "frame_rate" not in frames.columns or not len(frames):
-        return frames
-    fr = float(frames["frame_rate"].iloc[0])
-    if fr <= 0:
-        return frames
-    step = max(1, round(fr / fps))
-    if step == 1:
-        return frames
-    uniq = (
-        frames[["game_id", "period_id", "frame_id"]].drop_duplicates().sort_values(["game_id", "period_id", "frame_id"])
-    )
-    keep = uniq[(uniq.groupby(["game_id", "period_id"]).cumcount() % step == 0).to_numpy()]
-    return frames.merge(keep, on=["game_id", "period_id", "frame_id"], how="inner")
-
-
 def _arm(frames: pd.DataFrame, dtype: str) -> pd.DataFrame:
     """A copy of `frames` with the coordinate/kinematic columns cast to `dtype`.
 
@@ -181,12 +158,13 @@ def _feat_ghost_gk(frames, actions, home_team_id):
 
 
 def _feat_ghost_outfield(frames, actions, home_team_id):
+    from silly_kicks.tracking import subsample_frames
     from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS, infer_ball_carrier
     from silly_kicks.tracking._ghost_outfield import GHOST_OUTFIELD_FEATURE_NAMES, _extract_all_ghost_outfield_features
 
     if actions is None:
         return None
-    frames = _subsample_frames(frames, fps=1.0)  # the training regime; infer_ball_carrier on full fps is ~25x cost
+    frames = subsample_frames(frames, 1.0)  # the training regime; infer_ball_carrier on full fps is ~25x cost
     carrier = None
     if "team_in_possession" not in frames.columns:
         c = infer_ball_carrier(frames, **dict(DEFAULT_CARRIER_PARAMS))  # type: ignore[arg-type]  # kwargs unpack of the carrier-params dict

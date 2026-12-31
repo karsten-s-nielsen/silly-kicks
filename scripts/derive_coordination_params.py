@@ -45,20 +45,17 @@ if TYPE_CHECKING:
     from scripts._driver import CorpusPassResult
 
 # Sibling driver modules imported in package form so ``python -m scripts.derive_coordination_params`` resolves them;
-# tests import this driver and patch the names bound HERE (``corpus_source`` / ``match_tables`` / ...).
+# tests import this driver and patch the names bound HERE.
 from scripts import _coordination_thresholds as thr
 from scripts._coordination_corpus import (
-    StageTimer,
     add_common_args,
     build_windows,
     combine_workers,
-    corpus_source,
     corpus_visibility_label,
     expected_corpus,
-    run_params_token,
+    list_matches,
+    run_pass,
     table_pairs,
-    visibility_preflight,
-    write_worker_partial,
 )
 from scripts._coordination_hypotheses import boundary_f1_by_gap
 from scripts._coordination_occlusion import (
@@ -589,34 +586,13 @@ def pass_a_match(loaded) -> pd.DataFrame:
 
 
 def _pass_a(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=pass_a_match,
-            shard_root=dest / "a_shards",
-            token_inputs={
-                "pass": "a",
-                "grid": RESIDUAL_GRID.tolist(),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "a", res, prov, timer, tag=tag)
-    return res
+    token = {
+        "pass": "a",
+        "grid": RESIDUAL_GRID.tolist(),
+        "geometry_version": GEOMETRY_VERSION,
+        "schema": _SHARD_SCHEMA_VERSION,
+    }
+    return run_pass(args, prov, "a", pass_a_match, token=token, params_for=_interim_params)
 
 
 # --------------------------------------------------------------------------- Pass B (epsilon / ACF / freq / gap F1)
@@ -755,45 +731,25 @@ def _corpus_providers(args) -> tuple:
 
 
 def _pass_b(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     # The cutoffs are corpus-wide: EVERY worker's pass-a share, over EVERY provider the corpus lists -- NOT this
     # worker's `--providers` subset. Pass a ran the whole corpus, so a subset-slice pass-b worker must still expect all
     # of it; keying the expectation off `args.providers` fails such a worker closed ("add N"), review B m5.
-    a_df, _a = combine_workers(dest, "a", expected=expected_corpus(args, _corpus_providers(args)))
+    expected = expected_corpus(args, _corpus_providers(args))
+    a_df, _a = combine_workers(pathlib.Path(args.out), "a", expected=expected)
     cutoffs = _provider_cutoffs_from_pass_a(a_df)
     default_cutoff = _interim_params().butterworth_cutoff_hz
-    timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
 
     def work(loaded):
         return pass_b_match(loaded, cutoffs.get(loaded.provider, default_cutoff))
 
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=work,
-            shard_root=dest / "b_shards",
-            token_inputs={
-                "pass": "b",
-                "cutoffs": {k: round(v, 6) for k, v in sorted(cutoffs.items())},
-                "possession_gap_grid": list(POSSESSION_GAP_GRID),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "b", res, prov, timer, tag=tag, extra={"cutoffs": cutoffs})
-    return res
+    token = {
+        "pass": "b",
+        "cutoffs": {k: round(v, 6) for k, v in sorted(cutoffs.items())},
+        "possession_gap_grid": list(POSSESSION_GAP_GRID),
+        "geometry_version": GEOMETRY_VERSION,
+        "schema": _SHARD_SCHEMA_VERSION,
+    }
+    return run_pass(args, prov, "b", work, token=token, params_for=_interim_params, extra={"cutoffs": cutoffs})
 
 
 # --------------------------------------------------------------------------- Occlusion leg (spec 8.2, D9)
@@ -1036,72 +992,39 @@ def _occlusion_args(args):
 
 def _pass_occlusion_cal(args, prov) -> CorpusPassResult:
     """Sub-pass 1 of the occlusion leg: this worker's share of the FOV-width calibration histogram."""
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    timer = StageTimer()
-    refs, load = corpus_source(_occlusion_args(args))
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("calibrate"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=occlusion_width_hist,
-            shard_root=dest / "occlusion_cal_shards",
-            token_inputs={
-                "pass": "occlusion_cal",
-                "widths": list(_WIDTH_GRID),
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "occlusion_cal", res, prov, timer, tag=tag)
-    return res
+    return run_pass(
+        _occlusion_args(args),
+        prov,
+        "occlusion_cal",
+        occlusion_width_hist,
+        token={"pass": "occlusion_cal", "widths": list(_WIDTH_GRID), "schema": _SHARD_SCHEMA_VERSION},
+        params_for=_interim_params,
+        stage="calibrate",
+    )
 
 
 def _pass_occlusion(args, prov) -> CorpusPassResult:
     """Sub-pass 2: ONE width W interpolated from EVERY worker's histogram (B-1: a per-worker W would split the corpus
     into differently calibrated regimes), then this worker's occluded-vs-truth error curves at W."""
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     occ_args = _occlusion_args(args)
-    hist, _cal = combine_workers(dest, "occlusion_cal", expected=expected_corpus(args, occ_args.providers))
+    expected = expected_corpus(args, occ_args.providers)
+    hist, _cal = combine_workers(pathlib.Path(args.out), "occlusion_cal", expected=expected)
     width_m = calibrate_width_from_hist(hist) if len(hist) else 40.0
-    timer = StageTimer()
-    refs, load = corpus_source(occ_args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=lambda loaded: occlusion_metrics(loaded, width_m),
-            shard_root=dest / "occlusion_shards",
-            token_inputs={
-                "pass": "occlusion",
-                "width_m": round(width_m, 4),
-                "detection_gap_grid": list(_DETECTION_GAP_GRID),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(
-        dest, "occlusion", res, prov, timer, tag=tag, extra={"width_m": width_m, "n_calibrated": len(hist)}
+    return run_pass(
+        occ_args,
+        prov,
+        "occlusion",
+        lambda loaded: occlusion_metrics(loaded, width_m),
+        token={
+            "pass": "occlusion",
+            "width_m": round(width_m, 4),
+            "detection_gap_grid": list(_DETECTION_GAP_GRID),
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+        },
+        params_for=_interim_params,
+        extra={"width_m": width_m, "n_calibrated": len(hist)},
     )
-    return res
 
 
 def _interim_params(_provider: str = "") -> CoordinationParams:
@@ -1794,12 +1717,8 @@ def main() -> None:
 
     from scripts._provenance import git_provenance, require_clean_tree
 
-    if args.list_matches:
-        refs, _ = corpus_source(args)
-        print(json.dumps([list(r.key) for r in refs], indent=2))
+    if list_matches(args):
         return
-    if not args.out:
-        raise SystemExit("--out is required")
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
     passes = {"a": _pass_a, "b": _pass_b, "occlusion-cal": _pass_occlusion_cal, "occlusion": _pass_occlusion}
     {**passes, "reduce": _reduce}[args.which](args, prov)

@@ -13,6 +13,19 @@ def pytest_configure(config: Config) -> None:
     config.addinivalue_line("markers", "e2e: mark as end-to-end test.")
 
 
+_match_server = pytest.MonkeyPatch()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Only a test with the marker ``e2e`` reaches the match server. In another test, a replacement of the reader that
+    misses would fetch real matches with the token of the machine."""
+    _match_server.undo()
+    if item.get_closest_marker("e2e") is None:
+        _match_server.delenv("PINING_FOR_THE_DATA_TOKEN", raising=False)
+        _match_server.setenv("PINING_API_URL", "http://127.0.0.1:9")  # nothing answers there
+
+
 @pytest.fixture(scope="session")
 def sb_worldcup_data() -> Iterator[pd.HDFStore]:
     hdf_file = os.path.join(os.path.dirname(__file__), "datasets", "statsbomb", "spadl-WorldCup-2018.h5")

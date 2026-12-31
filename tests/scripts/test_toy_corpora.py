@@ -96,12 +96,12 @@ def test_the_gk_retention_toy_gives_a_row_for_each_distribution(tmp_path):
     frames and labels it (no truncated window), and a goal kick, which has no player, has no pressure."""
     from scripts._parquet_bytes import read_parquet_file
     from scripts._toy_corpora import build_gk_retention_corpus
-    from scripts.train_gk_retention import prepare_retention_training_data, retention_cohort
+    from silly_kicks.xtgk import gk_retention_cohort, prepare_gk_retention_training_data
 
     a, b = (build_gk_retention_corpus(tmp_path / d, games=2, episodes=20, seed=7) for d in "ab")
     assert _digest(a) == _digest(b)
     for shard in sorted(a.glob("shards/*/*.parquet")):
         actions = read_parquet_file(a / "_actions" / shard.name)
-        X, y, groups = prepare_retention_training_data(retention_cohort(actions, read_parquet_file(shard)))
+        X, y, groups = prepare_gk_retention_training_data(gk_retention_cohort(actions, read_parquet_file(shard)))
         assert len(y) == 20 and set(y.tolist()) == {0, 1} and set(groups) == set(actions["game_id"])
         assert X["release_pressure"].isna().eq(X["is_goalkick"].eq(1)).all() and X["release_pressure"].gt(0).any()

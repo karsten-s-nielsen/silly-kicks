@@ -176,7 +176,8 @@ def _same_seq(a: Any, b: Any) -> bool:
     return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
 
 
-_ADDED_KEYS = ("incomplete",)
+_ADDED_KEYS = ("incomplete", "team_of")
+_REPLACED_KEYS = ("slot_to_team_id",)
 
 
 def assert_pre_index_equal(old: dict, new: dict) -> None:
@@ -189,9 +190,13 @@ def assert_pre_index_equal(old: dict, new: dict) -> None:
     """
     # `incomplete` is the one key the rewrite adds after the oracle (ADR-143 point 7: a frame with a
     # player row that has no position gets no carrier). It is new information, not a placement, so the oracle has no
-    # value for it; its own tests are in test_ball_carrier.py (TestIncompleteFrame). Every other key is compared.
-    assert [k for k in new if k not in _ADDED_KEYS] == list(old), f"keys differ: {list(old)} != {list(new)}"
-    for key in old:
+    # value for it; its own tests are in test_ball_carrier.py (TestIncompleteFrame). `team_of` replaces
+    # `slot_to_team_id`, which had one team for a player of two matches: `test_infer_ball_carrier_is_unchanged` compares
+    # the teams, with the list of the oracle. Every other key is compared.
+    keys = [k for k in old if k not in _REPLACED_KEYS]
+    seen = [k for k in new if k not in (*_ADDED_KEYS, *_REPLACED_KEYS)]
+    assert seen == keys, f"keys differ: {list(old)} != {list(new)}"
+    for key in keys:
         a, b = old[key], new[key]
         if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
             assert isinstance(a, np.ndarray) and isinstance(b, np.ndarray), f"{key}: one side is not an array"

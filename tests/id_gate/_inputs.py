@@ -76,6 +76,7 @@ CONSTANTS: dict[str, Any] = {
     "match_col": "game_id",  # the two orientation functions
     "x_max": 105.0,
     "on_mismatch": "silent",
+    "subsample_fps": 1.0,
 }
 
 
@@ -302,7 +303,16 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         return {**made, "variant": "players"}[pname]
     if entry.name == "compute_corner_gk_coverage":  # two matches, one with a corner that has no fraction
         return pd.DataFrame({"game_id": [7, 7, 8], "corner_id": [0, 1, 0], "gk_detected_fraction": [0.9, 0.4, np.nan]})
-    if entry.name == "add_corner_gk":  # two corners a minute apart, and the frames around them, with number ids
+    if entry.module == "silly_kicks.corners._training" and pname in ("snapshots", "runs", "zone_model"):
+        from tests.scripts.test_train_corner_routines import _fitted_pair, _snapshots
+
+        zones, _, runs = _fitted_pair()
+        made = {"snapshots": _snapshots(), "runs": runs, "zone_model": zones}[pname]
+        if pname == "zone_model":
+            return made
+        return made.assign(game_id=7, player_id=made["player_id"].str[1:].astype("int64"))
+    if entry.name in ("add_corner_gk", "prepare_corner_routine_training_data") and pname != "provider":
+        # two corners a minute apart, and the frames around them, with number ids
         from silly_kicks.spadl.config import actiontype_id
         from tests.corners.test_keeper import corner_table, keeper_frames
 
@@ -310,6 +320,10 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
             two = pd.concat([corner_table(t, t + 2) for t in (10.5, 70.5)], ignore_index=True)
             two = two.assign(t_outcome=[16.5, 76.5], source_provider="statsbomb")
             return two.assign(game_id=7, corner_id=[0, 1], attacking_team_id=1)
+        if pname == "actions" and entry.name != "add_corner_gk":
+            kick = {"period_id": 1, "team_id": 1, "player_id": 10, "type_id": actiontype_id["corner_crossed"]}
+            kick |= {"start_x": 105.0, "start_y": 68.0, "end_x": 98.0, "end_y": 36.0}
+            return two_games(pd.DataFrame({"game_id": 7, "action_id": [1, 0], "time_seconds": [70.0, 10.0], **kick}))
         if pname == "actions":  # a claim of the keeper of the other team, after each kick
             claim = {"period_id": 1, "team_id": 2, "type_id": actiontype_id["keeper_claim"]}
             return pd.DataFrame({"game_id": 7, "action_id": [0, 1], "time_seconds": [11.0, 71.0], **claim})
@@ -317,9 +331,10 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         later = near.assign(frame_id=near["frame_id"] + 600, time_seconds=near["time_seconds"] + 60)
         frames = pd.concat([near, later], ignore_index=True)
         players = {name: k for k, name in enumerate(frames["player_id"].unique(), 10)}
-        return frames.assign(
+        frames = frames.assign(
             game_id=7, team_id=frames["team_id"].map({"A": 1, "B": 2}), player_id=frames["player_id"].map(players)
         )
+        return frames if entry.name == "add_corner_gk" else two_games(frames)
     if pname == "frames" and entry.name == "prepare_ghost_outfield_training_data":
         frames = _tracking_value(pname, fam, entry)
         frames["team_in_possession"] = frames["team_id"].dropna().iloc[0]  # a training cohort records possession

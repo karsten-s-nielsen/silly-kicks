@@ -1,9 +1,8 @@
 """TF-65 C2: the xcross loader's home override.
 
-xcross signs ``score_differential`` from HOME's perspective, so the first-non-ball ``team_id``
-heuristic flips the sign on a match whose frames lead with the away team. A staged flat dataset carries
-no meta.json, so its ``home_teams.json`` (a ``{game_id: home_team_id}`` map) must override the heuristic.
-Falls back to the first team when the map is absent or lacks the game. ADR-128: the loader is the
+xcross signs ``score_differential`` from HOME's perspective, so the first team of the frames flips the sign on a match
+whose frames lead with the away team. The home team comes from the ``home_teams.json`` (a ``{game_id: home_team_id}``
+map) of the staged dataset alone, and a match that it does not hold is left out. ADR-128: the loader is the
 ``extract`` stage's `_load_match`; the held-out probe pass takes the map of its own data set.
 """
 
@@ -17,6 +16,7 @@ import pandas as pd
 import pytest
 
 from scripts import train_xcross_attempt as xc
+from scripts._item_outcome import ItemExcluded
 from scripts._toy_corpora import TOY_GENERATION
 
 
@@ -78,18 +78,14 @@ def test_a_match_without_stoppage_columns_is_refused_for_an_unobserved_provider(
 
 
 def test_a_match_of_an_observed_provider_needs_no_stoppage_columns(tmp_path):
-    prov, *_ = _loaded(tmp_path, None, stoppage=False, provider="sportec")
+    prov, *_ = _loaded(tmp_path, {"g7": "HOME"}, stoppage=False, provider="sportec")
     assert prov == "sportec"
 
 
-def test_falls_back_to_first_team_without_map(tmp_path):
-    *_, home = _loaded(tmp_path, None)
-    assert home == "AWAY"
-
-
-def test_falls_back_when_game_absent_from_map(tmp_path):
-    *_, home = _loaded(tmp_path, {"other": "X"})
-    assert home == "AWAY"
+@pytest.mark.parametrize("home_map", [None, {"other": "X"}])
+def test_a_match_with_no_home_team_in_the_map_is_left_out(tmp_path, home_map):
+    with pytest.raises(ItemExcluded, match="no home_team_id"):
+        _loaded(tmp_path, home_map)
 
 
 def _probe(tmp_path: Path):
@@ -138,5 +134,5 @@ def test_a_probe_match_takes_the_home_team_of_the_map_of_its_own_data_set(tmp_pa
     probe, ctx = _probe(tmp_path)
     (tmp_path / "data" / "toy").mkdir()
     (tmp_path / "data" / "toy" / "home_teams.json").write_text('{"200": "T"}', encoding="utf-8")
-    (probe / "home_teams.json").write_text('{"200": "P"}', encoding="utf-8")
-    assert [xc._load_match(ref, ctx)[4] for ref in xc._probe_refs(ctx)] == ["P", "1"]
+    (probe / "home_teams.json").write_text('{"200": "P", "201": "Q"}', encoding="utf-8")
+    assert [xc._load_match(ref, ctx)[4] for ref in xc._probe_refs(ctx)] == ["P", "Q"]

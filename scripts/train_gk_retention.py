@@ -31,15 +31,7 @@ from scripts._time_sources import only_named_times, record_unit, time_source_met
 from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _fold_frame, _synthetic_feature_frame
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild, estimates_line
 from silly_kicks.calibration_metrics import ece, reliability_slope
-from silly_kicks.spadl import add_possessions
-from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.tracking import (
-    add_pressure_on_actor,
-    gk_distribution_mask,
-    link_actions_to_frames,
-    resolve_restart_geometry,
-)
-from silly_kicks.xtgk import GkRetentionModel, apply_resolved_gk_geometry, extract_retention_features, retains
+from silly_kicks.xtgk import GkRetentionModel, gk_retention_cohort, prepare_gk_retention_training_data
 
 #: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
 TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
@@ -48,44 +40,6 @@ TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estima
 ESTIMATED_POSITIONS = {"keeper": "learned", "outfield": "learned", "ball": "learned"}
 _ECE_MAX = 0.10
 _SLOPE_TOL = 0.25
-_WINDOW_S = 10.0  # the seconds of play that decide the label
-
-
-def prepare_retention_training_data(
-    actions: pd.DataFrame, *, pressure_column: str = "pressure", return_left_out: bool = False
-) -> tuple:
-    """Build (features, labels, groups) from a full attack-LTR action stream.
-
-    Domain = **goal-kicks** (the GK-distribution subset that needs no keeper identity) UNION the materialized
-    ``is_gk_distribution`` flag (= tracking.gk_distribution_mask, resolve_gk="robust"; NULLs coalesced
-    to False -- the rollout population is out of scope, not dropped). ``retains`` is computed on the FULL
-    stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows, and a row whose own action
-    has no time: its label can be sure, but its pressure is not known.
-
-    ``return_left_out=True`` adds the number of rows that go because an action has no time, by cause: ``time`` for the
-    row's own action, ``label`` for an open label where the period goes on for the whole window.
-    """
-    mask = actions["type_id"].to_numpy() == spadlconfig.actiontype_id["goalkick"]
-    if "is_gk_distribution" in actions.columns:
-        mask = mask | actions["is_gk_distribution"].fillna(False).to_numpy(dtype=bool)
-    X_full = extract_retention_features(actions, pressure_column=pressure_column)
-    y_full = retains(actions, window_seconds=_WINDOW_S).to_numpy(dtype=float)  # 1.0 / 0.0 / NaN (truncated windows)
-    seconds = actions["time_seconds"].astype("float64")
-    keys = [actions[k] for k in ("game_id", "period_id") if k in actions.columns]
-    last = seconds.groupby(keys).transform("max") if keys else seconds.max()
-    whole_window = (last - seconds >= _WINDOW_S).to_numpy(dtype=bool)
-    domain = np.asarray(mask, dtype=bool)
-    X = X_full.loc[domain].reset_index(drop=True)
-    y = y_full[domain]
-    groups = (actions["game_id"].to_numpy() if "game_id" in actions.columns else np.zeros(len(actions)))[domain]
-    placed = np.isfinite(X["length"].to_numpy()) & np.isfinite(X["dest_x"].to_numpy())
-    timed = np.isfinite(seconds.to_numpy()[domain])
-    keep = placed & timed & np.isfinite(y)
-    rows = X.loc[keep].reset_index(drop=True), y[keep].astype(int), groups[keep]
-    if not return_left_out:
-        return rows
-    open_label = placed & timed & ~np.isfinite(y) & whole_window[domain]
-    return *rows, {"time": int((placed & ~timed).sum()), "label": int(open_label.sum())}
 
 
 def calibration_gate(y: np.ndarray, oof: np.ndarray) -> tuple[bool, dict]:
@@ -130,30 +84,13 @@ def _load(ref, ctx) -> tuple[pd.DataFrame, pd.DataFrame]:
     return read_dataset_parquet(root / ref.files[1]), read_dataset_parquet(root / ref.files[0])
 
 
-def retention_cohort(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
-    """One match's actions with the columns that the training rows read: the possession, the pressure on the actor, and
-    the resolved place of each distribution of a keeper."""
-    links = link_actions_to_frames(actions, frames)[0]  # once, for the pressure, the domain and the geometry
-    pressure = add_pressure_on_actor(actions, frames, links=links, methods=("bekkers_pi",))
-    domain = gk_distribution_mask(actions, frames, resolve_gk="robust")
-    goal_kick = (spadlconfig.actiontype_id["goalkick"],)
-    place = resolve_restart_geometry(
-        actions, frames=frames, links=links, impute_types=goal_kick, distrust_native_origin=True
-    )
-    columns = {"enriched_start_x": "xt_gk_origin_x", "enriched_start_y": "xt_gk_origin_y"}
-    columns |= {"enriched_end_x": "xt_gk_dest_x", "enriched_end_y": "xt_gk_dest_y"}
-    rows = actions.assign(pressure=pressure["pressure_on_actor__bekkers_pi"], is_gk_distribution=domain)
-    rows = rows.join(place[list(columns)].where(domain).rename(columns=columns))
-    return apply_resolved_gk_geometry(add_possessions(rows))
-
-
 def _cohort_work(item, ctx) -> pd.DataFrame:
     """The training rows of one match: the features, the label ``_y`` and the match ``_group``. An action whose time
     source the trainer does not name has no time, for the fit and for the owner evaluation."""
     actions, frames = item
     actions, by_mark = only_named_times(actions, TIME_SOURCES, provider=str(frames["source_provider"].iloc[0]))
-    cohort = retention_cohort(actions, frames)
-    X, y, groups, left_out = prepare_retention_training_data(cohort, return_left_out=True)
+    cohort = gk_retention_cohort(actions, frames)
+    X, y, groups, left_out = prepare_gk_retention_training_data(cohort, return_left_out=True)
     record_unit(by_mark, left_out)
     return X.assign(_y=y, _group=groups)
 

@@ -37,12 +37,10 @@ from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from scripts._time_sources import actions_by_mark, only_named_times, record_unit
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
-    _build_candidate_masks,
     _cv_units,
     _extract_reduce,
     _mid_of,
     _prep_reduce,
-    _public_folds,
     _source_key,
 )
 from scripts.hf_jobs.headtohead import _fold_frame, _synthetic_feature_frame, pr_auc
@@ -193,9 +191,8 @@ def _extract_refs(ctx) -> list[_PergameRef]:
 
 
 def _extract_load(ref: _PergameRef, ctx):
-    """``(prov, mid, actions, frames, home)``: the whole ``_actions`` shard of the unit, because an action beside a
-    shot with no time bounds its time; home = the first non-null ``team_id`` of the frames (the legacy rule). An
-    action whose time source the trainer does not name has no time."""
+    """``(prov, mid, actions, frames)``: the whole ``_actions`` shard of the unit, because an action beside a shot with
+    no time bounds its time. An action whose time source the trainer does not name has no time."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
 
     root = dataset_dir(ctx.data_root, ctx.params["dataset"])
@@ -205,7 +202,7 @@ def _extract_load(ref: _PergameRef, ctx):
     actions = pd.DataFrame(columns=["type_id"])
     if apath.exists():
         actions, _ = only_named_times(read_dataset_parquet(apath), SPEC.time_sources, provider=ref.prov)
-    return ref.prov, ref.mid, actions, frames, frames["team_id"].dropna().iloc[0]
+    return ref.prov, ref.mid, actions, frames
 
 
 def _extract_work(item, ctx) -> pd.DataFrame | None:
@@ -214,7 +211,7 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
     collision = set(_SIDE_COLS) & set(XSHOT_TRAINING.feature_names["faithful"])
     if collision:
         raise ValueError(f"side columns {sorted(collision)} collide with feature names")
-    prov, mid, actions, frames, home = item
+    prov, mid, actions, frames = item
     from scripts._study_shared import stoppage_side_columns
     from silly_kicks.spadl import config as spc
 
@@ -227,7 +224,6 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
     X, y, groups, left_out = XSHOT_TRAINING.prepare_training_data(
         frames,
         actions,
-        home_team_id=home,
         feature_set=ctx.params["feature_set"],
         horizon_seconds=ctx.params["horizon_seconds"],
         attacking_third_only=True,
@@ -256,74 +252,8 @@ def _cv_n_splits(groups) -> int:
 
 
 def _prep_work(key, ctx):
-    """The study inputs (legacy main `:844-906`): X/y/groups/providers/match_ids, the arm masks from the
-    ``--arms-json`` parameter, ``run_paired``, the D21 objective inputs -- persisted ONCE as a FileSet."""
-    import tempfile
-
-    from scripts._paired import is_paired, refuse_retired_arms
-    from scripts._stages import FileSet
-    from scripts._study_shared import persist_study_inputs, stoppage_block, study_tags
-    from scripts.hf_jobs.arms import match_key, parse_arms
-
-    p = ctx.params
-    armspec = parse_arms(p["arms_json"])
-    refuse_retired_arms(armspec.arms)  # ADR-132: `full` is retired
-    combined = ctx.upstream("extract")
-    X = combined[_feature_names(p["feature_set"])]
-    y = combined["_y"].to_numpy(int)
-    # game_id dtype can differ between providers -> normalize cross-provider groups to
-    # str so np.unique / StratifiedGroupKFold can sort them (the model never uses game_id).
-    groups = np.asarray(combined["_group"].to_numpy()).astype(str)
-    providers = combined["_provider"].to_numpy()
-    match_ids = combined["_match_id"].to_numpy()
-    match_keys = np.array([match_key(str(pv), str(m)) for pv, m in zip(providers, match_ids, strict=True)])
-    arms = _build_candidate_masks(match_keys, armspec)
-    is_public = arms.get("public", np.zeros(len(match_keys), dtype=bool))
-    run_paired = is_paired(arms)  # ADR-132: public + sc_extended
-    objective_inputs = {
-        "driver": "train_xshot_occurrence",
-        "args": {k: v for k, v in p.items() if k not in {"dataset", "n_trials"}},
-        "match_ids": sorted(map(str, match_ids.tolist())),
-    }
-    if run_paired:
-        _, _, folds = _public_folds(X, y, groups, is_public)
-        cv_arms = {name: _cv_n_splits(groups[mask]) for name, mask in sorted(arms.items())}
-    else:
-        folds = []
-        cv_arms = {"single": _cv_n_splits(groups)}
-    # ADR-131: plus one nested study per cv arm and gate fold ({arm}_gf{k}), for the cv stage's nested gate.
-    tags = study_tags(list(arms), len(folds), cv_arms, run_paired=run_paired)
-    config = {
-        "n_trials": p["n_trials"],
-        "negative_subsample": p["negative_subsample"],
-        "seed": p["seed"],
-        "feature_set": p["feature_set"],
-        "horizon_seconds": p["horizon_seconds"],
-        "run_paired": run_paired,
-        "run_prov": {k: ctx.prov[k] for k in ("commit", "dirty", "tree_state")},
-        "expect_variant": None,  # ADR-123 Amendment B: --expect-variant removed (pining-path preflight)
-        "ship_order": list(armspec.ship_order),
-        "objective_inputs": objective_inputs,
-        "study_tags": tags,
-        "cv_arms": cv_arms,
-        # ADR-130: the stoppage rule and the per-provider counts, for metrics.json and the bundle's metadata.
-        "stoppage": stoppage_block(combined),
-    }
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp) / "inputs"
-        persist_study_inputs(
-            root,
-            X=X,
-            y=y,
-            groups=groups,
-            providers=providers,
-            match_ids=match_ids,
-            is_public=is_public,
-            config=config,
-            arms=arms,
-        )
-        files = {q.relative_to(root).as_posix(): q.read_bytes() for q in sorted(root.rglob("*")) if q.is_file()}
-    return FileSet(files)
+    """The study inputs, as `_two_arm_trainer.study_inputs` makes them."""
+    return _tat.study_inputs(SPEC, ctx, cv_n_splits=_cv_n_splits)
 
 
 def _cv_work(key, ctx):

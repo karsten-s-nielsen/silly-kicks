@@ -324,7 +324,7 @@ _PARAMS = (
     Param("skip_permutation_importance", flag=True),
     Param("perm_importance_sample", int, 150000),
     Param("keeper_grouped", flag=True),
-    Param("expansion_keepers", str, None, help="an .npy of 98-cohort keeper ids (relative = the dataset root)"),
+    Param("expansion_keepers", str, None, help="an .npy of 98-cohort keeper ids as text (relative = the dataset root)"),
     # Every staged flat dataset carries _actions/; this keys the extraction token exactly as the legacy
     # `bool(actions_by_game)` did.
     Param("with_actions", _to_bool, True),
@@ -635,7 +635,7 @@ def _folds(ctx):
             )
         ek = Path(p["expansion_keepers"])
         ek = ek if ek.is_absolute() else _root(ctx) / ek
-        expansion_keepers = set(np.load(ek, allow_pickle=True).astype(str).tolist())
+        expansion_keepers = set(np.load(ek, allow_pickle=False).astype(str).tolist())
         domain, dreport = common_keeper_domain(keepers, expansion_keepers=expansion_keepers, n_splits=p["cv_folds"])
         if set(keepers[domain].tolist()) & expansion_keepers:
             raise RuntimeError("a domain keeper is in the expansion cohort -- the common-domain exclusion failed")

@@ -28,6 +28,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from scripts._parquet_bytes import read_parquet_file
+from silly_kicks.xsuccess import XSUCCESS_TRAINING
 
 #: END-FREE, leakage-safe input columns a candidate feature-builder may read (spec sec 6.4). NEVER
 #: end_x/end_y (target leakage) NOR result_id (the label).
@@ -37,12 +38,9 @@ _SHARD_SCHEMA_VERSION = "xsuccess-evolve-shard-2"
 
 def onball_inputs_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
     """One match's END-FREE feature inputs + the success label -- its eval shard (pure)."""
-    non_action = spadlconfig.actiontype_id["non_action"]
-    p = actions[actions["type_id"] != non_action]
-    out = p[["period_id", "type_id", "bodypart_id", "start_x", "start_y", "time_seconds"]].copy()
-    out.insert(0, "game_id", str(match_id))
-    out["success"] = (p["result_id"].to_numpy() == spadlconfig.result_id["success"]).astype(int)
-    return out.reset_index(drop=True)
+    out = XSUCCESS_TRAINING.training_rows(actions, match_id)
+    out["success"] = (out.pop("result_id").to_numpy() == spadlconfig.result_id["success"]).astype(int)
+    return out
 
 
 def _load_candidate_features(candidate_path: Path):

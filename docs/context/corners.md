@@ -68,8 +68,8 @@ before the first call: the actions, the frames, the contacts, `gi` and `possessi
    missing. `init_frame_time`, `init_detected_share` and `target_detected_share` say which frame gave the start, and how
    many of the team's players the camera saw at each end. An estimated place stays in the vector.
    `canonical_pair(period, team_id, side, t_first, t_second)` gives the team's
-   players at two times in the canonical corner frame (step 3). It is the one snapshot path: the encoder, the fit
-   script (`scripts/train_corner_routines.py`) and the validity script (`scripts/validate_corners.py`) all call it,
+   players at two times in the canonical corner frame (step 3). It is the one snapshot path: the encoder, the rows of a
+   fit (`prepare_corner_routine_training_data`) and the validity script (`scripts/validate_corners.py`) all call it,
    so a fit reads a corner as the encoder does (`test_the_encoder_and_the_corner_scripts_read_one_snapshot_path`).
    It reads `nearest(period, t, team_id)` per lookup; its answers for a
    missing period or time are ADR-141's; it reads the period and time of every player row once, so a text with no
@@ -119,6 +119,11 @@ before the first call: the actions, the frames, the contacts, `gi` and `possessi
   measured it, and it made a start zone that was a point. `metrics.json` holds `fit_on_detected_places_alone`,
   `n_places_estimated`, `n_places_left_out` and `cv.zone_loglik_detected`.
   On 467 SkillCorner matches the camera saw 9,083 of 20,380 start places and 22,392 of 35,118 end places.
+- **The rows of a fit come from the library** (ADR-140): `prepare_corner_routine_training_data(actions, frames, provider=)`
+  gives the place of each attacking player at the start and at the end of each direct corner. It leaves out a corner with
+  no match, no period, no kick time or a kick that only the estimated ball shows, and counts it (`return_left_out=True`).
+  `corner_places_and_runs` joins the two places, and `corner_term_matrix` makes the table that `CornerRoutineModel.fit`
+  reads.
 - **The fit is a trainer** (ADR-128): `scripts/train_corner_routines.py` declares a `PIPELINE` and an `ADAPTER`, and one
   HF job, `corner_routines`, gives both bundles (`run_zone/` and `routine/`, each named by `output_dir` in
   `docs/artifacts/manifest.toml`). Its W1N1 against W2N2 parity test is `tests/scripts/test_parity_corner_routines.py`.

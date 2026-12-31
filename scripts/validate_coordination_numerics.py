@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from scripts._driver import CorpusPassResult
 
 # Sibling driver modules in package form (``python -m scripts.validate_coordination_numerics``); tests patch the names
-# bound HERE (``corpus_source`` / ``match_tables``).
+# bound HERE (``match_tables``).
 from scripts._coordination_corpus import (
     PARAMS_PROVENANCE_FIELDS,
     RESULT_TABLES,
@@ -55,16 +55,14 @@ from scripts._coordination_corpus import (
     add_params_args,
     assert_exclusions_declared,
     combine_workers,
-    corpus_source,
     corpus_visibility_label,
     expected_corpus,
+    list_matches,
     match_tables,
     params_resolver,
     read_declared_exclusions,
-    run_params_token,
+    run_pass,
     table_pairs,
-    visibility_preflight,
-    write_worker_partial,
 )
 from scripts.validate_team_coordination import D3_N_SURROGATES
 from silly_kicks.coordination import CoordinationParams
@@ -230,37 +228,25 @@ def input_contract() -> dict:
 
 # =============================================================================== corpus pass + reduce
 def _pass_map(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
     params_for, params_src = params_resolver(args)  # the configuration that SHIPS (review A-16 / R2-2)
     timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=lambda loaded: numerics_match(loaded, params_for=params_for, timer=timer),
-            shard_root=dest / "numerics_shards",
-            token_inputs={
-                "pass": "numerics",
-                "n_surrogates": D3_N_SURROGATES,
-                "percentile_thresholds": list(PERCENTILE_THRESHOLDS),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "frames_form": load.frames_form,
-                "params": run_params_token(args, params_for),  # M-4: the values both legs compute with
-                **params_src,  # M-5: the artifact pair's digests in every token
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "numerics", res, prov, timer, tag=tag, extra=params_src)
-    return res
+    return run_pass(
+        args,
+        prov,
+        "numerics",
+        lambda loaded: numerics_match(loaded, params_for=params_for, timer=timer),
+        token={
+            "pass": "numerics",
+            "n_surrogates": D3_N_SURROGATES,
+            "percentile_thresholds": list(PERCENTILE_THRESHOLDS),
+            "geometry_version": GEOMETRY_VERSION,
+            "schema": _SHARD_SCHEMA_VERSION,
+            **params_src,  # M-5: the artifact pair's digests in every token
+        },
+        params_for=params_for,
+        timer=timer,
+        extra=params_src,
+    )
 
 
 def _reduce(args, prov) -> None:
@@ -331,12 +317,8 @@ def main() -> None:
 
     from scripts._provenance import git_provenance, require_clean_tree
 
-    if args.list_matches:
-        refs, _ = corpus_source(args)
-        print(json.dumps([list(r.key) for r in refs], indent=2))
+    if list_matches(args):
         return
-    if not args.out:
-        raise SystemExit("--out is required")
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
     {"map": _pass_map, "reduce": _reduce}[args.which](args, prov)
 

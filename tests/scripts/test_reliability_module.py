@@ -18,6 +18,7 @@ from scripts import _reliability as r
 from scripts import validate_corners as c
 from scripts import validate_gk_decision as g
 from scripts import validate_team_kpi_reliability as v
+from silly_kicks._group_metrics import icc_one_way
 
 
 def test_reliability_functions_are_shared():
@@ -26,6 +27,14 @@ def test_reliability_functions_are_shared():
     assert v.split_half_reliability is r.split_half_reliability
     assert v.type_ii_slope is r.type_ii_slope
     assert v.compare_providers is r.compare_providers
+
+
+def test_the_two_forms_of_icc1_differ_by_a_group_of_one_value_alone():
+    values = np.random.default_rng(7).normal(size=30) + np.repeat([0.0, 1.0, 3.0], 10)
+    groups = np.repeat([0, 1, 2], 10)
+    assert r.icc1(values, groups) == pytest.approx(icc_one_way(values, groups), rel=1e-12)
+    values, groups = np.append(values, 9.0), np.append(groups, 3)
+    assert abs(r.icc1(values, groups) - icc_one_way(values, groups)) > 0.01
 
 
 def _seeded_samples() -> pd.DataFrame:

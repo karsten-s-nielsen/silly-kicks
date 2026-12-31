@@ -44,8 +44,8 @@ read of the library loads it). It reads `main`.
 ### The read-back of an upload
 
 A script that reads an upload back must read the new weights. With the pin it would load the pinned, old commit and
-pass on the wrong weights. So each such read passes `revision="main"`: the four `scripts/publish_*.py`, the check after
-an upload in `scripts/hf_jobs/adopt.py`, and `scripts/validate_hub_variants.py`. `tests/scripts/test_hub_read_back.py`
+pass on the wrong weights. So each such read passes `revision="main"`: the check after an upload in
+`scripts/hf_jobs/adopt.py`, and `scripts/validate_hub_variants.py`. `tests/scripts/test_hub_read_back.py`
 finds each `from_hub` call of these scripts and fails a read-back with no revision.
 
 ### The order of the uploads and the commit

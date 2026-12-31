@@ -25,7 +25,7 @@ from scripts._coordination_corpus import visibility_preflight  # noqa: E402
 from tests.coordination._fixtures import make_coordination_match  # noqa: E402
 from tests.scripts._script_population import coordination_corpus_drivers  # noqa: E402
 
-# DERIVED, not hand-listed (review A-54; ADR-056): the same `run_params_token` population the worker-combine token
+# DERIVED, not hand-listed (review A-54; ADR-056): the same `run_pass` population the worker-combine token
 # guards use, single-sourced in `_script_population`. A new TF-58 corpus driver is covered automatically.
 _DRIVERS = coordination_corpus_drivers()
 
@@ -99,21 +99,22 @@ def _calls(fn: ast.FunctionDef, name: str) -> list[int]:
 
 
 @pytest.mark.repo_guard
-@pytest.mark.parametrize("driver", _DRIVERS)
-def test_every_corpus_pass_runs_the_preflight_before_its_for_each(driver):
-    # Registry gate (ADR-056 style, the population DERIVED): every function that opens the corpus (corpus_source) and
-    # walks it (for_each) runs visibility_preflight between the two. `main`'s --list-matches path never walks it.
-    tree = ast.parse((_SCRIPTS / f"{driver}.py").read_text(encoding="utf-8"))
-    passes = [
-        fn
-        for fn in ast.walk(tree)
-        if isinstance(fn, ast.FunctionDef) and _calls(fn, "corpus_source") and _calls(fn, "for_each")
-    ]
-    assert passes  # non-vacuity: the driver has corpus passes
-    for fn in passes:
-        pre = _calls(fn, "visibility_preflight")
-        assert pre, f"{driver}.{fn.name} walks the corpus without the Layer-2 pre-flight"
-        assert _calls(fn, "corpus_source")[0] < pre[0] < _calls(fn, "for_each")[0], f"{driver}.{fn.name}"
+def test_the_one_pass_runs_the_preflight_before_its_for_each():
+    # Registry gate (ADR-056 style, the population DERIVED): the drivers walk the corpus through `run_pass` alone, and
+    # `run_pass` runs visibility_preflight between corpus_source and for_each.
+    trees = {
+        f: ast.parse((_SCRIPTS / f"{f}.py").read_text(encoding="utf-8")) for f in (*_DRIVERS, "_coordination_corpus")
+    }
+    walks = {
+        (f, fn.name)
+        for f, t in trees.items()
+        for fn in ast.walk(t)
+        if isinstance(fn, ast.FunctionDef) and _calls(fn, "for_each")
+    }
+    assert walks == {("_coordination_corpus", "run_pass")}
+    (fn,) = [n for n in trees["_coordination_corpus"].body if isinstance(n, ast.FunctionDef) and n.name == "run_pass"]
+    (source,), (pre,), (walk,) = (_calls(fn, name) for name in ("corpus_source", "visibility_preflight", "for_each"))
+    assert source < pre < walk
 
 
 def test_a_pass_refuses_before_any_compute(monkeypatch, tmp_path):
@@ -121,7 +122,9 @@ def test_a_pass_refuses_before_any_compute(monkeypatch, tmp_path):
     import validate_team_coordination as d3
 
     loader = SpyLoader({("skillcorner", "m1"): _skillcorner("m1", discarded=True)})
-    monkeypatch.setattr(d3, "corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader)
+    )
     monkeypatch.setattr("scripts._driver.for_each", lambda *a, **kw: pytest.fail("the pass computed"))
     args = SimpleNamespace(
         out=str(tmp_path),

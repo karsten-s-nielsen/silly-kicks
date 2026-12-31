@@ -149,7 +149,7 @@ def identify_corners(
 
     out = pd.DataFrame(index=c.index)
     out["game_id"] = c["game_id"].to_numpy()
-    out["corner_id"] = c.groupby("game_id", sort=False).cumcount().to_numpy()
+    out["corner_id"] = c.groupby("game_id", sort=False, dropna=False).cumcount().to_numpy()
     out["period_id"] = c["period_id"].to_numpy()
     out["t_kick"] = measured_times(c).to_numpy()
     out["attacking_team_id"] = c["team_id"].to_numpy()

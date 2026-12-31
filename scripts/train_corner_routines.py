@@ -25,7 +25,6 @@ import pandas as pd
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
-from silly_kicks.spadl.config import field_length, field_width
 
 # 5: a place has the mark `detected`; a start frame more than 0.2 s from its time gives no place.
 # 4: a row is one place at one moment, so that StatsBomb gives places and no runs (ADR-146).
@@ -58,50 +57,21 @@ def estimated_positions(places: str) -> dict[str, str]:
 
 
 def _snapshot_rows(item) -> pd.DataFrame:
-    """The place of each attacking player at the start (``init``) and at the end (``target``) of each corner window of
-    one match, in the canonical corner frame. A corner whose time source the trainer does not name has no kick time,
-    so it gives no place."""
-    from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
-    from silly_kicks.tracking import detect_ball_contacts
+    """The places of one match (``prepare_corner_routine_training_data``). A corner whose time source the trainer does
+    not name has no kick time, so it gives no place."""
+    from silly_kicks.corners import prepare_corner_routine_training_data
 
     actions, by_mark = only_named_times(item.actions, TIME_SOURCES, provider=item.provider)
-    frames = item.frames
-    record_unit(by_mark, {})
-    if frames is None or frames.empty:
-        return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-    corners = identify_corners(actions, provider=item.provider)
-    corners = corners[corners["corner_kind"] == "direct"]
-    record_unit(by_mark, {"kick": int(corners["t_kick"].isna().sum())})
-    if corners.empty:
-        return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-    contacts = detect_ball_contacts(frames)
-    windowed = add_corner_windows(corners, frames, contacts)
-
-    rows: list[dict] = []
-    snapshots = FrameSnapshots(frames)  # one index per match (ADR-068)
-    for _, c in windowed.iterrows():
-        period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        for moment in ("init", "target"):
-            # the encoder's own snapshot path, so that a fit and the encoder read a corner the same way
-            places = snapshots.canonical(period, team, side, float(c[f"t_{moment}"]))
-            for _, p in places.iterrows() if places is not None else ():
-                rows.append(
-                    {
-                        "game_id": c["game_id"],
-                        "corner_id": int(c["corner_id"]),
-                        "player_id": p["player_id"],
-                        "moment": moment,
-                        "x": float(p["x"]),
-                        "y": float(p["y"]),
-                        "detected": bool(p["detected"]),
-                    }
-                )
-    if rows and tuple(rows[0]) != _EMITTED_SHARD_COLUMNS:
+    rows, left_out = prepare_corner_routine_training_data(
+        actions, item.frames, provider=item.provider, return_left_out=True
+    )
+    record_unit(by_mark, left_out)
+    if tuple(rows) != _EMITTED_SHARD_COLUMNS:
         raise AssertionError(
             f"shard columns drifted from _EMITTED_SHARD_COLUMNS; bump _SHARD_SCHEMA_VERSION "
-            f"(currently {_SHARD_SCHEMA_VERSION!r}). emitted={tuple(rows[0])}"
+            f"(currently {_SHARD_SCHEMA_VERSION!r}). emitted={tuple(rows)}"
         )
-    return pd.DataFrame(rows) if rows else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+    return rows
 
 
 def fit_models(
@@ -112,14 +82,14 @@ def fit_models(
 
     ``training_commit`` stamps both bundles' metadata so a shipped artifact traces back to a commit
     (ADR-011 provenance; mirrors the tracking trainers). The pipeline passes the run's commit. ``places``: see
-    :func:`_moments`; the summary counts the places that a form leaves out."""
+    :func:`corner_places_and_runs`; the summary counts the places that a form leaves out."""
     import silly_kicks.corners
-    from silly_kicks.corners import CornerRoutineModel, RunZoneModel
+    from silly_kicks.corners import CornerRoutineModel, RunZoneModel, corner_places_and_runs, corner_term_matrix
 
-    init, target, runs = _moments(snapshots, places)
+    init, target, runs = corner_places_and_runs(snapshots, places)
     zone_model = RunZoneModel().fit(init[["x", "y"]].to_numpy(dtype=float), target[["x", "y"]].to_numpy(dtype=float))
     zone_model.training_commit = training_commit
-    term_matrix = _term_matrix(runs, zone_model)
+    term_matrix = corner_term_matrix(runs, zone_model)
     routine_model = CornerRoutineModel().fit(term_matrix)
     routine_model.training_commit = training_commit
 
@@ -214,29 +184,6 @@ def acceptance(cv: dict) -> dict[str, bool]:
     }
 
 
-def _moments(snapshots: pd.DataFrame, places: str = "all") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """The places at the start and at the end, and the runs (a player with both places of one corner). ``places``:
-    ``"detected"`` takes the detected places alone. StatsBomb gives the corner taker one coded place, 0.06 m from the
-    flag. No camera saw it, and a zone there would be a point: a place within 0.1 m of the flag is left out too."""
-    rows = snapshots
-    if places == "detected":
-        from_flag = np.hypot(field_length - rows["x"], field_width - rows["y"])
-        rows = rows[rows["detected"] & (from_flag > 0.1)]
-    init, target = (rows[rows["moment"] == m].drop(columns=["moment", "detected"]) for m in ("init", "target"))
-    return init, target, init.merge(target, on=["game_id", "corner_id", "player_id"], suffixes=("_i", "_t"))
-
-
-def _term_matrix(runs: pd.DataFrame, zone_model) -> np.ndarray:
-    """The per-corner term matrix: each corner's aligned players encoded through the fitted zone model."""
-    # Occupancy default (no active_mask): only players whose target is in the danger+approach region
-    # contribute to the term matrix -- stay-back/short players are excluded (spec section 6, 2026-10-18).
-    rows = [
-        zone_model.encode_runs(grp[["x_i", "y_i"]].to_numpy(dtype=float), grp[["x_t", "y_t"]].to_numpy(dtype=float))
-        for _, grp in runs.groupby(["game_id", "corner_id"], sort=False)
-    ]
-    return np.vstack(rows) if rows else np.zeros((0, len(zone_model.run_column_names())))
-
-
 def _mean_loglik(
     xy: np.ndarray, means: np.ndarray | None, covs: np.ndarray | None, weights: np.ndarray | None
 ) -> float:
@@ -283,7 +230,7 @@ def cross_validate(snapshots: pd.DataFrame, zone_model, routine_model, *, places
     The routine errors of the two forms do not compare: each form counts the runs in zones of its own."""
     from sklearn.model_selection import GroupKFold
 
-    from silly_kicks.corners import CornerRoutineModel, RunZoneModel
+    from silly_kicks.corners import CornerRoutineModel, RunZoneModel, corner_places_and_runs, corner_term_matrix
 
     games = snapshots["game_id"].astype(str).to_numpy()
     n_folds = min(_N_FOLDS, len(np.unique(games)))
@@ -299,9 +246,9 @@ def cross_validate(snapshots: pd.DataFrame, zone_model, routine_model, *, places
         "routine_recon_one": [],
     }
     for train, test in GroupKFold(n_splits=n_folds).split(snapshots, groups=games):
-        fit_i, fit_t, fit_runs = _moments(snapshots.iloc[train], places)
-        held_i, held_t, held_runs = _moments(snapshots.iloc[test])
-        seen_i, seen_t, _ = _moments(snapshots.iloc[test], "detected")
+        fit_i, fit_t, fit_runs = corner_places_and_runs(snapshots.iloc[train], places)
+        held_i, held_t, held_runs = corner_places_and_runs(snapshots.iloc[test])
+        seen_i, seen_t, _ = corner_places_and_runs(snapshots.iloc[test], "detected")
         fold_zones = None
         for key, ki, kt in (("", k_init, k_target), ("_one", 1, 1)):
             try:
@@ -324,8 +271,10 @@ def cross_validate(snapshots: pd.DataFrame, zone_model, routine_model, *, places
             try:
                 if fold_zones is None:
                     raise ValueError("no zones in this fold")
-                routines = CornerRoutineModel().fit(_term_matrix(fit_runs, fold_zones), rank=rank)
-                scores[f"routine_recon{key}"].append(_relative_error(_term_matrix(held_runs, fold_zones), routines))
+                routines = CornerRoutineModel().fit(corner_term_matrix(fit_runs, fold_zones), rank=rank)
+                scores[f"routine_recon{key}"].append(
+                    _relative_error(corner_term_matrix(held_runs, fold_zones), routines)
+                )
             except ValueError:  # no zones, or too few runs for the rank: the fold has no score
                 scores[f"routine_recon{key}"].append(float("nan"))
     return {

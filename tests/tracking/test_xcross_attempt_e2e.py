@@ -20,21 +20,21 @@ pytestmark = pytest.mark.e2e
 _NO_TOKEN = not os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 
 
-def _one_public_match():
+def _public_matches(n):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
     from _loader_pining import load_matches
 
-    for prov, mid, actions, frames, home in load_matches(providers=["skillcorner"], max_per_provider=1):
-        return prov, mid, actions, frames, home
-    pytest.skip("no skillcorner match available")
-    raise AssertionError("unreachable")
+    found = list(load_matches(providers=["skillcorner"], max_per_provider=n))
+    if len(found) < n:
+        pytest.skip(f"{len(found)} of {n} skillcorner matches available")
+    return found
 
 
 @pytest.mark.skipif(_NO_TOKEN, reason="PINING_FOR_THE_DATA_TOKEN unset")
 def test_xcross_cross_provider_extract_runs():
     from silly_kicks.tracking._xcross_attempt import XCROSS_FEATURE_NAMES_FAITHFUL, prepare_xcross_training_data
 
-    _, _, actions, frames, home = _one_public_match()
+    [(_, _, actions, frames, home)] = _public_matches(1)
     X, y, _groups = prepare_xcross_training_data(frames, actions, home_team_id=home)
     if len(X):
         assert list(X.columns) == XCROSS_FEATURE_NAMES_FAITHFUL
@@ -46,13 +46,13 @@ def test_surface_gk_block_ablation_runs():
     from silly_kicks.tracking import _xcross_eval as ev
     from silly_kicks.tracking._xcross_attempt import prepare_xcross_training_data
 
-    _, _, actions, frames, home = _one_public_match()
-    X, y, groups = prepare_xcross_training_data(frames, actions, home_team_id=home)
-    if len(X) < 20 or len(np.unique(groups)) < 2:
-        pytest.skip("insufficient single-match data for a 2-group CV ablation")
+    # the folds go by match, so the ablation needs two
+    parts = [prepare_xcross_training_data(f, a, home_team_id=home) for _, _, a, f, home in _public_matches(2)]
+    X = pd.concat([p[0] for p in parts], ignore_index=True)
+    y, groups = (np.concatenate([p[i] for p in parts]) for i in (1, 2))
     params = {"n_estimators": 30, "max_depth": 3, "learning_rate": 0.1, "min_child_weight": 1, "reg_lambda": 1.0}
     out = ev.gk_block_ablation(X, y, groups, params)
-    assert "delta_pr_auc" in out and "delta_log_loss" in out  # EMITS both, regardless of sign
+    assert np.isfinite([out["delta_pr_auc"], out["delta_log_loss"]]).all(), out  # EMITS both, regardless of sign
 
 
 @pytest.mark.skipif(_NO_TOKEN, reason="PINING_FOR_THE_DATA_TOKEN unset")
@@ -60,7 +60,7 @@ def test_gk_substitution_sensitivity_runs():
     from silly_kicks.tracking import _xcross_eval as ev
     from silly_kicks.tracking._xcross_attempt import XCrossAttemptModel, prepare_xcross_training_data
 
-    _, _, actions, frames, home = _one_public_match()
+    [(_, _, actions, frames, home)] = _public_matches(1)
     X, y, _groups = prepare_xcross_training_data(frames, actions, home_team_id=home)
     if not len(X):
         pytest.skip("no wide-area rows in this match")

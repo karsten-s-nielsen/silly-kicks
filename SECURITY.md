@@ -30,15 +30,10 @@ silly-kicks is a computation library. The installed wheel contains `silly_kicks/
 - **Reads and writes files.** Model artifacts via `save()` / `load()` on the bundled models;
   `calibration.save_xt` / `load_xt` for the frozen xT artifact; `feature_glossary.dump_glossary`.
   `load()` on the bundled models **verifies a SHA256 digest before use** and raises on mismatch, so
-  a tampered weights directory fails closed. `load_xt` also checks a digest, but *after* it has
-  already deserialized — see the next point; that check detects corruption, it does not stop an
-  attack.
-- **One deserialization path is NOT pickle-free**, and calling it on an untrusted file is unsafe:
-  `calibration.load_xt` uses `np.load(..., allow_pickle=True)`. The SHA256 check happens *after*
-  the load, so it does not protect against a hostile file — it detects corruption, not attack.
-  **Only load xT artifacts you produced.** Every *bundled model* artifact is plain JSON / `.npz`
-  loaded with `allow_pickle=False`; that pickle-free property is a deliberate, load-bearing design
-  constraint for the shipped weights and should not be relaxed.
+  a tampered weights directory fails closed. `load_xt` compares the digest of the grid that it read.
+- **Each load is pickle-free:** plain JSON, or `.npz` with `allow_pickle=False`. A file that needs a
+  pickle is refused, because a pickle can run code. This is a deliberate design constraint, and it
+  should not be relaxed.
 - **Opens network connections, but only on an explicit opt-in call**: the `from_hub()` classmethods
   fetch Hub-distributed weights from HuggingFace. Nothing on the default import or inference path
   reaches the network — the `default` variants ship inside the wheel.

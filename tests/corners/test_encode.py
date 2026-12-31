@@ -85,6 +85,19 @@ def test_non_vacuous_spread():
     assert (direct > 1e-6).sum() > 1  # two players to two zones -> more than one run-pair populated
 
 
+def test_each_match_of_a_table_reads_its_own_frames():
+    """The two matches have the same team, periods and times. The places of the second one are others."""
+    model, first = _model(), (_corners(), _frames().assign(game_id="g1"))
+    second = _corners().assign(game_id="g2"), first[1].assign(game_id="g2", y=first[1]["y"] * 0.8)
+    alone = [compute_corner_run_encoding(*match, model=model) for match in (first, second)]
+    both = [pd.concat(tables, ignore_index=True) for tables in zip(first, second, strict=True)]
+    pd.testing.assert_frame_equal(compute_corner_run_encoding(*both, model=model), pd.concat(alone, ignore_index=True))
+    one, two = (t.iloc[0, 5:].to_numpy(dtype=float) for t in alone)
+    assert not np.allclose(one, two)  # the two matches differ
+    for frames in (first[1], pd.concat([first[1], first[1].assign(game_id="g3")])):  # none of the match g2
+        assert compute_corner_run_encoding(second[0], frames, model=model).iloc[:, 2:].isna().all(axis=None)
+
+
 def test_empty_corners_returns_empty_schema():
     model = _model()
     empty = _corners().iloc[0:0]
@@ -323,7 +336,7 @@ def test_freeze_frames_do_not_say_where_a_team_attacks(event_team):
     if event_team == "tB":
         scene = scene.assign(x=_LENGTH - scene["x"], y=_WIDTH - scene["y"])
     snapshots = scene[["team_id", "x", "y"]].assign(action_id=0, is_goalkeeper=False)
-    event = {"action_id": 0, "game_id": "1", "period_id": 1, "time_seconds": 100.0, "start_x": 105.0, "start_y": 0.0}
+    event = {"action_id": 0, "game_id": "g1", "period_id": 1, "time_seconds": 100.0, "start_x": 105.0, "start_y": 0.0}
     frames, _ = snapshot_to_tracking_frames(snapshots, pd.DataFrame([event]))
     frames = to_typed_ids(frames)  # it numbers the players
     assert set(frames.loc[~frames["is_ball"], "team_attacking_direction"]) == {"ltr"}

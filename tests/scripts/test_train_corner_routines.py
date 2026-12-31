@@ -20,15 +20,14 @@ from scripts.train_corner_routines import (
     _SHARD_SCHEMA_VERSION,
     PIPELINE,
     _mean_loglik,
-    _moments,
     _numbers,
     _snapshot_rows,
-    _term_matrix,
     acceptance,
     cross_validate,
     fit_models,
     keep_numbers,
 )
+from silly_kicks.corners import corner_places_and_runs, corner_term_matrix, prepare_corner_routine_training_data
 from silly_kicks.spadl.config import actiontype_id
 from tests.corners.test_bundled_weights import _record_violations
 
@@ -148,7 +147,7 @@ def _fitted_pair():
     init, target = (s[s["moment"] == m] for m in ("init", "target"))
     zones = RunZoneModel().fit(init[["x", "y"]].to_numpy(), target[["x", "y"]].to_numpy(), init_k=3, target_k=4)
     runs = init.merge(target, on=["game_id", "corner_id", "player_id"], suffixes=("_i", "_t"))
-    return zones, CornerRoutineModel().fit(_term_matrix(runs, zones), rank=3), runs
+    return zones, CornerRoutineModel().fit(corner_term_matrix(runs, zones), rank=3), runs
 
 
 def test_a_refit_keeps_the_released_numbers():
@@ -159,10 +158,10 @@ def test_a_refit_keeps_the_released_numbers():
         for part in ("means", "covs", "weights"):
             setattr(other, f"{side}_{part}", getattr(other, f"{side}_{part}")[order])
     shuffled.basis = np.asarray(shuffled.basis).reshape(3, 3, 4)[:, start][:, :, end].reshape(3, 12)[routine]
-    released = _term_matrix(runs, zones)
-    assert not np.allclose(_term_matrix(runs, other), released)  # non-vacuity: the order changes the columns
+    released = corner_term_matrix(runs, zones)
+    assert not np.allclose(corner_term_matrix(runs, other), released)  # non-vacuity: the order changes the columns
     assert keep_numbers(other, shuffled, zones, routines) == {"start_zones": [], "end_zones": [], "routines": []}
-    np.testing.assert_allclose(_term_matrix(runs, other), released, atol=1e-12)
+    np.testing.assert_allclose(corner_term_matrix(runs, other), released, atol=1e-12)
     np.testing.assert_allclose(shuffled.transform(released), routines.transform(released), atol=1e-9)
 
 
@@ -280,7 +279,7 @@ def test_the_routine_baseline_is_rank_one_on_the_same_zones(tmp_path, monkeypatc
 def test_places_with_no_run_feed_the_zones_and_not_the_routines(tmp_path):
     """A StatsBomb record names no player, so a player of one picture is not in the other one (ADR-146)."""
     tracked, places = _snapshots(), _snapshots(seed=1)
-    places["game_id"], places["player_id"] = "sb", range(len(places))
+    places["game_id"], places["player_id"] = "sb", [str(k) for k in range(len(places))]
     alone, both = fit_models(tracked, tmp_path / "a"), fit_models(pd.concat([tracked, places]), tmp_path / "b")
     assert (alone["n_corners"], alone["n_corners_with_runs"]) == (12, 12)
     assert (both["n_corners"], both["n_corners_with_runs"], both["n_places"]) == (24, 12, 2 * len(tracked))
@@ -310,6 +309,14 @@ def test_a_corner_with_no_start_frame_keeps_its_end_places(first, starts):
     frames = pd.concat([frame.assign(frame_id=k, time_seconds=t) for k, t in enumerate(times)], ignore_index=True)
     rows = _snapshot_rows(SimpleNamespace(provider="skillcorner", actions=actions, frames=frames))
     assert rows["moment"].value_counts().to_dict() == ({"init": starts} if starts else {}) | {"target": 2}
+    for lost in ({"time_source": "kick_estimated"}, {"game_id": None}):  # the estimated ball shows the kick; no match
+        none, left_out = prepare_corner_routine_training_data(
+            actions.assign(**lost), frames, provider="skillcorner", return_left_out=True
+        )
+        assert none.empty and left_out == {"kick": 1}
+    pd.testing.assert_frame_equal(prepare_corner_routine_training_data(actions, frames, provider="skillcorner"), rows)
+    other = actions.assign(game_id="8")  # a corner of a match with no frames takes no player of another one
+    assert prepare_corner_routine_training_data(other, frames, provider="skillcorner").empty
 
 
 def test_a_fit_on_detected_places_leaves_the_estimated_ones_out_and_says_so(tmp_path):
@@ -345,15 +352,17 @@ def test_the_coded_place_of_a_corner_taker_is_not_a_detected_place(tmp_path):
     first = snapshots["player_id"].eq("p0") & snapshots["moment"].eq("init")
     coded = snapshots.assign(x=snapshots["x"].mask(first, 104.956), y=snapshots["y"].mask(first, 67.958))
     near = snapshots.assign(x=snapshots["x"].mask(first, 104.89), y=snapshots["y"].mask(first, 68.0))  # 0.11 m away
-    n = [len(_moments(s, places)[0]) for s in (coded, near) for places in ("all", "detected")]
+    n = [len(corner_places_and_runs(s, places)[0]) for s in (coded, near) for places in ("all", "detected")]
     assert n == [360, 300, 360, 360]
+    with pytest.raises(ValueError, match="places must be"):  # another word gave the estimated places too
+        corner_places_and_runs(coded, "Detected")
     fit_models(coded, tmp_path, places="detected")
     covs = np.load(tmp_path / "run_zone/model.npz")["init_covs"]
     assert np.sqrt(np.linalg.eigvalsh(covs).min()) > 0.1
 
 
 def test_the_default_of_the_places_is_one_choice():
-    """The choice of the form changes one word here. The default of ``_moments`` is no part of it and stays ``all``."""
+    """The choice of the form changes one word here. The default of ``corner_places_and_runs`` stays ``all``."""
     given = [{param.name: param.default for param in PIPELINE.params}["places"]]
     given += [inspect.signature(fit).parameters["places"].default for fit in (fit_models, cross_validate)]
     assert given == ["all"] * 3
@@ -389,7 +398,7 @@ def _method_calls(source: str, function: str) -> set[str]:
     ("path", "function"),
     [
         ("silly_kicks/corners/_encode.py", "_encode_one"),
-        ("scripts/train_corner_routines.py", "_snapshot_rows"),
+        ("silly_kicks/corners/_training.py", "_places"),
         ("scripts/validate_corners.py", "_divergence_rows"),
     ],
 )

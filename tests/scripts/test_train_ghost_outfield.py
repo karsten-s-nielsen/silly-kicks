@@ -1,4 +1,4 @@
-"""TF-60 PR5 --- ghost-outfield trainer + publisher tests.
+"""TF-60 PR5 --- ghost-outfield trainer tests.
 
 Component-level (non-slow): CLI args, feature_set threading, the stale-shard-token proof
 (feature_set keys the shard generation), and a tiny-corpus-well-formed check (runnable on any
@@ -10,18 +10,18 @@ a stale dev env (both local venvs are < 1.9).
 from __future__ import annotations
 
 import json
+import types
 
 import pandas as pd
 import pytest
 
+from scripts._driver_sources import home_team
+from scripts._item_outcome import ItemExcluded
 from scripts._train_guard import sklearn_supports_training
-from scripts.publish_ghost_outfield import main as publish_main
 from scripts.train_ghost_outfield import (
     _acceptance,
     _actions_for,
-    _home_team_for,
     _shipped_metrics,
-    _subsample_frames,
     extract_match,
     extraction_inputs,
     feature_set_for_variant,
@@ -104,19 +104,70 @@ def test_subsample_frames_thins_by_fps():
                     "frame_rate": 10.0,
                 }
             )
+    from silly_kicks.tracking import subsample_frames
+
     frames = pd.DataFrame(rows)
-    kept = _subsample_frames(frames, 1.0)
+    kept = subsample_frames(frames, 1.0)
     assert kept["frame_id"].nunique() == 3  # frames 1000, 1010, 1020
-    assert _subsample_frames(frames, None)["frame_id"].nunique() == 30  # None -> keep all
+    assert subsample_frames(frames, None) is frames  # None -> keep all
+    assert subsample_frames(frames, 10.0) is frames  # a rate that needs no thinning
+    assert subsample_frames(frames.iloc[:0], 1.0).empty
+    as_text = subsample_frames(frames.assign(frame_id=(frames["frame_id"] - 995).astype(str)), 1.0)
+    assert set(as_text["frame_id"]) == {"5", "15", "25"}  # by the number, not by the text
+    for missing in (float("nan"), None, pd.NA):  # no known rate: the period keeps all frames
+        unknown = frames.assign(frame_rate=pd.Series([missing] * len(frames), dtype=object))
+        assert subsample_frames(unknown, 1.0) is unknown
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_each_match_is_thinned_by_its_own_rate(first):
+    from silly_kicks.tracking import subsample_frames
+
+    matches = [
+        pd.DataFrame({"game_id": game, "period_id": 1, "frame_id": range(50), "frame_rate": rate})
+        for game, rate in (("a", 25.0), ("b", 10.0))
+    ]
+    kept = subsample_frames(pd.concat([matches[first], matches[1 - first]], ignore_index=True), 1.0)
+    assert kept.groupby("game_id")["frame_id"].agg(list).to_dict() == {"a": [0, 25], "b": [0, 10, 20, 30, 40]}
+
+
+@pytest.mark.parametrize("key", ["game_id", "period_id"])
+def test_frames_with_no_game_or_period_are_thinned_as_one_period(key):
+    """They all stayed when no other period was thinned, and they all went when one was."""
+    from silly_kicks.tracking import subsample_frames
+
+    known = pd.DataFrame({"game_id": 1.0, "period_id": 1.0, "frame_id": range(50), "frame_rate": 25.0})
+    unknown = known.assign(**{key: float("nan")})
+    assert subsample_frames(unknown, 1.0)["frame_id"].tolist() == [0, 25]
+    both = subsample_frames(pd.concat([known, unknown], ignore_index=True), 1.0)
+    assert both.groupby(both[key].isna())["frame_id"].agg(list).tolist() == [[0, 25], [0, 25]]
 
 
 def test_tiny_corpus_is_well_formed(tmp_path):
     """Runnable on any sklearn: proves the @slow smoke's fixture extracts rows (only the fit is CI-gated)."""
     _write_tiny_corpus(tmp_path)
     frames = pd.read_parquet(tmp_path / "g0" / "frames.parquet")
-    feats = extract_match(frames, None, "faithful")
+    feats = extract_match(frames, None, "faithful", home_team_id=1)
     assert feats is not None and len(feats) > 0
     assert set(feats["slot_index"]) == {1.0, 2.0, 3.0, 4.0}
+
+
+def test_the_library_thins_and_infers_the_carrier_as_the_trainer_did():
+    from silly_kicks.tracking import (
+        DEFAULT_CARRIER_PARAMS,
+        infer_ball_carrier,
+        prepare_ghost_outfield_training_data,
+        subsample_frames,
+    )
+
+    frames = _tiny_frames("G0").assign(ball_state="alive", frame_rate=4.0)
+    frames = frames.drop(columns="team_in_possession", errors="ignore")
+    thin = subsample_frames(frames, 1.0)
+    by_hand = prepare_ghost_outfield_training_data(thin, None, home_team_id=1, carrier=infer_ball_carrier(thin))
+    params = dict(DEFAULT_CARRIER_PARAMS)
+    got = prepare_ghost_outfield_training_data(frames, None, home_team_id=1, subsample_fps=1.0, carrier_params=params)
+    assert len(got) and len(thin) < len(frames)
+    pd.testing.assert_frame_equal(got, by_hand)
 
 
 def _tiny_actions(game_id: str, *, scorer_team: int = 1, goal_time: float = 105.0) -> pd.DataFrame:
@@ -144,40 +195,29 @@ def _tiny_actions(game_id: str, *, scorer_team: int = 1, goal_time: float = 105.
     )
 
 
-def test_actions_and_home_resolve_tc3_cache_layout(tmp_path):
-    """Regression for the real ghost_cache layout: ``{provider}/{game}/frames.parquet`` + ``meta.json``
-    + a SEPARATE flat ``_actions/{game}.parquet``.
+def test_actions_resolve_tc3_cache_layout(tmp_path):
+    """Regression for the real ghost_cache layout: ``{provider}/{game}/frames.parquet`` + a SEPARATE flat
+    ``_actions/{game}.parquet``.
 
-    The toy flat ``{game}.parquet`` layout masked TWO trainer defects on the real corpus:
-    (a) ``_actions_for`` matched nothing under the nested layout, so every ``phase`` / ``score_diff``
-    trained constant-0; (b) ``home`` came from ``ids.iloc[0]`` (arbitrary first team), flipping
-    ``score_diff``'s sign vs the ``meta.json`` home (measured divergent on IDSSE). Both go RED here
-    without the fix.
+    The toy flat ``{game}.parquet`` layout masked a trainer defect on the real corpus: ``_actions_for`` matched
+    nothing under the nested layout, so every ``phase`` / ``score_diff`` trained constant-0.
     """
     data = tmp_path / "cache"
     game = "10502"
     gdir = data / "provX" / game
     gdir.mkdir(parents=True)
     _tiny_frames(game, provider="provX").to_parquet(gdir / "frames.parquet")
-    (gdir / "meta.json").write_text(json.dumps({"home_team_id": 2}))  # home=2, but first non-ball team=1
     adir = data / "_actions"
     adir.mkdir()
     _tiny_actions(game, scorer_team=1).to_parquet(adir / f"{game}.parquet")
-
-    import types
 
     args = types.SimpleNamespace(data_dir=data, actions_dir=adir)  # the legacy resolver's two inputs
     fp = gdir / "frames.parquet"
     frames = pd.read_parquet(fp)
 
-    # (a) actions RESOLVE on the nested tc3 layout (was None -> phase/score_diff dead)
+    # actions RESOLVE on the nested tc3 layout (was None -> phase/score_diff dead)
     acts = _actions_for(fp, args)
     assert acts is not None and len(acts) > 0
-
-    # (b) home is the meta.json value (2), NOT the first non-ball team_id (1); the NA ball row upcasts
-    # team_id to float, so compare canonically (ADR-019 float-upcast trap).
-    assert str(_home_team_for(fp, frames)) == "2"
-    assert float(frames[~frames["is_ball"].astype(bool)]["team_id"].dropna().iloc[0]) == 1.0
 
     # score_diff is LIVE once actions resolve (constant-0 was the dead-feature bug) ...
     feats_home1 = extract_match(frames, acts, "faithful", home_team_id=1)
@@ -228,46 +268,6 @@ def test_train_ghost_outfield_main_smoke(tmp_path, monkeypatch, variant):
     assert m["run_commit"] == "testcommit" and m["run_tree_dirty"] is True
 
 
-def test_publish_verify_only_and_contract_refusal(tmp_path):
-    # Non-slow: the toy fit works on any sklearn (the shippable-weights guard is in the TRAINER's
-    # main(), not in the model's fit()); --verify-only does no network I/O.
-    from silly_kicks.tracking._ghost_outfield import GhostOutfieldModel
-
-    art = tmp_path / "art"
-    frames = _tiny_frames("G0", n_frames=40)
-    GhostOutfieldModel(n_estimators=15, max_depth=3).fit(frames, None, home_team_id=1).save(art)
-
-    # --verify-only: loads + verifies (SHA/chirality/contract), no upload, no network.
-    publish_main(["--artifact-dir", str(art), "--verify-only"])
-
-    # Contract-less artifact is REFUSED (the 4.94.0-class re-break of from_hub).
-    meta = json.loads((art / "metadata.json").read_text())
-    del meta["feature_contract"]
-    with open(art / "metadata.json", "w", newline="\n") as f:
-        json.dump(meta, f, indent=2)
-    with pytest.raises(SystemExit):
-        publish_main(["--artifact-dir", str(art), "--verify-only"])
-
-
-def test_real_publish_requires_a_model_card(tmp_path):
-    """A real publish (not --verify-only) RAISES -- before any network I/O -- unless a valid
-    --model-card is given. You cannot ship a card-less Hub repo: making the card a required input is
-    the structural fix for the recurring model-card drop."""
-    from silly_kicks.tracking._ghost_outfield import GhostOutfieldModel
-
-    art = tmp_path / "art"
-    frames = _tiny_frames("G0", n_frames=40)
-    GhostOutfieldModel(n_estimators=15, max_depth=3).fit(frames, None, home_team_id=1).save(art)
-    # no --model-card -> refuse (before network)
-    with pytest.raises(SystemExit, match="model-card"):
-        publish_main(["--artifact-dir", str(art), "--repo-id", "silly-kicks/x"])
-    # a non-existent card -> refuse (before network)
-    with pytest.raises(SystemExit, match="does not exist"):
-        publish_main(
-            ["--artifact-dir", str(art), "--repo-id", "silly-kicks/x", "--model-card", str(tmp_path / "nope.md")]
-        )
-
-
 def test_ghost_outfield_artifact_files_are_all_hub_allowlisted(tmp_path):
     """The Hub publisher uploads ONLY ``MODEL_ONLY_ALLOWLIST``; a ghost-outfield ``save()`` writes
     ``model.npz``, which was MISSING from that allowlist -> the weights would be silently SKIPPED,
@@ -287,43 +287,19 @@ def test_ghost_outfield_artifact_files_are_all_hub_allowlisted(tmp_path):
     # in tests/scripts/test_hub_publish_guard.py.)
 
 
-# --------------------------------------------------------------------------- #
-# --home-teams override (TF-65 C2): a FLAT for_each generation has no meta.json
-# sibling, so _home_team_for must take the home from a game_id-keyed map, not the
-# first-team heuristic (which flips score_diff's sign).
-# --------------------------------------------------------------------------- #
-
-
-def _two_team_frames(game_id: str = "g7") -> pd.DataFrame:
-    # first non-ball team_id is "AWAY" -> the first-team fallback would pick AWAY
-    return pd.DataFrame(
-        {
-            "game_id": [game_id, game_id, game_id],
-            "is_ball": [True, False, False],
-            "team_id": [pd.NA, "AWAY", "HOME"],
-            "player_id": [pd.NA, "a", "b"],
-            "x": [0.0, 1.0, 2.0],
-            "y": [0.0, 3.0, 4.0],
-        }
-    )
-
-
-def test_home_team_for_prefers_home_map_over_first_team(tmp_path):
-    frames = _two_team_frames("g7")
-    p = tmp_path / "frames.parquet"  # no meta.json sibling (flat generation)
-    assert _home_team_for(p, frames, {"g7": "HOME"}) == "HOME"
-
-
-def test_home_team_for_falls_back_to_first_team_without_map(tmp_path):
-    frames = _two_team_frames("g7")
-    p = tmp_path / "frames.parquet"
-    assert _home_team_for(p, frames, None) == "AWAY"
-
-
-def test_home_team_for_falls_back_when_game_id_absent_from_map(tmp_path):
-    frames = _two_team_frames("g7")
-    p = tmp_path / "frames.parquet"
-    assert _home_team_for(p, frames, {"other_game": "X"}) == "AWAY"
+@pytest.mark.parametrize("home_map", [None, {"other": "X"}, {"g7": "HOME"}])
+def test_the_home_team_comes_from_the_map_alone(tmp_path, home_map):
+    """The first team of the frames is the away team. A match with no home team in the map is left out."""
+    frames = pd.DataFrame({"game_id": ["g7", "g7"], "is_ball": [False, False], "team_id": ["AWAY", "HOME"]})
+    (tmp_path / "toy").mkdir()
+    if home_map is not None:
+        (tmp_path / "toy" / "home_teams.json").write_text(json.dumps(home_map), encoding="utf-8")
+    ctx = types.SimpleNamespace(data_root=tmp_path, params={"dataset": "toy"})
+    if home_map == {"g7": "HOME"}:
+        assert home_team(ctx, frames) == "HOME"
+        return
+    with pytest.raises(ItemExcluded, match="no home_team_id"):
+        home_team(ctx, frames)
 
 
 def test_the_extract_reduce_stores_a_mixed_provider_corpus(tmp_path):

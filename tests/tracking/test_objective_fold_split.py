@@ -1,8 +1,8 @@
 """ADR-128 ruling 4: the fold-parallel path computes the SAME numbers as the serial objective.
 
 Exact equality, never approx: the fold split moves WHERE a fold is evaluated (an InnerPool child), not
-WHAT it computes, and the combination iterates sorted fold keys. Covered: both HPO objectives (xShot and
-its xCross twin), the xShot trainer's fixed-params CV (`_cv_metrics`) and the xCross gate scorer
+WHAT it computes, and the combination iterates sorted fold keys. Covered: the HPO objective of xShot and
+xCross, the xShot trainer's fixed-params CV (`_cv_metrics`) and the xCross gate scorer
 (`_xcross_eval._cv_score`).
 
 The oracle is a VERBATIM copy of each pre-split monolith (below), not the refactored function: after the
@@ -22,16 +22,15 @@ from ruthless.result import Candidate
 from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
 from sklearn.model_selection import StratifiedGroupKFold
 
-from silly_kicks.tracking import _xcross_attempt_objective as XC
-from silly_kicks.tracking import _xshot_occurrence_objective as XS
+from silly_kicks.tracking import _two_arm_training as TAT
+from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 from silly_kicks.tracking._xshot_occurrence import subsample_negatives
 
-OBJECTIVES = [(XS, XS.XShotOccurrenceObjective), (XC, XC.XCrossAttemptObjective)]
 P = {"n_estimators": 20.0, "max_depth": 3.0, "learning_rate": 0.1, "min_child_weight": 1.0, "reg_lambda": 1.0}
 
 
 def _legacy_cv_logloss(pinned, X, y, groups, params, *, negative_subsample=None, subsample_seed=42):  # noqa: N803
-    """The pre-ADR-128 `_cv_logloss` loop, verbatim (both objectives shared it; only `_pinned_params` differs)."""
+    """The pre-ADR-128 `_cv_logloss` loop, verbatim."""
     from xgboost.sklearn import XGBClassifier
 
     groups = np.asarray(groups).astype(str)
@@ -65,7 +64,7 @@ def _legacy_cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42
     """The pre-ADR-128 `scripts/train_xshot_occurrence._cv_metrics`, verbatim."""
     from xgboost.sklearn import XGBClassifier
 
-    from silly_kicks.tracking._xshot_occurrence import _pinned_params
+    from silly_kicks.tracking._two_arm_training import _pinned_params
 
     n_splits = max(2, min(5, len(np.unique(groups))))
     skf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
@@ -107,36 +106,34 @@ def _data(seed=0):
     return X, y, groups
 
 
-@pytest.mark.parametrize(("mod", "_cls"), OBJECTIVES, ids=["xshot", "xcross"])
 @pytest.mark.parametrize("ns", [None, 0.5], ids=["full-balance", "train-subsample"])
-def test_split_equals_the_monolith(mod, _cls, ns):
+def test_split_equals_the_monolith(ns):
     X, y, g = _data()
-    want = _legacy_cv_logloss(mod._pinned_params, X, y, g, P, negative_subsample=ns, subsample_seed=7)
-    plan = mod.cv_fold_plan(y, g)
-    got = mod.combine_folds(
-        [mod.eval_fold(X, y, i, tr, te, P, negative_subsample=ns, subsample_seed=7) for i, tr, te in plan]
+    want = _legacy_cv_logloss(TAT._pinned_params, X, y, g, P, negative_subsample=ns, subsample_seed=7)
+    plan = TAT._cv_fold_plan(y, g)
+    got = TAT._combine_folds(
+        [TAT._eval_fold(X, y, i, tr, te, P, negative_subsample=ns, subsample_seed=7) for i, tr, te in plan]
     )
     assert got == want  # exact, not approx
-    assert mod._cv_logloss(X, y, g, P, negative_subsample=ns, subsample_seed=7) == want
+    assert TAT._cv_logloss(X, y, g, P, negative_subsample=ns, subsample_seed=7) == want
     assert np.isfinite(got[0]), "non-vacuity: the folds really fitted"
 
 
-@pytest.mark.parametrize(("mod", "cls"), OBJECTIVES, ids=["xshot", "xcross"])
-def test_fold_map_objective_equals_the_serial_objective(mod, cls):
+def test_fold_map_objective_equals_the_serial_objective():
     X, y, g = _data(1)
-    plan = mod.cv_fold_plan(y, g)
+    plan = TAT._cv_fold_plan(y, g)
     seen: list[str] = []
 
     def fold_map(params):
         # deliberately REVERSED completion order; the objective must combine by sorted key
         out = {}
         for i, tr, te in reversed(plan):
-            out[f"{i:04d}"] = mod.eval_fold(X, y, i, tr, te, params)
+            out[f"{i:04d}"] = TAT._eval_fold(X, y, i, tr, te, params)
             seen.append(f"{i:04d}")
         return out
 
-    serial = cls(fold={"t": [(X, pd.Series(y), g)]})
-    mapped = cls(fold={"t": [(X, pd.Series(y), g)]}, fold_map=fold_map)
+    serial = TwoArmObjective(fold={"t": [(X, pd.Series(y), g)]})
+    mapped = TwoArmObjective(fold={"t": [(X, pd.Series(y), g)]}, fold_map=fold_map)
     c = Candidate(id="t0", params=P)
     assert mapped.evaluate_patch(mapped.prepare(), c) == serial.evaluate_patch(serial.prepare(), c)
     assert seen and seen != sorted(seen), "non-vacuity: the map really ran, out of key order"
@@ -145,8 +142,8 @@ def test_fold_map_objective_equals_the_serial_objective(mod, cls):
 def test_a_skipped_fold_is_dropped_from_the_combination():
     """A single-class train fold returns None (the monolith's `continue`); combine ignores it, and an
     all-skipped plan reports the monolith's (inf, nan, nan)."""
-    assert XS.combine_folds([None, (1.0, None, 0.5), (3.0, 0.2, 0.25)]) == (2.0, 0.2, 0.375)
-    ll, pr, br = XS.combine_folds([None, None])
+    assert TAT._combine_folds([None, (1.0, None, 0.5), (3.0, 0.2, 0.25)]) == (2.0, 0.2, 0.375)
+    ll, pr, br = TAT._combine_folds([None, None])
     assert ll == float("inf") and np.isnan(pr) and np.isnan(br)
 
 
@@ -194,7 +191,7 @@ def _legacy_xcross_cv_score(X, y, groups, params, *, seed=42, negative_subsample
     """The pre-ADR-128 `silly_kicks.tracking._xcross_eval._cv_score`, verbatim."""
     from xgboost.sklearn import XGBClassifier
 
-    from silly_kicks.tracking._xcross_attempt import _pinned_params
+    from silly_kicks.tracking._two_arm_training import _pinned_params
 
     y = np.asarray(y, dtype=int)
     groups = np.asarray(groups).astype(str)

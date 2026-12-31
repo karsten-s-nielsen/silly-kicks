@@ -46,7 +46,8 @@ def test_fixed_sequence_ship_is_gone():
 def test_run_paired_needs_public_and_sc_extended(module):
     assert is_paired(["public", "sc_extended"]) and is_paired({"sc_extended": 1, "public": 2})
     assert not is_paired(["public"]) and not is_paired(["sc_extended"]) and not is_paired([])
-    src = inspect.getsource(importlib.import_module(module)._prep_work)
+    assert "_tat.study_inputs(" in inspect.getsource(importlib.import_module(module)._prep_work)
+    src = inspect.getsource(tat.study_inputs)
     assert "is_paired(" in src and '"full" in arms' not in src  # the trainers single-source the predicate
 
 

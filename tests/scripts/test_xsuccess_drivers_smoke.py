@@ -42,20 +42,15 @@ def test_train_and_evolve_are_public_corpus_gated_by_the_open_data_loader():
         assert "_loader_pining" not in s, f"{name}: imports the pining loader (non-redistributable)"
 
 
-@pytest.mark.repo_guard
-def test_publish_uses_card_required_seam():
-    s = _src("publish_xsuccess")
-    assert "add_argument" in s
-    assert "publish_model_with_card" in s, "publish must use the ADR-088 card-required seam"
-    assert "upload_model_only" not in s, "publish must NOT call upload_model_only directly (ADR-088)"
-    assert "--model-card" in s and "REQUIRED" in s, "publish must require a model card"
-
-
-@pytest.mark.repo_guard
 def test_train_shard_schema_has_no_end_columns():
     # END-BLIND: the fit shard must not carry the realized end (target leakage, spec §5.2).
-    s = _src("train_xsuccess")
-    assert '"end_x"' not in s and '"end_y"' not in s, "train_xsuccess shard leaks the realized end"
+    import pandas as pd
+
+    from silly_kicks.spadl.schema import SPADL_COLUMNS
+    from silly_kicks.xsuccess import XSUCCESS_TRAINING
+
+    rows = XSUCCESS_TRAINING.training_rows(pd.DataFrame(1.0, index=range(2), columns=list(SPADL_COLUMNS)), "g")
+    assert len(rows) == 2 and not {"end_x", "end_y"} & set(rows), "the fit rows leak the realized end"
 
 
 def _patch_open_data(monkeypatch, comps):

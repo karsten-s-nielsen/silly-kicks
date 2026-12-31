@@ -198,7 +198,7 @@ def save_xt(frozen: FrozenXt, path: str | Path) -> None:
     ... )
     >>> path = pathlib.Path(tempfile.mkdtemp()) / "calibration_xt.npz"
     >>> save_xt(frozen, path)
-    >>> sorted(np.load(path, allow_pickle=True).files)
+    >>> sorted(np.load(path).files)
     ['meta_json', 'xT']
     """
     meta = frozen.manifest()
@@ -243,7 +243,7 @@ def load_xt(path: str | Path) -> FrozenXt:
         ...
     ValueError: xT artifact sha256 mismatch (stored ab12, recomputed ...
     """
-    data = np.load(path, allow_pickle=True)
+    data = np.load(path, allow_pickle=False)  # a file that needs a pickle is refused: a pickle can run code
     grid = np.asarray(data["xT"], dtype=np.float64)
     meta = json.loads(str(data["meta_json"]))
     recomputed = _grid_sha256(grid)

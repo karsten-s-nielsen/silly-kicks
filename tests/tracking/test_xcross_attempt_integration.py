@@ -26,9 +26,9 @@ def _build_xcross_fold():
 def test_objective_cache_equivalence():
     from ruthless import Candidate, assert_cache_equivalence
 
-    from silly_kicks.tracking._xcross_attempt_objective import XCrossAttemptObjective
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
-    obj = XCrossAttemptObjective(fold=_build_xcross_fold())
+    obj = TwoArmObjective(fold=_build_xcross_fold())
     # Vary every patch param across >=2 values (assert_cache_equivalence contract).
     candidates = [
         Candidate(
@@ -244,9 +244,9 @@ def test_objective_cache_equivalence_with_train_subsample():
     """Train-fold negative subsampling is deterministic per fold -> cache-equivalence still holds."""
     from ruthless import Candidate, assert_cache_equivalence
 
-    from silly_kicks.tracking._xcross_attempt_objective import XCrossAttemptObjective
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
-    obj = XCrossAttemptObjective(fold=_build_xcross_fold(), negative_subsample=0.5, subsample_seed=11)
+    obj = TwoArmObjective(fold=_build_xcross_fold(), negative_subsample=0.5, subsample_seed=11)
     candidates = [
         Candidate(
             id="t0",

@@ -11,6 +11,7 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._missing import time_range
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl import goal_mask, in_match_mask
 from silly_kicks.tracking._kernels import _defenders_in_triangle_to_goal, _nearest_defender_distance
 from silly_kicks.tracking._provider_visibility import seen_rows
 from silly_kicks.tracking._xshot_occurrence import GOAL_WIDTH, _open_goal_fraction
@@ -150,3 +151,21 @@ def _players(shots: pd.DataFrame, frames: pd.DataFrame, x: np.ndarray, y: np.nda
         **every,
         "xg_reads_estimate": (other | one["estimated"].eq(True).to_numpy()).where(counted | ~np.isnan(kx)),
     }
+
+
+def prepare_xg_training_data(actions: pd.DataFrame, frames: pd.DataFrame | None) -> pd.DataFrame:
+    """The features, the match and the goal of each shot of one match, without the penalty shoot-out.
+
+    Examples
+    --------
+    The rows of one StatsBomb match::
+
+        from silly_kicks.bridge import to_actions, to_shot_frames
+        from silly_kicks.xg import prepare_xg_training_data
+
+        rows = prepare_xg_training_data(to_actions(tables), to_shot_frames(tables))
+    """
+    actions = actions[in_match_mask(actions)].reset_index(drop=True)
+    rows = xg_features(actions, frames).drop(columns="xg_reads_estimate")
+    shots = actions.loc[rows.index]
+    return rows.assign(game_id=shots["game_id"], goal=goal_mask(shots)).reset_index(drop=True)

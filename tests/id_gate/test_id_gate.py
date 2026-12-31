@@ -34,7 +34,7 @@ HERE = pathlib.Path(__file__).parent
 STILL_RED_CEILING = 58
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
-NOT_YET_CEILING = 141
+NOT_YET_CEILING = 139
 #: What a strict package refuses: an id spelled two ways, and a dtype whose compare gives ``pd.NA`` (ADR-155).
 REFUSED = ("2-game", "2-team", "2-player", "pdna-game", "pdna-team", "pdna-player")
 NON_TABLE_NAMES_CEILING = 68
@@ -359,7 +359,8 @@ STRICT = [e.key for e in RUNS if P.is_strict(e.key)]
 @pytest.mark.parametrize("key", STRICT)
 def test_the_gate_sees_a_strict_function_that_lost_its_check(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
     refused = {v for v, o in V.run_entry(BY_KEY[key], only=REFUSED).cases.items() if by_contract(key, v, o)}
-    monkeypatch.setattr(importlib.import_module(BY_KEY[key].module), "require_typed_ids", lambda *_, **__: None)
+    for module in {e.module for e in POPULATION.entries if P.is_strict(e.key)}:  # one can call another with a check
+        monkeypatch.setattr(importlib.import_module(module), "require_typed_ids", lambda *_, **__: None, raising=False)
     cases = V.run_entry(BY_KEY[key], only=REFUSED).cases
     assert refused == set(cases) and len(case_violations(key, cases, {})) == len(refused) > 0, cases
 

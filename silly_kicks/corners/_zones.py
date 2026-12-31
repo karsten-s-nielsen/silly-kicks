@@ -14,7 +14,6 @@ the checksums, the chirality fingerprint (ADR-037 -- zones are y-sensitive) and 
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
@@ -23,6 +22,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.tracking._model_files import verify_sums, write_sums
 
 _MODEL_VERSION = "run-zone-1"
 _ATTACKED_GOAL_X = float(spadlconfig.field_length)  # frame-LTR canonical: attacking goal at x=105
@@ -298,12 +298,7 @@ class RunZoneModel:
             "training_commit": self.training_commit,
         }
         (path / "metadata.json").write_text(json.dumps(metadata, indent=2), newline="\n")
-        with open(path / "SHA256SUMS", "w", newline="\n") as f:
-            for fname in ["model.npz", "metadata.json"]:
-                raw = (path / fname).read_bytes()
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                f.write(f"{hashlib.sha256(raw).hexdigest()}  {fname}\n")
+        write_sums(path, ["model.npz", "metadata.json"])
 
     @classmethod
     def load(cls, path: Path, *, legacy_override: bool = False) -> RunZoneModel:
@@ -316,18 +311,7 @@ class RunZoneModel:
             model = RunZoneModel.load(weights_dir)
         """
         path = Path(path)
-        sums = path / "SHA256SUMS"
-        if not sums.exists():
-            raise IntegrityError(f"SHA256SUMS not found in {path}")
-        for line in sums.read_text().splitlines():
-            if not line.strip():
-                continue
-            expected, fname = line.split("  ", 1)
-            raw = (path / fname).read_bytes()
-            if fname.endswith(".json"):
-                raw = raw.replace(b"\r\n", b"\n")
-            if hashlib.sha256(raw).hexdigest() != expected:
-                raise IntegrityError(f"Integrity check failed for {fname}")
+        verify_sums(path, IntegrityError)
         meta = json.loads((path / "metadata.json").read_text())
         rec_len, rec_wid = meta.get("pitch_length"), meta.get("pitch_width")
         if rec_len is not None and (

@@ -28,6 +28,8 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from scripts._item_outcome import ItemExcluded
+
 #: The one raw-artifact cache env var, in the repo's ``SILLY_KICKS_*`` convention (spec §4.1).
 CORPUS_CACHE_ENV = "SILLY_KICKS_CORPUS_CACHE_DIR"
 
@@ -251,7 +253,12 @@ def home_teams(data_root, dataset: str | None) -> dict:
     return read_dataset_json(p) if p.is_file() else {}
 
 
-def home_map_or_none(ctx, param: str = "dataset") -> dict | None:
-    """The home-team map (``home_teams.json``) of the data set that the parameter ``param`` of the run names, or None
-    when it has none (cycle 3a: the one copy that ghost_outfield and xCross share)."""
-    return home_teams(ctx.data_root, ctx.params[param]) or None
+def home_team(ctx, frames: pd.DataFrame, param: str = "dataset"):
+    """The home team of a match, from the ``home_teams.json`` of the data set that the parameter ``param`` of the run
+    names. A match with no home team there is left out, and the run records it: the first team of the frames turns the
+    sign of the score difference where the away team comes first."""
+    games = frames["game_id"].dropna()
+    home = home_teams(ctx.data_root, ctx.params[param]).get(str(games.iloc[0])) if len(games) else None
+    if home is None:
+        raise ItemExcluded("no home_team_id in mapping")
+    return home

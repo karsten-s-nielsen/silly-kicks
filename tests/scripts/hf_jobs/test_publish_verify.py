@@ -63,7 +63,7 @@ def _staging(tmp: Path) -> Path:
     d = s / INST
     d.mkdir(parents=True)
     (d / "rfcde_weights.npz").write_bytes(b"w")
-    (d / "metadata.json").write_text("{}", encoding="utf-8")
+    (d / "metadata.json").write_text('{"feature_contract": {"a": 1}}', encoding="utf-8")
     (d / "SHA256SUMS").write_text("abc  rfcde_weights.npz\n", encoding="utf-8")
     (s / "verify.json").write_text(
         json.dumps({"commit": "c", "instances": {INST: {"ok": True, "artifacts": {AID: {}}}}})
@@ -180,7 +180,7 @@ def _event_only(tmp_path, rc: int = 0, *, stale: dict[str, bytes] | None = None,
     d = staging / XINST
     d.mkdir(parents=True)
     (d / "model.json").write_bytes(b"{}")
-    (d / "metadata.json").write_text("{}", encoding="utf-8")
+    (d / "metadata.json").write_text('{"feature_contract": {"a": 1}}', encoding="utf-8")
     (d / "SHA256SUMS").write_text("abc  model.json\n", encoding="utf-8")
     a = M.load().artifacts[XAID]
     assert a.hub_class == ""
@@ -301,6 +301,15 @@ def test_the_publish_command_exits_1_on_a_failed_post_check(monkeypatch, tmp_pat
     monkeypatch.setattr(A, "publish", lambda *_a, **_k: {AID: {"ok": ok, "problems": [] if ok else ["x"]}})
     argv = [str(tmp_path / "c.toml"), "publish", "--staging", str(tmp_path)]
     assert driver.main(argv, load=lambda _f: object(), make_api=lambda: (object(), None), head=lambda: "c" * 40) == code
+
+
+def test_an_artifact_with_no_contract_stops_publish_before_the_first_upload(tmp_path):
+    api = _Api(tmp_path)
+    s = _two(tmp_path)
+    (s / INST2 / "metadata.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="feature_contract"):
+        A.publish([AID, AID2], api=api, staging=s, run=_ok_run, publisher=_publisher(api), approved=BOTH)
+    assert api.calls == []
 
 
 def test_a_bad_publish_json_stops_publish_before_the_first_upload(tmp_path):

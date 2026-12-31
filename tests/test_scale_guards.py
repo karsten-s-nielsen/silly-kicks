@@ -1596,22 +1596,23 @@ def _corner_frames(n):
     )
 
 
-def test_frame_snapshots_is_subquadratic():
-    """Fails when a lookup rescans the frame table (4.153.0's ``_nearest_frame_xy`` masked the whole table per call).
+@pytest.mark.parametrize("frames_per_game", [10**6, 4], ids=["one_game", "many_games"])
+def test_frame_snapshots_is_subquadratic(frames_per_game):
+    """Fails when a lookup or a game rescans the frame table (4.153.0's ``_nearest_frame_xy`` masked it per call).
 
     ``FrameSnapshots`` indexes a match's player rows ONCE (``group_rows`` by period and team) and every lookup takes
     only its frame's rows of its group; frames and lookups scale together, so a per-lookup rescan of the frame table
     would be O(lookups * frames). Not counted: each lookup's nearest-time argmin reads its group's time array, numpy
     work of O(group) per corner, immaterial at the ~10 corners of a match.
     """
-    from silly_kicks.corners import FrameSnapshots
+    from silly_kicks.corners._encode import _snapshots_by_game
 
     def measure(n):
-        frames = _corner_frames(n)
+        frames = _corner_frames(n).assign(game_id=lambda f: (f["frame_id"] // frames_per_game).astype(str))
         with rows_scanned_counter() as c:
-            snaps = FrameSnapshots(frames)
+            snapshots_of = _snapshots_by_game(frames)
             for i in range(n):
-                got = snaps.nearest(1, i * 0.1 + 0.03, "h")
+                got = snapshots_of(str(i // frames_per_game)).nearest(1, i * 0.1 + 0.03, "h")
                 assert got is not None and len(got) == 11  # one frame of team h: the guard measures real lookups
         return c["n"]
 

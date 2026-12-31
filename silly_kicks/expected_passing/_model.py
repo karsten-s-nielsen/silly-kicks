@@ -61,6 +61,11 @@ class PassCompletionIntegrityError(RuntimeError):
     """
 
 
+def _pass_rows(actions: pd.DataFrame) -> pd.DataFrame:
+    """The rows that a fit reads: each ``pass`` with a place at both ends."""
+    return actions[actions["type_id"] == _PASS].dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+
+
 class PassCompletionModel:
     """Event-only logistic pass-completion model: ``P(complete | origin -> target geometry)``.
 
@@ -130,7 +135,7 @@ class PassCompletionModel:
         """
         from sklearn.linear_model import LogisticRegression  # training-only import
 
-        p = actions[actions["type_id"] == _PASS].dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+        p = _pass_rows(actions)
         X = pass_completion_features(
             p["start_x"].to_numpy(),
             p["start_y"].to_numpy(),

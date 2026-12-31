@@ -31,6 +31,7 @@ _NOT_A_PIPELINE: dict[str, str] = {
         "a DGX STAGING tool: it adds the possession starts, the keepers by time and the seasons to the staged corner "
         "corpus, from the raw events files; it fits and validates nothing."
     ),
+    "_coordination_corpus": "a LIBRARY helper (`run_pass` of the TF-58 drivers); its pipeline is its caller's.",
     "_xt_corpus": "a LIBRARY helper (the xT corpus pass) called by drivers; its pipeline is its caller's.",
     "_stages": (
         "the stage-contract ENGINE itself (ADR-128): it calls for_each only to run one ItemStage unit; every "
@@ -115,7 +116,7 @@ def _population() -> dict[str, ast.AST]:
     return {
         name: tree
         for name, tree in clr.all_script_trees().items()
-        if name.startswith("train_") or ({"for_each", "ItemStage"} & _calls(tree))
+        if name.startswith("train_") or ({"for_each", "ItemStage", "run_pass"} & _calls(tree))
     }
 
 

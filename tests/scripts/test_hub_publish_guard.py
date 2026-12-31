@@ -77,13 +77,13 @@ def test_clean_model_only_repo_passes():
 
 
 def test_publish_model_with_card_creates_repo_and_stages_card(tmp_path):
-    # The shared publish seam every publish_* script uses: it create_repo's (idempotent), and it
+    # The one publish seam (`hf_jobs publish`): it create_repo's (idempotent), and it
     # stages the artifact's model files + the model card AS README.md into the uploaded folder -- so
     # the card can never be silently dropped and a brand-new repo is created rather than erroring.
     art = tmp_path / "artifact"
     art.mkdir()
     (art / "model.npz").write_bytes(b"weights")
-    (art / "metadata.json").write_text("{}")
+    (art / "metadata.json").write_text('{"feature_contract": {"x": 1}}')
     (art / "SHA256SUMS").write_text("deadbeef  model.npz\n")
     card = tmp_path / "the-card.md"
     card.write_text("# model card\n")
@@ -102,6 +102,18 @@ def test_publish_model_with_card_refuses_missing_card(tmp_path):
     with pytest.raises(SystemExit, match="does not exist"):
         publish_model_with_card(api, str(tmp_path), "silly-kicks/x", model_card=str(tmp_path / "nope.md"))
     assert api.created is None  # refused BEFORE create_repo / any network
+
+
+def test_publish_model_with_card_refuses_an_artifact_with_no_contract(tmp_path):
+    (tmp_path / "metadata.json").write_text("{}")
+    (tmp_path / "card.md").write_text("# card")
+    api = _FakeApi([])
+    with pytest.raises(SystemExit, match="feature_contract"):
+        publish_model_with_card(api, str(tmp_path), "silly-kicks/x", model_card=str(tmp_path / "card.md"))
+    assert api.created is None
+    (tmp_path / "model.json").write_text('{"feature_contract": {"a": 1}}')  # some classes keep it there
+    publish_model_with_card(api, str(tmp_path), "silly-kicks/x", model_card=str(tmp_path / "card.md"))
+    assert api.created is not None
 
 
 @pytest.mark.parametrize(
@@ -124,6 +136,7 @@ def test_publish_model_with_card_stages_the_card_with_lf_line_endings(tmp_path):
     art = tmp_path / "art"
     art.mkdir()
     (art / "model.npz").write_bytes(b"\x00")
+    (art / "metadata.json").write_text('{"feature_contract": {"x": 1}}')
     card = tmp_path / "the-card.md"
     card.write_bytes(b"---\r\nlicense: mit\r\n---\r\n# card\r\n")
     staged: dict = {}

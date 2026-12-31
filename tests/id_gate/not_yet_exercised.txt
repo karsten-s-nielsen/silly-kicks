@@ -84,6 +84,8 @@ silly_kicks.tracking._run_values.value_off_ball_runs	needs-input: no builder for
 silly_kicks.tracking._shot_goalmouth.ShotGoalmouthReport.from_frame	needs-input: no builder for 'df'
 silly_kicks.tracking._shot_goalmouth.compute_shot_goalmouth	not-exercised: every new or changed column constant or empty
 silly_kicks.tracking._snapshot.snapshot_to_tracking_frames	needs-input: no builder for 'snapshots'
+silly_kicks.tracking._two_arm_model.TwoArmModel.fit	needs-input: no builder for 'features'
+silly_kicks.tracking._two_arm_model.TwoArmModel.predict_proba	needs-input: no builder for 'features'
 silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_score	needs-input: no instance of TwoArmTraining (TypeError)
 silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_scores	needs-input: no instance of TwoArmTraining (TypeError)
 silly_kicks.tracking._two_arm_training.TwoArmTraining.paired_data_effect	needs-input: no instance of TwoArmTraining (TypeError)
@@ -92,11 +94,7 @@ silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_block	needs-input
 silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_side_columns	needs-input: no builder for 'horizon_seconds'
 silly_kicks.tracking._two_arm_training.subsample_negatives	needs-input: no builder for 'features'
 silly_kicks.tracking._visibility.add_visible_area_coverage	not-exercised: every new or changed column constant or empty
-silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.fit	needs-input: no builder for 'features'
-silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.predict_proba	needs-input: no builder for 'features'
 silly_kicks.tracking._xcross_attempt.extract_xcross_features	needs-input: no builder for 'goal_x'
-silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.fit	needs-input: no builder for 'features'
-silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.predict_proba	needs-input: no builder for 'features'
 silly_kicks.tracking._xshot_occurrence.extract_xshot_features	needs-input: no builder for 'goal_x'
 silly_kicks.tracking._xshot_occurrence.prepare_xshot_training_data	needs-input: no builder for 'shots'
 silly_kicks.tracking.feature_framework.lift_to_states	needs-input: no builder for 'helper'
