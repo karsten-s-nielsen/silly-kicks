@@ -23,8 +23,7 @@ from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.bridge import to_actions, to_shot_frames
 from silly_kicks.calibration_metrics import ece
-from silly_kicks.spadl import goal_mask, in_match_mask
-from silly_kicks.xg import XG_FEATURES, XGModel, out_of_fold_xg, xg_features
+from silly_kicks.xg import XG_FEATURES, XGModel, out_of_fold_xg, prepare_xg_training_data
 
 
 def _refs_work(key, ctx) -> dict:
@@ -43,10 +42,7 @@ def _refs_work(key, ctx) -> dict:
 
 def shot_rows(tables) -> pd.DataFrame:
     """The features and the goal of each shot of one match, without the penalty shoot-out."""
-    actions = to_actions(tables)
-    actions = actions[in_match_mask(actions)]
-    rows = xg_features(actions, to_shot_frames(tables)).drop(columns="xg_reads_estimate")
-    return rows.assign(game_id=actions["game_id"], goal=goal_mask(actions)).reset_index(drop=True)
+    return prepare_xg_training_data(to_actions(tables), to_shot_frames(tables))
 
 
 def metrics(rows: pd.DataFrame, variant: str) -> dict:

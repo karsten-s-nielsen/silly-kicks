@@ -85,9 +85,14 @@ def _load_booster_base_score_safe(model_json: Path):
 # the trainer run one composition and give the same bytes.
 
 
+def _on_ball_rows(actions):
+    """The rows that a fit reads: each row but a ``non_action``."""
+    return actions[actions["type_id"] != _NON_ACTION]
+
+
 def _training_arrays(actions) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """``(X, y, type_id)`` of the kept rows: ``non_action`` rows and rows with a non-finite feature are dropped."""
-    sub = actions[actions["type_id"] != _NON_ACTION]
+    sub = _on_ball_rows(actions)
     X = xsuccess_features(sub)
     y = (np.asarray(sub["result_id"]) == _SUCCESS).astype(int)
     tid = np.asarray(sub["type_id"])

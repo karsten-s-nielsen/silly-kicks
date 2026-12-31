@@ -16,13 +16,7 @@ pytestmark = pytest.mark.repo_guard
 
 _REPO = Path(__file__).resolve().parents[2]
 #: The scripts that read a model back from the Hub through a ``.from_hub(`` call.
-_READ_BACK_SCRIPTS = (
-    "scripts/publish_ghost_gk.py",
-    "scripts/publish_ghost_outfield.py",
-    "scripts/publish_xcross_attempt.py",
-    "scripts/publish_xshot_occurrence.py",
-    "scripts/validate_hub_variants.py",
-)
+_READ_BACK_SCRIPTS = ("scripts/validate_hub_variants.py",)
 
 
 def _from_hub_calls(tree: ast.AST) -> list[ast.Call]:

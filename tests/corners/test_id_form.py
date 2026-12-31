@@ -3,6 +3,7 @@ missing id has one answer at each place that joins, groups, looks up or tests an
 
 from __future__ import annotations
 
+import functools
 import inspect
 import itertools
 
@@ -17,7 +18,10 @@ from tests.id_gate._population import derive_population
 from tests.spadl import test_restart_kicks as kicks
 
 _ONE = pd.DataFrame({"game_id": ["7"], "corner_id": 0, "period_id": 1, "time_seconds": 10.0, "original_event_id": "e"})
+_KICK = {"type_id": actiontype_id["corner_crossed"], "start_x": 105.0, "start_y": 68.0}
 _CORNER = {"source_provider": "statsbomb", "corner_source": "spadl_corner", "t_outcome": 16.0, "kicker_player_id": "a2"}
+_CORNER |= {"corner_kind": "direct", "t_init": 9.8, "t_target": 12.1}
+_MOMENTS = ["init", "target"]
 _ACTS = pd.DataFrame({"game_id": "7", "action_id": [3, 4, 5], "period_id": 1, "time_seconds": 12.5, "result_id": 1})
 TABLES = {
     "corners": pd.concat([test_keeper.corner_table()] * 2, ignore_index=True).assign(**_CORNER, original_event_id="e"),
@@ -30,6 +34,10 @@ TABLES = {
     "keeper": pd.DataFrame({"game_id": ["7", "8"], "gk_detected_fraction": 0.5}),
     "events": kicks._actions(kicks._GAP, kicks._frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))),
     "possessions": kicks._given()["possessions"],
+    "snapshots": _ONE.assign(player_id="a1", x=90.0, y=30.0, detected=True).merge(
+        pd.DataFrame({"moment": _MOMENTS}), "cross"
+    ),
+    "runs": _ONE.assign(player_id="a1", x_i=90.0, y_i=30.0, x_t=99.0, y_t=34.0),
 }
 
 
@@ -45,6 +53,19 @@ def _snapshots(corners, frames):
     return C.add_corner_gk(windows, kick).assign(players=None if pair is None else len(pair))
 
 
+def _numbered(actions):
+    """Two corners of one game, or of none."""
+    return C.identify_corners(pd.concat([actions.tail(1)] * 2).assign(**_KICK), provider="sportec")
+
+
+def _rows(actions, frames):
+    return C.prepare_corner_routine_training_data(actions, frames, provider="sportec")
+
+
+def _runs(snapshots):
+    return pd.DataFrame({"n_runs": [len(C.corner_places_and_runs(snapshots)[2])]})
+
+
 #: The public functions with a table that reads an id. Each argument is a name of ``TABLES``.
 CALLS = {
     "identify_corners": _identify,
@@ -56,7 +77,10 @@ CALLS = {
     "aggregate_chance_quality_by_feature": C.aggregate_chance_quality_by_feature,
     "cluster_corner_routines": C.cluster_corner_routines,
     "FrameSnapshots": C.FrameSnapshots,
-    "compute_corner_run_encoding": lambda corners: C.compute_corner_run_encoding(corners, _ONE, model=C.RunZoneModel()),
+    "prepare_corner_routine_training_data": _rows,
+    "corner_places_and_runs": _runs,
+    "corner_term_matrix": lambda runs: C.corner_term_matrix(runs, C.RunZoneModel()),
+    "compute_corner_run_encoding": functools.partial(C.compute_corner_run_encoding, model=C.RunZoneModel()),
     "compute_corner_routine_features": lambda gi: C.compute_corner_routine_features(gi, model=C.CornerRoutineModel()),
 }
 
@@ -69,7 +93,7 @@ def _tables(call):
 def test_a_whole_number_id_is_refused_and_the_adapter_is_named(call, name):
     tables = _tables(CALLS[call])
     with pytest.raises(TypeError, match=r"game_id is not in the one text form .* silly_kicks\.typed_ids\.to_typed_ids"):
-        CALLS[call](**tables | {name: tables[name].assign(game_id=7)})
+        CALLS[call](**tables | {name: tables[name].assign(game_id=8).astype({"game_id": object})})  # of no other table
 
 
 def test_no_public_function_is_left_out():
@@ -90,6 +114,9 @@ PLACES = [
     (_snapshots, "frames.player_id.a1", {"players": 4}),
     (_identify, "events.game_id.native", {"t_kick_earliest": None}),
     (_identify, "events.original_event_id possessions.original_event_id", {"t_kick_latest": None}),
+    (_numbered, "actions.game_id", {"corner_id": 1}),
+    (_runs, "snapshots.game_id", {"n_runs": 1}),
+    (_runs, "snapshots.player_id", {"n_runs": 1}),
     (C.compute_corner_chance_quality, "corners.game_id actions.game_id", {"n_shots": 0, "n_goals": 0}),
     (C.compute_corner_chance_quality, "actions.game_id.A", {"n_shots": 1, "n_goals": 1}),
     (C.aggregate_chance_quality_by_feature, "features.game_id chance_quality.game_id", {"weighted_mean_n_shots": 3.0}),

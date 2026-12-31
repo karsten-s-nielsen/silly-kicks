@@ -56,18 +56,6 @@ def stamp() -> dict:
 
 
 # --- metric helpers --------------------------------------------------------------------------------
-def ece(y: np.ndarray, p: np.ndarray, n_bins: int = 10) -> float:
-    y = np.asarray(y, dtype=float)
-    p = np.clip(np.asarray(p, dtype=float), 0.0, 1.0)
-    bins = np.clip((p * n_bins).astype(int), 0, n_bins - 1)
-    tot = 0.0
-    for b in range(n_bins):
-        m = bins == b
-        if m.any():
-            tot += m.mean() * abs(y[m].mean() - p[m].mean())
-    return float(tot)
-
-
 def pr_auc(y: np.ndarray, p: np.ndarray) -> float:
     from sklearn.metrics import average_precision_score
 

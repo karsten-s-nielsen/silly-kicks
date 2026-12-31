@@ -214,9 +214,7 @@ CASES_RAISE = [
 
 
 def _result() -> dict:
-    f = _object_pid_with_np_nan()
-    f.loc[f.index[2], "team_id"] = np.nan  # a player's first row without a team: a NaN in the slot maps
-    return pre_index_frames_oracle(f)
+    return pre_index_frames_oracle(_object_pid_with_np_nan())
 
 
 @pytest.mark.parametrize("fault", ["array_element", "negative_zero", "array_dtype", "list_entry", "key_set"])
@@ -231,7 +229,7 @@ def test_assert_pre_index_equal_detects(fault):
     elif fault == "array_dtype":
         new["n_valid"] = new["n_valid"].astype(np.int32)
     elif fault == "list_entry":
-        new["slot_to_team_id"] = [*new["slot_to_team_id"][:-1], -7]
+        new["slot_to_pid"] = [*new["slot_to_pid"][:-1], -7]
     else:
         del new["has_velocity"]
     with pytest.raises(AssertionError):
@@ -239,8 +237,9 @@ def test_assert_pre_index_equal_detects(fault):
 
 
 def test_assert_pre_index_equal_accepts_nan_and_object_arrays():
-    old, new = _result(), _result()  # two calls: each holds its own NaN in the slot maps
-    assert any(isinstance(v, float) and v != v for v in old["slot_to_team_id"])
+    old, new = _result(), _result()
+    for result in (old, new):  # each holds its own NaN in a list
+        result["slot_to_pid"] = [*result["slot_to_pid"], float("nan")]
     old["frame_meta_gid"] = old["frame_meta_gid"].astype(object)
     new["frame_meta_gid"] = new["frame_meta_gid"].astype(object)
     assert_pre_index_equal(old, new)
@@ -276,9 +275,11 @@ def _infer(frames: pd.DataFrame):
 def _oracle_with_incomplete(frames: pd.DataFrame) -> dict:
     """The oracle, with the one key the rewrite adds (`incomplete`, ADR-143 point 7) taken from the rewrite. The oracle
     has no value for it; its own tests are in test_ball_carrier.py (TestIncompleteFrame). Every placed key is the
-    oracle's."""
+    oracle's, and so is the team of each player (one team for the table: each case is one match)."""
     pre = pre_index_frames_oracle(frames)
     pre["incomplete"] = _pre_index_frames(frames)["incomplete"]  # the name bound at import, not the patched one
+    team = dict(zip(pre["slot_to_pid"], pre["slot_to_team_id"], strict=True))
+    pre["team_of"] = {(game, player): team[player] for game in set(pre["frame_meta_gid"]) for player in team}
     return pre
 
 

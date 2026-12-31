@@ -46,6 +46,7 @@ from ._routines import (
     cluster_corner_routines,
     compute_corner_routine_features,
 )
+from ._training import corner_places_and_runs, corner_term_matrix, prepare_corner_routine_training_data
 from ._windows import add_corner_windows
 from ._zones import RunZoneModel
 
@@ -76,6 +77,9 @@ __all__ = [
     "compute_corner_gk_coverage",
     "compute_corner_routine_features",
     "compute_corner_run_encoding",
+    "corner_places_and_runs",
+    "corner_term_matrix",
     "identify_corners",
+    "prepare_corner_routine_training_data",
     "reflect_corners_to_canonical_side",
 ]

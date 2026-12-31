@@ -1010,6 +1010,7 @@ THROUGH = {
         "atomic.spadl.utils.add_gk_distribution_metrics": "atomic.spadl.utils.add_gk_role",
         "atomic.tracking.features.add_off_ball_run_values": "tracking.features.add_off_ball_run_values",
         "atomic.tracking.features.add_packing": "tracking.features.add_packing",
+        "corners._training.prepare_corner_routine_training_data": "corners._identify.identify_corners",
         "spadl.utils.add_gk_distribution_metrics": "spadl.utils.add_gk_role",
         "tracking._ghost_gk.compute_ghost_gk": "tracking._ghost_gk.prepare_ghost_gk_training_data",
         "tracking._ghost_gk.serve_ghost_gk_positions": "tracking._ghost_gk.prepare_ghost_gk_training_data",
@@ -1023,6 +1024,7 @@ THROUGH = {
         "tracking.utils.link_actions_to_frames_elastic": "tracking._elastic_sync.align_events_to_frames",
         "vaep.base.VAEP.compute_labels": "vaep.labels.scores",
         "xg._compute.add_xg": "xg._features.xg_features",
+        "xtgk._retention_training.gk_retention_cohort": "spadl.utils.add_possessions",
     }.items()
 }
 #: A function whose other rows can change when an action is absent and not when its time is missing, and why.

@@ -4,8 +4,7 @@ Component-level (non-slow): the metric helpers, the CLI arg, `grid_spec_from_arg
 BEHAVIORAL stale-shard-token proof (`grid_x_max` keys the shard generation). PLUS one `@slow`
 end-to-end stage-CLI smoke (ADR-128) (`test_trainer_main_smoke_threads_grid_and_metrics`) that fits a real model
 and is therefore SKIPPED where sklearn is outside the supported fit range [1.9, 2) -- i.e. it runs on
-CI's primary leg and skips on a stale dev env (both local venvs are <1.9). The `@slow` publisher smoke
-lives in `test_publish_ghost_gk_variant.py`.
+CI's primary leg and skips on a stale dev env (both local venvs are <1.9).
 """
 
 import numpy as np
@@ -367,7 +366,7 @@ def test_a_sweeper_trains_on_the_unseen_rows_outside_the_held_out_group(tmp_path
         assert not any(groups[u] in held for u in train if not seen[u])
     # keeper folds: a keeper outside the common domain keeps no row on either side
     expansion = tmp_path / "expansion.npy"
-    np.save(expansion, np.array(["gs_1_k0"], dtype=object))
+    np.save(expansion, np.array(["gs_1_k0"]))
     ctx = _ctx(table, variant="sweeper", keeper_grouped=True, expansion_keepers=str(expansion), folds=2, token="k")
     _f, _l, groups, _p, keepers, seen = t._corpus(ctx)
     folds, _ = t._folds(ctx)
@@ -386,7 +385,7 @@ def test_every_score_reads_seen_rows_alone(tmp_path):
 
     table = _toy_extract()
     expansion = tmp_path / "expansion.npy"
-    np.save(expansion, np.array(["sc_1_k1"], dtype=object))
+    np.save(expansion, np.array(["sc_1_k1"]))
     for variant in ("default", "sweeper"):
         for kg in (False, True):
             ctx = _ctx(table, variant=variant, keeper_grouped=kg, expansion_keepers=str(expansion),

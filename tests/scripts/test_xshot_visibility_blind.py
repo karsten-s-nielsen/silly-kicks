@@ -2,8 +2,8 @@ import ast
 
 import pytest
 
+from scripts._two_arm_trainer import _build_candidate_masks
 from scripts.hf_jobs.arms import ArmSpec
-from scripts.train_xshot_occurrence import _build_candidate_masks
 
 
 def test_candidate_masks_from_arms_not_providers():

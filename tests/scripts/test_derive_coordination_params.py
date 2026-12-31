@@ -410,7 +410,7 @@ def test_pass_a_resumes_before_load_and_excludes(tmp_path, monkeypatch):
     }
     refs = [make_ref("sportec", "m1"), make_ref("sportec", "m2"), make_ref("sportec", "bad")]
     loader = SpyLoader(matches, exclude={("sportec", "bad"): "planted S1 geometry gate"})
-    monkeypatch.setattr(d, "corpus_source", lambda args: (refs, loader))
+    monkeypatch.setattr("scripts._coordination_corpus.corpus_source", lambda args: (refs, loader))
 
     res1 = d._pass_a(_args(tmp_path), _CLEAN)
     assert res1.excluded == 1 and res1.skipped == 0  # first run: the bad match is excluded, nothing skipped
@@ -626,7 +626,7 @@ def test_d1_reduce_hands_its_artifact_to_d2(tmp_path, monkeypatch):
     provider = "idsse"  # fully observed, so the stub of the frames needs no detection flag
     assert provider in derivation["providers"]
     loader = SpyLoader({(provider, "m1"): make_loaded(provider, "m1", frames=pd.DataFrame({"x": [1.0]}))})
-    monkeypatch.setattr(d2, "corpus_source", lambda args: ([make_ref(provider, "m1")], loader))
+    monkeypatch.setattr("scripts._coordination_corpus.corpus_source", lambda args: ([make_ref(provider, "m1")], loader))
     seen = []
 
     def spy(loaded, params, **kw):
@@ -685,7 +685,7 @@ def test_pass_b_takes_its_cutoffs_from_every_pass_a_worker(tmp_path, monkeypatch
         d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
     _write_share(tmp_path, "a", pd.DataFrame(a_rows[1:]), tag="w1")
     seen = {}
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([], SpyLoader({})))
+    monkeypatch.setattr("scripts._coordination_corpus.corpus_source", lambda args: ([], SpyLoader({})))
     monkeypatch.setattr(d, "_provider_cutoffs_from_pass_a", lambda a_df: seen.setdefault("a", a_df) is not None and {})
     d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
     assert sorted(seen["a"]["match_id"]) == ["m1", "m2"]  # both workers' pass-a rows reached the cutoff rule
@@ -722,7 +722,7 @@ def test_pass_b_worker_with_a_provider_subset_combines_the_whole_corpus(tmp_path
     corpus.write_text(json.dumps({"sportec": ["m1"], "idsse": ["d1"]}), encoding="utf-8")
     _write_share(tmp_path, "a", pd.DataFrame(a_rows))
     monkeypatch.setattr(
-        d, "corpus_source", lambda args: ([], SpyLoader({}))
+        "scripts._coordination_corpus.corpus_source", lambda args: ([], SpyLoader({}))
     )  # no pass-b compute; exercise only the combine
     # the sportec-slice worker must NOT raise on the full-corpus pass-a combine (it did, "add 1", before the fix)
     d._pass_b(_args(tmp_path, corpus_json=str(corpus), providers=("sportec",)), _CLEAN)

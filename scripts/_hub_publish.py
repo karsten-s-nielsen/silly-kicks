@@ -11,6 +11,7 @@ subdirectory), so the mistake cannot recur silently.
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -123,8 +124,16 @@ def upload_model_only(api: Any, artifact_dir: str, repo_id: str) -> None:
         )
 
 
+def require_feature_contract(artifact_dir: str | Path) -> None:
+    """Refuse an artifact with no ``feature_contract`` in ``metadata.json`` or ``model.json``: ``from_hub`` would warn
+    for each consumer that loads it. A model class that writes no contract is not published this way."""
+    files = [p for p in (Path(artifact_dir) / "metadata.json", Path(artifact_dir) / "model.json") if p.is_file()]
+    if not any(json.loads(p.read_text(encoding="utf-8")).get("feature_contract") for p in files):
+        raise SystemExit(f"{artifact_dir}: no `feature_contract`; train on a tree that writes one.")
+
+
 def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_card: str) -> None:
-    """The ONE publish seam every ``publish_*`` script uses: create the repo (idempotent), stage the
+    """The ONE publish seam, which ``hf_jobs publish`` uses: create the repo (idempotent), stage the
     allowlisted model files + the model card (as ``README.md``) into a temp dir, and upload model-only.
 
     The model card is REQUIRED. A card staged by hand -- copying it to ``README.md`` before an upload
@@ -137,6 +146,7 @@ def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_
     identical bytes for the same card.
     """
     data = card_bytes(model_card)  # before any network: a missing card refuses with no repo created
+    require_feature_contract(artifact_dir)
     api.create_repo(repo_id=repo_id, repo_type="model", exist_ok=True)
     with tempfile.TemporaryDirectory() as staging:
         stage = Path(staging)

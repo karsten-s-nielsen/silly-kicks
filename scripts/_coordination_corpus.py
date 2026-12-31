@@ -22,9 +22,12 @@ import time
 import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from scripts._driver import CorpusPassResult
 
 from scripts._item_outcome import Load
 from scripts._parquet_bytes import read_parquet_file
@@ -620,6 +623,56 @@ class StageTimer:
     def manifest(self) -> dict[str, dict[str, float]]:
         """The ``stage_seconds`` block a driver merges into its manifest."""
         return {"stage_seconds": dict(self._seconds)}
+
+
+def list_matches(args) -> bool:
+    """``--list-matches``: print the keys of the requested matches. Without it, ``--out`` is required."""
+    if args.list_matches:
+        refs, _ = corpus_source(args)
+        print(json.dumps([list(r.key) for r in refs], indent=2))
+    elif not args.out:
+        raise SystemExit("--out is required")
+    return args.list_matches
+
+
+def run_pass(
+    args,
+    prov,
+    name: str,
+    work,
+    *,
+    token: Mapping,
+    params_for: Callable[[str], CoordinationParams],
+    timer: StageTimer | None = None,
+    stage: str = "corpus",
+    shards: str | None = None,
+    extra: Mapping | None = None,
+    write: Callable = write_worker_partial,
+) -> CorpusPassResult:
+    """One corpus pass: ``work`` over the matches of ``args``, a shard for each match, then this worker's share.
+
+    The token of the shards holds ``token`` (the driver's own inputs), the form of the frames, and the values of
+    ``params_for`` that the work consumes (M-4). ``shards`` names the shard folder when it is not ``<name>_shards``.
+    """
+    from scripts._driver import for_each
+    from scripts._partition import worker_tag
+
+    dest, tag, timer = Path(args.out), worker_tag(args.match_ids_json), timer or StageTimer()
+    refs, load = corpus_source(args)
+    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
+    with timer(stage):
+        res = for_each(
+            refs,
+            key=lambda r: r.key,
+            load=load,
+            work=work,
+            shard_root=dest / (shards or f"{name}_shards"),
+            token_inputs={**token, "frames_form": load.frames_form, "params": run_params_token(args, params_for)},
+            tag=tag,
+            label="match",
+        )
+    write(dest, name, res, prov, timer, tag=tag, extra=extra)
+    return res
 
 
 def build_windows(frames: pd.DataFrame, actions: pd.DataFrame | None, params: CoordinationParams) -> pd.DataFrame:

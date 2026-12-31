@@ -5,6 +5,49 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.168.0] — 2026-12-31 — one form for doubled code, and the rows of a fit as public functions (PR-S234)
+
+### Added
+
+- **The rows of a fit as public functions** (ADR-140, amendment): `corners.prepare_corner_routine_training_data`,
+  `corners.corner_places_and_runs`, `corners.corner_term_matrix`, `xtgk.gk_retention_cohort`,
+  `xtgk.prepare_gk_retention_training_data`, `xg.prepare_xg_training_data` and `tracking.subsample_frames`. A user who fits
+  an own model now gets the rows that the shipped model learned from.
+- `tracking.prepare_ghost_outfield_training_data`: the arguments `subsample_fps` and `carrier_params`. Both are `None` by
+  default, so a call of today gives what it gave. `PASS_COMPLETION_TRAINING` and `XSUCCESS_TRAINING`: the field
+  `training_rows`.
+
+### Changed (behaviour notice)
+
+No shipped model and no stored result of this repository changes. These calls give other values:
+
+| What | Before | Now |
+|---|---|---|
+| `gk_influence_xfns`, `cover_shadow_xfns`, `player_influence_xfns` | a loop of their own, which differed from `add_*` for two actions of one frame, a ball with no y, no attacking direction, an unknown zone name, an empty list of zones, an action with no period, an input that the metric refuses and a table of several matches | the values of `add_gk_influence`, `add_cover_shadows` and `add_player_influence`. An action with no period, which stopped `player_influence_xfns`, gives missing values. An input that `add_cover_shadows` refuses, such as an unknown `method`, stops `cover_shadow_xfns` too; it gave missing values with a warning. A VAEP model on these features needs a new fit if its table has such a row |
+| `add_player_influence` and `infer_ball_carrier`, for a table of several matches | a player with another team in a later match counted for the first team | each match has the values that it has alone. A function that reads `ball_carrier_team_id` changes with it, such as `add_xshot_occurrence` |
+| `prepare_ghost_gk_training_data(subsample_fps=)` | one frame rate for the whole table, and frames with no game or no period went out with no message | the rate of each period of each match; those frames are thinned as one more period |
+| `calibration.load_xt` | read a file that holds Python objects, and so could run code from it | such a file is refused (`ValueError`). A file of `save_xt` loads as before |
+| `corners.compute_corner_run_encoding`, for frames with a `game_id` column | a corner took the players of each match that has its team and its period | a corner reads the frames of its own match alone. A corner or a frame with a missing `game_id` is of no match, so such a corner has no run vector. Frames whose ids are not text are refused, also where no corner needs a frame |
+| `corners.identify_corners`, for a corner with no `game_id` | `IntCastingNaNError` | the corner stays, and the corners with no game count as one game. It gives no row for a fit, and `prepare_corner_routine_training_data(return_left_out=True)` counts it |
+| a refused load of the xShot, xCross and corner models | several texts | one text, with both hashes |
+
+### Fixed
+
+- `tracking.resolve_restart_geometry(distrust_native_origin=True)` reads the period of a goal kick as a number. A period as
+  text gave another place, and `pd.NA` raised a `TypeError`.
+
+### Removed
+
+- Five scripts, `scripts/publish_*.py` (not in the wheel): `python -m scripts.hf_jobs publish` uploads each model, and it
+  refuses a model with no feature contract (ADR-088, amendment).
+- The extra `ghost-gk-train` (`skl2onnx`). Nothing used it, because the export to ONNX was never built. `pip` warns that the
+  extra is unknown and installs the rest.
+
+### Internal
+
+- One form for doubled code: the xShot and xCross models, the save and load of both ghosts and both corner models, the four
+  coordination drivers, the two causal harnesses and one ECE.
+
 ## [4.167.0] — 2026-12-30 — `corners` reads ids as text alone (PR-S233)
 
 ### Changed (behaviour notice)

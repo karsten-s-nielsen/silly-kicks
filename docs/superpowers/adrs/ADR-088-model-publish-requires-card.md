@@ -97,3 +97,14 @@ repo under `load_refused`, not raised, so one bad repo cannot hide every other r
 Measured 2026-10-02: `ghost-gk-sweeper-v1` and `ghost-gk-sweeper-position-only-v1` (Hub
 `training_commit` `adafb72`, pre-ADR-089) are refused on chirality; the post-release mirror republish
 replaces them.
+
+## Amendment (2026-12-30): one command publishes, and a model with no feature contract is refused
+
+`python -m scripts.hf_jobs publish` is the one command that uploads a model. The five `scripts/publish_*.py` are gone:
+the runbook did not name them, and each called the same seam. ADR-070 (point 3), ADR-072 and ADR-083 describe those
+scripts as they were on their day.
+
+`_hub_publish.require_feature_contract` refuses an artifact whose `metadata.json` or `model.json` holds no feature
+contract. The command calls it for each artifact before the first upload, and `publish_model_with_card` calls it too. The
+match outcome, the keeper retention and the corner routine models write no contract, so this way refuses them. None of
+them is a model of the Hub.

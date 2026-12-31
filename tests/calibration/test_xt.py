@@ -78,8 +78,15 @@ def test_load_detects_tampered_grid(tmp_path):
     path = tmp_path / "xt.npz"
     save_xt(frozen, path)
     # Tamper: rewrite the grid but keep the stored sha256
-    data = dict(np.load(path, allow_pickle=True))
+    data = dict(np.load(path))
     data["xT"] = data["xT"] + 1.0
     np.savez(path, **data)
     with pytest.raises(ValueError, match="sha256 mismatch"):
+        load_xt(path)
+
+
+def test_a_file_with_an_object_array_is_refused_and_not_unpickled(tmp_path):
+    path = tmp_path / "xt.npz"
+    np.savez(path, xT=np.array([[0.0, None]], dtype=object), meta_json=np.array("{}"))
+    with pytest.raises(ValueError, match="allow_pickle=False"):
         load_xt(path)

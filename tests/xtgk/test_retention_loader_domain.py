@@ -50,25 +50,63 @@ def _domain_actions(is_gk_col=None):
     return df
 
 
+def test_the_cohort_keeps_each_action_when_the_index_repeats():
+    """The index of two joined halves holds each value two times. A join on it gave each action two places."""
+    from scripts._toy_corpora import gk_retention_match
+    from silly_kicks.xtgk import gk_retention_cohort
+
+    actions, frames = gk_retention_match(1, episodes=4, rng=np.random.default_rng(7))
+    cohort = gk_retention_cohort(actions, frames)
+    again = gk_retention_cohort(actions.set_axis([k // 2 for k in range(len(actions))]), frames)
+    pd.testing.assert_frame_equal(again.reset_index(drop=True), cohort.reset_index(drop=True))
+    assert cohort["xt_gk_origin_x"].notna().sum() == cohort["is_gk_distribution"].sum() == 4
+
+
+def test_a_goal_kick_starts_at_the_keeper_and_a_pass_gets_no_made_end():
+    """A broadcast shows the ball of a goal kick far from the keeper. The shipped model learned from these two rules."""
+    from scripts._toy_corpora import gk_retention_match
+    from silly_kicks.xtgk import gk_retention_cohort
+
+    actions, frames = gk_retention_match(1, episodes=4, rng=np.random.default_rng(7))
+    kick = actions["type_id"].eq(22)
+    broadcast = actions.assign(start_x=actions["start_x"] + 15 * kick, end_x=actions["end_x"].where(kick))
+    rows = gk_retention_cohort(broadcast, frames).loc[lambda t: t["is_gk_distribution"]]
+    assert rows["start_x"].tolist() == actions.loc[rows.index, "start_x"].tolist()  # where the frames show the keeper
+    assert rows["end_x"].notna().tolist() == kick[rows.index].tolist() == [False, True, True, False]
+
+
+def test_the_rows_hold_the_label_and_the_match_of_each_goal_kick():
+    """Three goal kicks that the team keeps, and in the second match three that it loses at once."""
+    from silly_kicks.xtgk import prepare_gk_retention_training_data
+
+    kept = _domain_actions()
+    lost = kept.assign(game_id=2, team_id=[5] * 3 + [6] * 28, pressure=0.7)
+    actions = pd.concat([kept, lost], ignore_index=True)
+    X, y, groups = prepare_gk_retention_training_data(actions)
+    assert (y.tolist(), groups.tolist()) == ([1, 1, 1, 0, 0, 0], [1, 1, 1, 2, 2, 2])
+    other, *_ = prepare_gk_retention_training_data(actions.assign(p=0.1), pressure_column="p")
+    assert X["release_pressure"].tolist() == [0.3] * 3 + [0.7] * 3 and other["release_pressure"].eq(0.1).all()
+
+
 def test_domain_present_nonnull_broadens_beyond_goalkicks():
-    from scripts.train_gk_retention import prepare_retention_training_data
+    from silly_kicks.xtgk import prepare_gk_retention_training_data
 
     # is_gk_distribution True for the 3 GK-passes -> domain = 3 goalkicks + 3 GK-passes (all early,
     # windows observed). Broader than the 3 goalkicks alone.
-    X_full, _, _ = prepare_retention_training_data(_domain_actions("boolean"))
-    X_goalkicks, _, _ = prepare_retention_training_data(_domain_actions(None))
+    X_full, _, _ = prepare_gk_retention_training_data(_domain_actions("boolean"))
+    X_goalkicks, _, _ = prepare_gk_retention_training_data(_domain_actions(None))
     assert len(X_full) > len(X_goalkicks)  # the GK-passes broadened the domain
     assert len(X_full) >= 4
 
 
 def test_domain_present_null_coalesces_to_false_goalkicks_only():
-    from scripts.train_gk_retention import prepare_retention_training_data
+    from silly_kicks.xtgk import prepare_gk_retention_training_data
 
     # The rollout population: column exists but is NULL everywhere -> coalesced to False -> goalkicks-only.
     null_actions = _domain_actions(None)
     null_actions["is_gk_distribution"] = pd.Series([pd.NA] * len(null_actions), dtype="boolean")
-    X_null, *_ = prepare_retention_training_data(null_actions)
-    X_absent, *_ = prepare_retention_training_data(_domain_actions(None))
+    X_null, *_ = prepare_gk_retention_training_data(null_actions)
+    X_absent, *_ = prepare_gk_retention_training_data(_domain_actions(None))
     assert len(X_null) == len(X_absent)  # NULL == absent (goalkicks-only), NOT dropped/corrupted
 
 

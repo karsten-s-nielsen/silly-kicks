@@ -207,8 +207,8 @@ def icc_one_way(values: np.ndarray, groups: np.ndarray) -> float:
         # ~-0.26 -- SAME group means, but within-group noise swamps the gap.
         # ICC(1) is not bounded below at 0; a negative value reads as "no separation".
 
-    A group with a single observation carries no within-group term, so it is DROPPED rather
-    than allowed to inflate the estimate. Fewer than two surviving groups returns NaN --
+    A group with a single observation carries no within-group term, so it is DROPPED
+    (``scripts/_reliability.icc1`` keeps it). Fewer than two surviving groups returns NaN --
     "not measurable", never 0.0, which would read as "measured, and flat"::
 
         icc_one_way(np.array([0.1, 0.2]), np.array(["A", "B"]))  # nan (both singletons)

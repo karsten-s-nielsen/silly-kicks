@@ -280,27 +280,22 @@ def test_shares_adding_a_key_beyond_the_corpus_are_refused(tmp_path):
 
 
 @pytest.mark.repo_guard
-def test_every_corpus_pass_tokens_the_params_it_consumes():
-    # review R2-3: the guard above forbids a bare params_token; this one requires PRESENCE -- every for_each token of
-    # every TF-58 driver carries a "params" digest of the values it computes with, and the artifact consumers (D3,
-    # the numerics gate) also their provenance (`**params_src`: source + both sha256, owner ruling M-5)
+def test_every_artifact_consumer_tokens_the_provenance_of_its_params():
+    # review R2-3: `run_pass` puts the digest of the params in every token (`params_for` has no default); the artifact
+    # consumers (D3, the numerics gate) also token its provenance (`**params_src`: source + both sha256, ruling M-5)
     import ast
     from pathlib import Path
 
     scripts = Path(__file__).resolve().parents[2] / "scripts"
-    consumers = set(_COORDINATION_CONSUMERS)
-    for driver in coordination_corpus_drivers():  # A-54: derived, not hand-listed
+    for driver in _COORDINATION_CONSUMERS:
         tree = ast.parse((scripts / f"{driver}.py").read_text(encoding="utf-8"))
-        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "for_each"]
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "run_pass"]
         assert calls, driver  # non-vacuity: the driver has corpus passes
         for call in calls:
-            token = next(kw.value for kw in call.keywords if kw.arg == "token_inputs")
+            token = next(kw.value for kw in call.keywords if kw.arg == "token")
             assert isinstance(token, ast.Dict), (driver, call.lineno)
-            keys = {k.value for k in token.keys if isinstance(k, ast.Constant)}
-            assert "params" in keys, (driver, call.lineno)
-            if driver in consumers:
-                unpacked = {getattr(v, "id", None) for k, v in zip(token.keys, token.values, strict=True) if k is None}
-                assert "params_src" in unpacked, (driver, call.lineno)
+            unpacked = {getattr(v, "id", None) for k, v in zip(token.keys, token.values, strict=True) if k is None}
+            assert "params_src" in unpacked, (driver, call.lineno)
 
 
 # --------------------------------------------------------------------------- exclusions nit: declared-allow-list gate

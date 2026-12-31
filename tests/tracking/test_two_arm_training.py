@@ -22,19 +22,19 @@ from silly_kicks.tracking import _two_arm_training as tat_lib
 from silly_kicks.tracking import _xcross_attempt as xc
 from silly_kicks.tracking import _xcross_eval as ev
 from silly_kicks.tracking import _xshot_occurrence as xs
+from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
 
 def test_each_instance_carries_its_own_models_objects():
     assert isinstance(XSHOT_TRAINING, TwoArmTraining) and isinstance(XCROSS_TRAINING, XCrossTraining)
-    assert XSHOT_TRAINING.pinned_params is xs._pinned_params
-    assert XCROSS_TRAINING.pinned_params is xc._pinned_params
+    assert XSHOT_TRAINING.pinned_params is tat_lib._pinned_params
+    assert XCROSS_TRAINING.pinned_params is tat_lib._pinned_params
     assert XSHOT_TRAINING.default_action_types == xs._DEFAULT_SHOT_TYPES
     assert XCROSS_TRAINING.default_action_types == xc._DEFAULT_CROSS_TYPES
     assert list(XSHOT_TRAINING.feature_names["position_only"]) == xs.XSHOT_FEATURE_NAMES_POSITION_ONLY
     assert list(XCROSS_TRAINING.feature_names["faithful"]) == xc.XCROSS_FEATURE_NAMES_FAITHFUL
     assert XCROSS_TRAINING.gk_substitution_probe is ev.gk_substitution_probe
-    assert XSHOT_TRAINING.objective_class().__name__ == "XShotOccurrenceObjective"
-    assert XCROSS_TRAINING.objective_class().__name__ == "XCrossAttemptObjective"
+    assert XSHOT_TRAINING.objective_class() is XCROSS_TRAINING.objective_class() is TwoArmObjective
 
 
 def test_the_model_class_and_the_training_data_function_are_read_when_called(monkeypatch):

@@ -16,13 +16,13 @@ only -- archetype naming / ranking stay consumer-side, ADR-110).
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from silly_kicks.tracking._model_files import verify_sums, write_sums
 from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import CORNER_KEYS
@@ -169,12 +169,7 @@ class CornerRoutineModel:
             "training_commit": self.training_commit,
         }
         (path / "metadata.json").write_text(json.dumps(metadata, indent=2), newline="\n")
-        with open(path / "SHA256SUMS", "w", newline="\n") as f:
-            for fname in ["model.npz", "metadata.json"]:
-                raw = (path / fname).read_bytes()
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                f.write(f"{hashlib.sha256(raw).hexdigest()}  {fname}\n")
+        write_sums(path, ["model.npz", "metadata.json"])
 
     @classmethod
     def load(cls, path: Path) -> CornerRoutineModel:
@@ -187,18 +182,7 @@ class CornerRoutineModel:
             model = CornerRoutineModel.load(weights_dir)
         """
         path = Path(path)
-        sums = path / "SHA256SUMS"
-        if not sums.exists():
-            raise IntegrityError(f"SHA256SUMS not found in {path}")
-        for line in sums.read_text().splitlines():
-            if not line.strip():
-                continue
-            expected, fname = line.split("  ", 1)
-            raw = (path / fname).read_bytes()
-            if fname.endswith(".json"):
-                raw = raw.replace(b"\r\n", b"\n")
-            if hashlib.sha256(raw).hexdigest() != expected:
-                raise IntegrityError(f"Integrity check failed for {fname}")
+        verify_sums(path, IntegrityError)
         meta = json.loads((path / "metadata.json").read_text())
         with np.load(path / "model.npz", allow_pickle=False) as z:
             model = cls()

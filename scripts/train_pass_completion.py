@@ -31,8 +31,9 @@ from scripts import _open_data_stages as od
 from scripts._parquet_bytes import read_parquet_file
 from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
-from scripts.hf_jobs.headtohead import _public_actions, ece
+from scripts.hf_jobs.headtohead import _public_actions
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
+from silly_kicks.calibration_metrics import ece
 from silly_kicks.expected_passing import PASS_COMPLETION_TRAINING
 
 #: The owner-tier pining corpus as ``(refs, load, corpus_label, source_token)``, built from the parsed
@@ -46,13 +47,8 @@ PiningSource = Callable[[argparse.Namespace, dict | None], tuple[list[Any], Call
 _SHARD_COLUMNS = ["game_id", "type_id", "result_id", "start_x", "start_y", "end_x", "end_y"]
 
 
-def pass_rows_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
-    """The finite-coordinate ``pass`` rows for one match -- its fit shard (pure)."""
-    pass_id = spadlconfig.actiontype_id["pass"]
-    p = actions[actions["type_id"] == pass_id].dropna(subset=["start_x", "start_y", "end_x", "end_y"])
-    out = p[["type_id", "result_id", "start_x", "start_y", "end_x", "end_y"]].copy()
-    out.insert(0, "game_id", str(match_id))
-    return out.reset_index(drop=True)
+#: The fit shard of one match (pure).
+pass_rows_for_match = PASS_COMPLETION_TRAINING.training_rows
 
 
 def cross_val_metrics(pooled: pd.DataFrame) -> dict:
@@ -297,7 +293,6 @@ def _score_pass_completion(committed_dir: Path, fresh_dir: Path, bundle: dict) -
 
 
 def _public_eval_pass_completion() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (DGX/P1)
-    import silly_kicks.spadl.config as spadlconfig
 
     acts = _public_actions()
     passes = acts[acts["type_id"] == spadlconfig.actiontype_id["pass"]]

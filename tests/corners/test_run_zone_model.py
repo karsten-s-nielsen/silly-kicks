@@ -51,7 +51,7 @@ def test_sha_tamper_raises(tmp_path):
     m.save(tmp_path)
     npz = tmp_path / "model.npz"
     npz.write_bytes(npz.read_bytes() + b"\x00")  # corrupt the payload
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError, match=r"for model.npz: expected [0-9a-f]{64}, got [0-9a-f]{64}$"):
         RunZoneModel.load(tmp_path)
 
 

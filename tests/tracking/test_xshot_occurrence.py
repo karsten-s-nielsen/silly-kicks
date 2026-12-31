@@ -7,6 +7,7 @@ import pytest
 
 from silly_kicks.spadl import config as _spc
 from silly_kicks.tracking import _geometry as geo
+from silly_kicks.tracking import _two_arm_model as tam
 from silly_kicks.tracking import _xshot_occurrence as xs
 
 _FIELD_LENGTH = 105.0
@@ -624,13 +625,13 @@ def test_inference_uses_metadata_carrier_params(monkeypatch):
     # R3: a model carrying non-default carrier params must drive infer_ball_carrier
     # with THOSE params, not the library defaults.
     captured = {}
-    real = xs.infer_ball_carrier
+    real = tam.infer_ball_carrier
 
     def spy(frames, *, tolerance_m, beta, gamma):
         captured["params"] = (tolerance_m, beta, gamma)
         return real(frames, tolerance_m=tolerance_m, beta=beta, gamma=gamma)
 
-    monkeypatch.setattr(xs, "infer_ball_carrier", spy)
+    monkeypatch.setattr(tam, "infer_ball_carrier", spy)
     X, y = _toy_xy()
     model = xs.XShotOccurrenceModel().fit(X, y, carrier_params={"tolerance_m": 9.0, "beta": 0.1, "gamma": 0.2})
     frames = _synthetic_match_frames(n_frames=3)
@@ -642,13 +643,13 @@ def test_compute_carrier_runs_on_full_frames(monkeypatch):
     # N-A: with link_frame_ids set, infer_ball_carrier must STILL receive the full
     # frame set (cross-frame hysteresis correctness + train/serve parity).
     seen = {}
-    real = xs.infer_ball_carrier
+    real = tam.infer_ball_carrier
 
     def spy(frames, **kw):
         seen["n_rows"] = len(frames)
         return real(frames, **kw)
 
-    monkeypatch.setattr(xs, "infer_ball_carrier", spy)
+    monkeypatch.setattr(tam, "infer_ball_carrier", spy)
     frames = _synthetic_match_frames(n_frames=40)
     total_rows = len(frames)
     X, y = _toy_xy()

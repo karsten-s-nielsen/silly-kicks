@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.tracking import _two_arm_model as tam
 from silly_kicks.tracking import _xcross_attempt as xc
 from silly_kicks.tracking import _xshot_occurrence as xs
 from silly_kicks.tracking._ball_carrier import derive_team_in_possession, infer_ball_carrier
@@ -171,8 +172,7 @@ def test_a_named_velocity_model_on_frames_without_velocity_columns_is_nan_and_co
     assert len(values) == _N and np.isnan(values.to_numpy()).all()
     assert len(ours) == 1 and ours[0].split(": ", 1)[1].startswith(f"{_N}/{_N} ")
     # The other side: with the predicate disabled, the named velocity model made a value on the same frames.
-    monkeypatch.setattr(xs, "_needed_row_missing", lambda *a, **k: False)
-    monkeypatch.setattr(xc, "_needed_row_missing", lambda *a, **k: False)
+    monkeypatch.setattr(tam, "_needed_row_missing", lambda *a, **k: False)
     released, ours = _run(model, frames, "default")
     assert np.isfinite(released.to_numpy()).all()
     assert ours == []
@@ -210,15 +210,15 @@ def test_a_frame_with_no_possession_for_another_reason_is_not_counted(model, pla
     # (a missing value; an infinite x is a value). The plant changes one row and removes the frame's possession.
     frames = NO_POSSESSION_PLANTS[plant](base_frames)
     one = frames[frames["frame_id"] == _PLANTED].reset_index(drop=True)
-    assert xs._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=True)  # non-vacuity: a needed row is missing
-    for module in (xs, xc):
+    assert tam._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=True)  # non-vacuity: a needed row is missing
+    real = tam.derive_team_in_possession
 
-        def no_possession_at_planted(f, c, _real=module.derive_team_in_possession):
-            out = _real(f, c)
-            out.loc[out["frame_id"] == _PLANTED, "team_in_possession"] = np.nan
-            return out
+    def no_possession_at_planted(f, c):
+        out = real(f, c)
+        out.loc[out["frame_id"] == _PLANTED, "team_in_possession"] = np.nan
+        return out
 
-        monkeypatch.setattr(module, "derive_team_in_possession", no_possession_at_planted)
+    monkeypatch.setattr(tam, "derive_team_in_possession", no_possession_at_planted)
     values, ours = _run(model, frames)
     assert np.isnan(values.get(_PLANTED, np.nan))
     assert ours == []
@@ -226,20 +226,20 @@ def test_a_frame_with_no_possession_for_another_reason_is_not_counted(model, pla
 
 def test_the_predicate_names_each_missing_row(base_frames):
     frame = base_frames[base_frames["frame_id"] == 0].reset_index(drop=True)
-    assert not xs._needed_row_missing(frame, gk_team_id=1, needs_ball_velocity=True)
+    assert not tam._needed_row_missing(frame, gk_team_id=1, needs_ball_velocity=True)
     for plant in (*PLANTS.values(), *BALL_PLANTS.values()):
         one = plant(base_frames)
         one = one[one["frame_id"] == _PLANTED].reset_index(drop=True)
-        assert xs._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=True)
-    assert xs._needed_row_missing(frame, gk_team_id=2, needs_ball_velocity=True) is False  # team 2's keeper is there
+        assert tam._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=True)
+    assert tam._needed_row_missing(frame, gk_team_id=2, needs_ball_velocity=True) is False  # team 2's keeper is there
     no_team2_keeper = frame[~((frame["team_id"] == 2) & frame["is_goalkeeper"])]
-    assert xs._needed_row_missing(no_team2_keeper, gk_team_id=2, needs_ball_velocity=True)
+    assert tam._needed_row_missing(no_team2_keeper, gk_team_id=2, needs_ball_velocity=True)
     # A model that reads no velocity (position_only) does not need the ball's velocity, nor a vx/vy column.
     one = PLANTS["ball_without_velocity"](base_frames)
     one = one[one["frame_id"] == _PLANTED].reset_index(drop=True)
-    assert not xs._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=False)
-    assert not xs._needed_row_missing(frame.drop(columns=["vx", "vy"]), gk_team_id=1, needs_ball_velocity=False)
-    assert xs._needed_row_missing(frame.drop(columns=["vx", "vy"]), gk_team_id=1, needs_ball_velocity=True)
+    assert not tam._needed_row_missing(one, gk_team_id=1, needs_ball_velocity=False)
+    assert not tam._needed_row_missing(frame.drop(columns=["vx", "vy"]), gk_team_id=1, needs_ball_velocity=False)
+    assert tam._needed_row_missing(frame.drop(columns=["vx", "vy"]), gk_team_id=1, needs_ball_velocity=True)
 
 
 @pytest.mark.parametrize("model", list(MODELS))
@@ -270,12 +270,9 @@ def test_the_released_booster_made_a_value_for_a_blank_keeper(model, base_frames
     # The other side: with the predicate disabled, the booster's missing branch gives a number (the made value).
     # A blank keeper also gives the frame no carrier, so no possession (ADR-143 point 7); the carrier of the complete
     # frames is served, so the booster is reached. The plant blanks a position and keeps every row in place.
-    monkeypatch.setattr(xs, "_needed_row_missing", lambda *a, **k: False)
-    monkeypatch.setattr(xc, "_needed_row_missing", lambda *a, **k: False)
-    for module in (xs, xc):
-        monkeypatch.setattr(
-            module, "infer_ball_carrier", lambda _f, _real=module.infer_ball_carrier, **k: _real(base_frames, **k)
-        )
+    monkeypatch.setattr(tam, "_needed_row_missing", lambda *a, **k: False)
+    real = tam.infer_ball_carrier
+    monkeypatch.setattr(tam, "infer_ball_carrier", lambda _f, **k: real(base_frames, **k))
     values, ours = _run(model, PLANTS["keeper_without_position"](base_frames))
     assert np.isfinite(values.get(_PLANTED, np.nan))
     assert ours == []

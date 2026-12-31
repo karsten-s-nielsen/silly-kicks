@@ -53,7 +53,8 @@ def test_study_tags_appends_gate_fold_tags():
 @pytest.mark.parametrize("module", TRAINERS)
 def test_prep_builds_its_tags_with_study_tags(module):
     """Both trainers' prep stage builds `study_tags` through the shared helper (one source for the tag set)."""
-    src = inspect.getsource(importlib.import_module(module)._prep_work)
+    assert "_tat.study_inputs(" in inspect.getsource(importlib.import_module(module)._prep_work)
+    src = inspect.getsource(tat.study_inputs)
     assert "study_tags(" in src
 
 
@@ -77,7 +78,7 @@ def test_gf_rows_exclude_their_fold(module, arm):
 def test_gf_tag_never_parsed_as_public_fold_tag(module):
     mod = importlib.import_module(module)
     inp = _inputs(paired=True)
-    _, _, folds = mod._public_folds(inp.X, inp.y, inp.groups, inp.is_public)
+    _, _, folds = tat._public_folds(inp.X, inp.y, inp.groups, inp.is_public)
     for name in ("public", "sc_extended"):  # today's rule, unchanged
         assert np.array_equal(mod._study_rows(inp, f"{name}_f1"), np.flatnonzero(inp.arms[name] & folds[1][1]))
     # On the sc_extended arm, the public fold (drops fold-1 PUBLIC games) and the gate fold (drops gate fold 1 of

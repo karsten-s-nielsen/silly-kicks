@@ -312,7 +312,7 @@ def test_pass_metrics_resumes_before_load_and_excludes(tmp_path, monkeypatch):
     }
     refs = [make_ref("sportec", "m1"), make_ref("sportec", "m2"), make_ref("sportec", "bad")]
     loader = SpyLoader(matches, exclude={("sportec", "bad"): "planted visibility gate"})
-    monkeypatch.setattr(d, "corpus_source", lambda args: (refs, loader))
+    monkeypatch.setattr("scripts._coordination_corpus.corpus_source", lambda args: (refs, loader))
     monkeypatch.setattr(
         d,
         "match_tables",
@@ -335,7 +335,9 @@ def test_pass_metrics_manifest_carries_the_per_stage_breakdown(tmp_path, monkeyp
     # of a match's compute lands in manifest_metrics.json (the official artifact), not in a scratch harness.
     frames = pd.DataFrame({"game_id": ["m1"]})
     loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None)})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("sportec", "m1")], loader)
+    )
     seen = {}
 
     def fake_match_tables(loaded, params, *, timer=None, **kw):
@@ -394,7 +396,9 @@ def test_occlusion_pass_computes_with_the_final_params(tmp_path, monkeypatch):
     calibration = tmp_path / "calibration.json"
     calibration.write_text(json.dumps({"confirmation": {"gate_cleared": False}}), encoding="utf-8")
     loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=pd.DataFrame({"game_id": ["m1"]}))})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
+    monkeypatch.setattr(
+        "scripts._coordination_corpus.corpus_source", lambda args: ([make_ref("sportec", "m1")], loader)
+    )
     seen = []
 
     def spy(loaded, width_m, *, params):

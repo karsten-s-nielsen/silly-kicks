@@ -302,6 +302,71 @@ def paired_data_effect(
 _INPUTS: dict = {}
 
 
+def study_inputs(spec: TwoArmSpec, ctx, *, cv_n_splits, extra=None, no_input=()) -> FileSet:
+    """The prep stage: X/y/groups/providers/match_ids, the arm masks from ``--arms-json``, ``run_paired`` and the D21
+    objective inputs, persisted ONCE as a FileSet. ``extra(X, run_paired)`` adds a trainer's own entries to the
+    config, and ``no_input`` names its parameters that are no input of the objective."""
+    import tempfile
+
+    from scripts._paired import is_paired, refuse_retired_arms
+    from scripts._study_shared import persist_study_inputs, stoppage_block, study_tags
+    from scripts.hf_jobs.arms import match_key, parse_arms
+
+    p = ctx.params
+    armspec = parse_arms(p["arms_json"])
+    refuse_retired_arms(armspec.arms)  # ADR-132: `full` is retired
+    combined = ctx.upstream("extract")
+    X = combined[list(spec.training.feature_names[p["feature_set"]])]
+    y = combined["_y"].to_numpy(int)
+    # game_id dtype can differ between providers -> normalize cross-provider groups to
+    # str so np.unique / StratifiedGroupKFold can sort them (the model never uses game_id).
+    groups = np.asarray(combined["_group"].to_numpy()).astype(str)
+    providers = combined["_provider"].to_numpy()
+    match_ids = combined["_match_id"].to_numpy()
+    match_keys = np.array([match_key(str(pv), str(m)) for pv, m in zip(providers, match_ids, strict=True)])
+    arms = _build_candidate_masks(match_keys, armspec)
+    is_public = arms.get("public", np.zeros(len(match_keys), dtype=bool))
+    run_paired = is_paired(arms)  # ADR-132: public + sc_extended
+    own = extra(X, run_paired) if extra else {}
+    folds, cv_arms = [], {"single": cv_n_splits(groups)}
+    if run_paired:
+        _, _, folds = _public_folds(X, y, groups, is_public)
+        cv_arms = {name: cv_n_splits(groups[mask]) for name, mask in sorted(arms.items())}
+    config = {
+        **{k: p[k] for k in ("n_trials", "negative_subsample", "seed", "feature_set", "horizon_seconds")},
+        "run_paired": run_paired,
+        "run_prov": {k: ctx.prov[k] for k in ("commit", "dirty", "tree_state")},
+        "expect_variant": None,  # ADR-123 Amendment B: --expect-variant removed (pining-path preflight)
+        "ship_order": list(armspec.ship_order),
+        "objective_inputs": {
+            "driver": spec.name,
+            "args": {k: v for k, v in p.items() if k not in {"dataset", "n_trials", *no_input}},
+            "match_ids": sorted(map(str, match_ids.tolist())),
+        },
+        # ADR-131: plus one nested study per cv arm and gate fold ({arm}_gf{k}), for the cv stage's nested gate.
+        "study_tags": study_tags(list(arms), len(folds), cv_arms, run_paired=run_paired),
+        "cv_arms": cv_arms,
+        # ADR-130: the stoppage rule and the per-provider counts, for metrics.json and the bundle's metadata.
+        "stoppage": stoppage_block(combined),
+        **own,
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "inputs"
+        persist_study_inputs(
+            root,
+            X=X,
+            y=y,
+            groups=groups,
+            providers=providers,
+            match_ids=match_ids,
+            is_public=is_public,
+            config=config,
+            arms=arms,
+        )
+        files = {q.relative_to(root).as_posix(): q.read_bytes() for q in sorted(root.rglob("*")) if q.is_file()}
+    return FileSet(files)
+
+
 def inputs(spec: TwoArmSpec, ctx):
     """The study inputs, materialised from the prep FileSet ONCE per worker (keyed by the prep token) into a
     worker-local dir that outlives the unit, so InnerPool children can memory-map the same files."""
@@ -669,7 +734,7 @@ def extract_counters(item, _frame, *, training: TwoArmTraining) -> dict:
     the rows left out, which ``metrics.json`` names."""
     from scripts._integrity_counters import integrity_counters
 
-    _prov, _mid, actions, frames, _home = item
+    actions, frames = item[2:4]
     return {**integrity_counters(frames, actions, training.default_action_types), **unit_counts()}
 
 

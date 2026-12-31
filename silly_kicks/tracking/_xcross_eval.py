@@ -27,13 +27,12 @@ from silly_kicks.tracking._artifact_integrity import skill_gates
 from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
 from silly_kicks.tracking._model_eval import TF19_PROBE_ABS_FLOOR, TF19_PROBE_RATIO
 from silly_kicks.tracking._stoppages import require_stoppage_state
-from silly_kicks.tracking._two_arm_training import XCrossTraining, _gate_fold, _gate_fold_plan
+from silly_kicks.tracking._two_arm_training import XCrossTraining, _gate_fold, _gate_fold_plan, _pinned_params
 from silly_kicks.tracking._xcross_attempt import (
     _DEFAULT_CROSS_TYPES,
     XCROSS_FEATURE_NAMES_FAITHFUL,
     XCROSS_FEATURE_NAMES_POSITION_ONLY,
     XCROSS_GK_BLOCK,
-    _pinned_params,
 )
 
 
@@ -372,19 +371,19 @@ def _prepare_training_data(*args, **kwargs):
 
 
 def _objective_class() -> type:
-    from silly_kicks.tracking._xcross_attempt_objective import XCrossAttemptObjective
+    from silly_kicks.tracking._two_arm_objective import TwoArmObjective
 
-    return XCrossAttemptObjective
+    return TwoArmObjective
 
 
 def _cv_fold_plan(y, groups):
-    from silly_kicks.tracking._xcross_attempt_objective import cv_fold_plan
+    from silly_kicks.tracking._two_arm_training import _cv_fold_plan as cv_fold_plan
 
     return cv_fold_plan(y, groups)
 
 
 def _eval_fold(*args, **kwargs):
-    from silly_kicks.tracking._xcross_attempt_objective import eval_fold
+    from silly_kicks.tracking._two_arm_training import _eval_fold as eval_fold
 
     return eval_fold(*args, **kwargs)
 

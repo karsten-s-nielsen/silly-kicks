@@ -27,7 +27,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
-from scripts._driver_sources import home_map_or_none
+from scripts._driver_sources import home_team
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.floor import PUBLIC_CV_REL_TOL
@@ -74,38 +74,13 @@ def extraction_inputs(variant: str, subsample_fps: float | None = 1.0) -> dict:
     }
 
 
-def _subsample_frames(frames: pd.DataFrame, subsample_fps: float | None) -> pd.DataFrame:
-    """Keep ~``subsample_fps`` frames/sec per ``(game_id, period_id)`` --- a VERBATIM mirror of the
-    ghost-GK trainer's subsampler (``prepare_ghost_gk_training_data``).
-
-    Tracking is ~25 fps and consecutive frames are near-duplicates, so a league-average positioning
-    model trains on 1 fps by default: ~25x fewer, highly-redundant rows -> a tractable fit with no
-    meaningful signal loss. No-op when ``subsample_fps`` is ``None``/non-positive, ``frame_rate`` is
-    absent/non-positive, or the computed step is 1.
-    """
-    if subsample_fps is None or "frame_rate" not in frames.columns or len(frames) == 0:
-        return frames
-    fr = frames["frame_rate"].iloc[0]
-    if not (fr > 0 and subsample_fps > 0):
-        return frames
-    step = max(1, round(fr / subsample_fps))
-    if step == 1:
-        return frames
-    uniq = (
-        frames[["game_id", "period_id", "frame_id"]].drop_duplicates().sort_values(["game_id", "period_id", "frame_id"])
-    )
-    keep_mask = uniq.groupby(["game_id", "period_id"]).cumcount() % step == 0
-    keep = uniq[keep_mask.values]
-    return frames.merge(keep, on=["game_id", "period_id", "frame_id"])
-
-
 def extract_match(
     frames: pd.DataFrame,
     actions: pd.DataFrame | None,
     feature_set: _FeatureSet,
     *,
     n_rearguard: int = 4,
-    home_team_id: int | str | None = None,
+    home_team_id: int | str,
     subsample_fps: float | None = None,
 ):
     """Extract per-(frame, rearguard-slot) features for ONE match; ``None`` on zero rows.
@@ -113,13 +88,14 @@ def extract_match(
     Frames are thinned to ``subsample_fps`` frames/sec FIRST (``None`` -> keep all), mirroring the
     ghost-GK trainer -- 25 fps tracking is far more (near-duplicate) rows than a mean-positioning model
     needs. Then the in-possession team is resolved from ``team_in_possession`` when present, else the
-    ball carrier is inferred (the rearguard's owner). ``home_team_id`` (score perspective) is
-    caller-supplied (the tc3 ``meta.json`` home); when ``None`` it falls back to the first non-ball
-    team --- consulted only when ``actions`` carry a goal, and only for the sign of ``score_diff``
-    (never orientation). An action whose time source the trainer does not name has no time here, for the extract and
-    for the owner evaluation.
+    ball carrier is inferred (the rearguard's owner). ``home_team_id`` gives the sign of ``score_diff``
+    alone (never orientation). An action whose time source the trainer does not name has no time here, for the extract
+    and for the owner evaluation.
     """
-    from silly_kicks.tracking import DEFAULT_CARRIER_PARAMS, infer_ball_carrier, prepare_ghost_outfield_training_data
+    from silly_kicks.tracking import (
+        DEFAULT_CARRIER_PARAMS,
+        prepare_ghost_outfield_training_data,
+    )
 
     # A match has ONE provider; absent -> "unknown".
     present = frames.get("source_provider", pd.Series(dtype=object)).dropna()
@@ -128,22 +104,15 @@ def extract_match(
     if actions is not None:
         actions, by_mark = only_named_times(actions, TIME_SOURCES, provider=prov)
     record_unit(by_mark, {})
-    frames = _subsample_frames(frames, subsample_fps)
     non_ball = frames[~frames["is_ball"].astype(bool)]
-    ids = non_ball["team_id"].dropna()
-    if ids.empty:
+    if non_ball["team_id"].dropna().empty:
         return None
-    home = home_team_id if home_team_id is not None else ids.iloc[0]
-    carrier = None
-    if "team_in_possession" not in frames.columns:
-        carrier_params: dict = dict(DEFAULT_CARRIER_PARAMS)
-        c = infer_ball_carrier(frames, **carrier_params)
-        carrier = c[["game_id", "period_id", "frame_id", "ball_carrier_team_id"]]
     feats, left_out = prepare_ghost_outfield_training_data(
         frames,
         actions,
-        home_team_id=home,
-        carrier=carrier,
+        home_team_id=home_team_id,
+        carrier_params=dict(DEFAULT_CARRIER_PARAMS),
+        subsample_fps=subsample_fps,
         feature_set=feature_set,
         n_rearguard=n_rearguard,
         both_teams=True,  # possession-conditioned training: model BOTH teams' deepest-n per frame
@@ -186,35 +155,6 @@ def _actions_for(frames_path: Path, args) -> pd.DataFrame | None:
         if cand.exists():
             return read_dataset_parquet(cand)
     return None
-
-
-def _home_team_for(frames_path: Path, frames: pd.DataFrame, home_map: dict | None = None) -> int | str | None:
-    """The authoritative home team for the ``score_diff`` perspective: a ``--home-teams`` map keyed by
-    ``game_id`` (a FLAT for_each generation has no per-match ``meta.json``), else the ``meta.json``
-    sibling of a tc3-tree frames parquet, else the first non-ball ``team_id``.
-
-    ``score_diff`` is signed from HOME's perspective, so an arbitrary first-team fallback flips the
-    sign on any match whose frame row order leads with the away team (measured on IDSSE:
-    ``ids.iloc[0]`` disagreed with ``meta.home_team_id``). ``home_team_id`` is consulted ONLY for the
-    score lookup --- orientation is GoalMap-based (ADR-055) --- so a wrong home corrupts the sign of
-    one feature, never the geometry. Returns ``None`` on an all-ball / empty frame (the caller drops it).
-    """
-    if home_map is not None:
-        gids = frames["game_id"].dropna()
-        if len(gids):
-            hv = home_map.get(str(gids.iloc[0]))
-            if hv is not None:
-                return hv
-    meta = frames_path.parent / "meta.json"
-    if meta.exists():
-        from scripts._driver_sources import read_dataset_json
-
-        try:
-            return read_dataset_json(meta)["home_team_id"]
-        except (KeyError, ValueError, OSError):
-            pass
-    ids = frames[~frames["is_ball"].astype(bool)]["team_id"].dropna()
-    return ids.iloc[0] if len(ids) else None
 
 
 def _cv_splits(data: pd.DataFrame, cv_folds: int):
@@ -361,7 +301,7 @@ def _extract_refs(ctx):
 
 def _extract_load(ref, ctx):
     """``(frames_path, legacy args namespace)``: the legacy ``_work`` reads the frames and resolves the
-    actions / home team through ``_actions_for`` / ``_home_team_for`` unchanged (decision P16)."""
+    actions through ``_actions_for`` unchanged (decision P16)."""
     import types
 
     from scripts._driver_sources import dataset_dir
@@ -382,7 +322,7 @@ def _extract_work(item, ctx):
         _actions_for(p, ns),
         feature_set_for_variant(ctx.params["variant"]),
         n_rearguard=ctx.params["n_rearguard"],
-        home_team_id=_home_team_for(p, frames, home_map_or_none(ctx)),
+        home_team_id=home_team(ctx, frames),
         subsample_fps=ctx.params["subsample_fps"],
     )
 

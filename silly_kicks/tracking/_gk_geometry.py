@@ -223,9 +223,9 @@ def _tracking_gk_xy_detected(
     flip = _resolve_flip(actions, frames, flip)
     team_ids = actions["team_id"].to_numpy()
     act_t = whole_micros(measured_times(actions))  # at a limit the keeper is where the first touch finds it (ADR-146)
-    act_period = actions["period_id"].to_numpy() if "period_id" in actions.columns else np.zeros(n)
-    gk_t = whole_micros(gk["time_seconds"])
-    gk_period = gk["period_id"].to_numpy() if "period_id" in gk.columns else np.zeros(len(gk))
+    act_period = float_values(actions["period_id"]) if "period_id" in actions.columns else np.zeros(n)
+    gk_t = whole_micros(float_values(gk["time_seconds"]))
+    gk_period = float_values(gk["period_id"]) if "period_id" in gk.columns else np.zeros(len(gk))
     # the window searches the action's OWN game (W9.4); without a game key the call is one game
     same_game = has_game_key(actions, gk)
     act_game = game_keys(actions["game_id"]) if same_game else None

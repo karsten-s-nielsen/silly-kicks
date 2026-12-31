@@ -345,6 +345,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/xtgk/_retention.py",
     "silly_kicks/xtgk/_retention_features.py",
     "silly_kicks/xtgk/_retention_labels.py",
+    "silly_kicks/xtgk/_retention_training.py",
     "silly_kicks/xtgk/_turnover.py",
     "silly_kicks/xtgk/_validate.py",
     # restdefense (TF-60 PR1): the three modules that DEFINE its public surface (RestDefenseParams,
@@ -483,6 +484,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/corners/_routines.py",
     "silly_kicks/corners/_encode.py",
     "silly_kicks/corners/_effectiveness.py",
+    "silly_kicks/corners/_training.py",
     # the xG of a shot (ADR-152)
     "silly_kicks/xg/_compute.py",
     "silly_kicks/xg/_features.py",
@@ -782,21 +784,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel": (
         "Deterministic-XGBoost cross-attempt propensity classifier, served from a pickle-free booster JSON."
     ),
-    "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel.fit": (
-        "Fits the booster on prepared training data; needs a real multi-match corpus."
-    ),
-    "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel.predict_proba": (
-        "Per-frame cross-attempt probability for the in-possession team."
-    ),
-    "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel.save": (
-        "Writes booster JSON, metadata and SHA256SUMS, including the ADR-040 chirality fingerprint."
-    ),
-    "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel.load": (
-        "Loads an artifact with fail-closed chirality verification and the base_score compatibility guard."
-    ),
-    "silly_kicks/tracking/_xcross_attempt.py::XCrossAttemptModel.from_variant": (
-        "Loads a named variant, routing sc_extended to the Hub rather than the wheel."
-    ),
     "silly_kicks/tracking/_xcross_attempt.py::compute_xcross_attempt": (
         "The ADR-005 per-frame compute surface over a fitted model."
     ),
@@ -811,12 +798,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     # --- TF-16 xS: the extractor, the labels, and the whole model lifecycle. Every entry
     # needs a real match's frames, and the model ones a fitted booster on top of that.
-    "silly_kicks/tracking/_xshot_occurrence.py::IntegrityError": (
-        "Artifact-integrity error category raised by the xS loader on a checksum or chirality failure."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::load_xgb_booster_base_score_safe": (
-        "The 4.51.0 xgboost 2.x/3.x base_score compatibility loader that strips a bracketed intercept."
-    ),
     "silly_kicks/tracking/_xshot_occurrence.py::extract_xshot_features": (
         "The paper-faithful 27-feature extractor in goal-relative coordinates; needs one real frame."
     ),
@@ -828,24 +809,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel": (
         "Deterministic-XGBoost shot-occurrence classifier, served from a pickle-free booster JSON."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.fit": (
-        "Fits the booster and records carrier_params into the model (R3); needs a real multi-match corpus."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.predict_proba": (
-        "Per-frame P(shot) for the in-possession team, over a fitted booster."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.save": (
-        "Writes booster JSON, metadata and SHA256SUMS, including the ADR-040 chirality fingerprint."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.load": (
-        "Loads an artifact with fail-closed chirality verification and the base_score compatibility guard."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.from_variant": (
-        "Loads a bundled variant by name, routing sc_extended to the Hub rather than the wheel."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel.from_hub": (
-        "Downloads published weights from the HuggingFace Hub; a network round trip no example can stand in for."
     ),
     "silly_kicks/tracking/_xshot_occurrence.py::compute_xshot_occurrence": (
         "The ADR-005 per-frame compute surface over a fitted model."

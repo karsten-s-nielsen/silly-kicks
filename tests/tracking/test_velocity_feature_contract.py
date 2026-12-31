@@ -22,6 +22,9 @@ VELOCITY_KEYWORDS = {"speed", "velocity", "vx", "vy", "accel"}
 _KEYWORD_ALLOWLIST: dict[str, str] = {}
 
 GUARD_NAME = "velocity_unavailable_by_design"
+#: The shared body of the xShot and xCross serve functions. A call of it counts as the guard, because its own call of
+#: the guard is asserted (test_the_shared_serve_path_calls_the_guard).
+SHARED_SERVE = ("silly_kicks.tracking._two_arm_model", "score_frames")
 
 # (module, serve-fn name, model class name, feature-constant name). The feature constant lets the
 # velocity scan read the feature names; the model class name lets the AST completeness walk recognise
@@ -77,7 +80,7 @@ def _has_velocity_feature(names) -> bool:
 
 def _guard_aliases(tree: ast.Module) -> set[str]:
     """Names the guard is bound to in a module (bare + any ``import ... as`` alias)."""
-    aliases = {GUARD_NAME}
+    aliases = {GUARD_NAME, SHARED_SERVE[1]}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             for a in node.names:
@@ -133,6 +136,11 @@ def test_velocity_feature_entry_references_guard(module, fn, model, const):
         assert fn in _NO_VELOCITY_FEATURE, (
             f"{fn}'s {const} scans velocity-free but it is not in _NO_VELOCITY_FEATURE. Enrol it."
         )
+
+
+@pytest.mark.repo_guard
+def test_the_shared_serve_path_calls_the_guard():
+    assert _serve_fn_calls_guard(*SHARED_SERVE)
 
 
 def test_no_velocity_exemption_holds():
@@ -202,14 +210,7 @@ _GUARD_EXEMPT: dict[tuple[str, str], str] = {
     ("_model_eval", "_targets_deltas"): (
         "model-agnostic GK-substitution eval probe (ADR-037), not a production serve path"
     ),
-    ("_xshot_occurrence", "_resolve_xshot_model_for_frames"): (
-        "velocity-keyed variant resolver (cat. d): returns (model, key), never extracts/predicts; the "
-        "guard lives in compute_xshot_occurrence (registry entry) which calls it"
-    ),
-    ("_xcross_attempt", "_resolve_xcross_model_for_frames"): (
-        "velocity-keyed variant resolver (cat. d): returns (model, key), never extracts/predicts; the "
-        "guard lives in compute_xcross_attempt (registry entry) which calls it"
-    ),
+    ("_two_arm_model", "score_frames"): "the shared serve body itself; test_the_shared_serve_path_calls_the_guard",
     ("_ghost_gk", "_resolve_ghost_model_for_frames"): (
         "velocity-keyed variant resolver (cat. d): returns (model, key), never extracts/predicts; the "
         "guard lives in _serve_positions_core (registry entry) which calls it"

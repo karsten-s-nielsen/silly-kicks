@@ -30,6 +30,7 @@ from silly_kicks.xtgk._resolved_geometry import (
 from silly_kicks.xtgk._retention import GkRetentionModel, RetentionModel
 from silly_kicks.xtgk._retention_features import extract_retention_features
 from silly_kicks.xtgk._retention_labels import retains
+from silly_kicks.xtgk._retention_training import gk_retention_cohort, prepare_gk_retention_training_data
 from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue, MirroredTurnoverCost, TurnoverCost
 from silly_kicks.xtgk._validate import (
     PossessionValueInputDiagnosis,
@@ -60,8 +61,10 @@ __all__ = [
     "extract_retention_features",
     "finite_coord_mask",
     "frame_present_null_pressure_count",
+    "gk_retention_cohort",
     "mirror_zone",
     "ood_rate_by_source",
+    "prepare_gk_retention_training_data",
     "retains",
     "run_deep_zone_gate",
     "run_gate_both_orientations",

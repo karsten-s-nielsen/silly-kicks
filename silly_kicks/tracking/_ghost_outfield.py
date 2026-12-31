@@ -33,9 +33,6 @@ See NOTICE for full bibliographic citations (Le et al. 2017 ghosting; DEFCON-GNN
 
 from __future__ import annotations
 
-import ast
-import hashlib
-import json
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -50,16 +47,17 @@ from silly_kicks._polygon import as_polygon
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 
-from . import _geometry as _geo
-from ._chirality import verify_chirality
+from ._ball_carrier import infer_ball_carrier
 from ._defensive_line import select_back_line_players
-from ._feature_contract import REVISION_CONTRACT_KEYS, verify_feature_contract
+from ._feature_contract import REVISION_CONTRACT_KEYS
 from ._ghost_gk import (
     GHOST_GK_CONTEXT_UNKNOWN,
     _build_phase_lookup,
     _build_score_lookup,
     _flatten_trees,
+    _GhostFiles,
     _vectorized_leaf_values,
+    subsample_frames,
 )
 from ._gk_resolve import GoalMap, resolve_defended_goals
 from ._probe_hash import canonical_frame_sha
@@ -458,6 +456,8 @@ def prepare_ghost_outfield_training_data(
     goal_map: GoalMap | None = ...,
     n_rearguard: int = ...,
     both_teams: bool = ...,
+    subsample_fps: float | None = ...,
+    carrier_params: dict | None = ...,
     return_left_out: Literal[False] = ...,
 ) -> pd.DataFrame: ...
 
@@ -473,6 +473,8 @@ def prepare_ghost_outfield_training_data(
     goal_map: GoalMap | None = ...,
     n_rearguard: int = ...,
     both_teams: bool = ...,
+    subsample_fps: float | None = ...,
+    carrier_params: dict | None = ...,
     return_left_out: Literal[True],
 ) -> tuple[pd.DataFrame, dict[str, int]]: ...
 
@@ -487,6 +489,8 @@ def prepare_ghost_outfield_training_data(
     goal_map: GoalMap | None = None,
     n_rearguard: int = 4,
     both_teams: bool = False,
+    subsample_fps: float | None = None,
+    carrier_params: dict | None = None,
     return_left_out: bool = False,
 ) -> pd.DataFrame | tuple[pd.DataFrame, dict[str, int]]:
     """The ghost-outfield model's training rows: per-(frame, team, rearguard-slot) features and targets.
@@ -503,7 +507,7 @@ def prepare_ghost_outfield_training_data(
         Tracking frames (``TRACKING_FRAMES_COLUMNS``).
     actions : pd.DataFrame or None
         SPADL actions of the same match; they give the score and phase context. ``None`` leaves that
-        context at its neutral value.
+        context at its neutral value. A time counts whatever its ``time_source`` says, as in the shipped model.
     home_team_id : int or str
         The home team; consulted only for the sign of ``score_diff`` (never for orientation).
     carrier : pd.DataFrame or None
@@ -517,6 +521,11 @@ def prepare_ghost_outfield_training_data(
         The number of deepest outfield players per team (the slots).
     both_teams : bool
         ``True`` for training (both teams per frame); ``False`` for the ball-carrier team only.
+    subsample_fps : float or None
+        Thin the frames first (:func:`subsample_frames`); ``None`` keeps all.
+    carrier_params : dict or None
+        With no ``carrier`` and no ``team_in_possession`` column, infer the carrier with these parameters of
+        ``infer_ball_carrier``, on the thinned frames. ``None`` infers none.
     return_left_out : bool
         With ``True`` the answer is ``(rows, left_out)``: the count of the rows left out because their ``score`` or
         their ``phase`` hangs on an action with no time. One warning gives the count too.
@@ -540,6 +549,11 @@ def prepare_ghost_outfield_training_data(
         )
         targets = rows[["target_x", "target_y"]]
     """
+    frames = subsample_frames(frames, subsample_fps)
+    if carrier is None and carrier_params is not None and "team_in_possession" not in frames.columns:
+        carrier = infer_ball_carrier(frames, **carrier_params)[
+            ["game_id", "period_id", "frame_id", "ball_carrier_team_id"]
+        ]
     rows = _extract_all_ghost_outfield_features(
         frames,
         actions,
@@ -689,7 +703,7 @@ def _outfield_feature_contract_block(feature_set: GhostOutfieldFeatureSet = "fai
     }
 
 
-class GhostOutfieldModel:
+class GhostOutfieldModel(_GhostFiles):
     """League-average rest-defense rearguard-positioning model (TF-60 PR5).
 
     Mirrors :class:`~silly_kicks.tracking._ghost_gk.GhostGkModel`: two
@@ -707,6 +721,8 @@ class GhostOutfieldModel:
 
     See NOTICE for full bibliographic citations.
     """
+
+    _NAME, _WEIGHTS, _VERSION, _ERROR = "ghost-outfield", "model.npz", "1.0.0", IntegrityError
 
     def __init__(
         self,
@@ -844,163 +860,11 @@ class GhostOutfieldModel:
         """
         return self.predict_mean(features)
 
-    def save(self, path: Path) -> None:
-        """Serialize to model.npz + metadata.json + SHA256SUMS (no pickle; parameters only).
+    def _chirality(self) -> dict:
+        return _outfield_chirality_block(self)
 
-        Examples
-        --------
-        Serialize a fitted model to a directory::
-
-            model.save(Path("models/ghost_outfield_v1/default"))
-        """
-        if (
-            self._tree_nodes is None
-            or self._tree_nodes_y is None
-            or self._baseline_x is None
-            or self._baseline_y is None
-        ):
-            raise RuntimeError("Model not fitted. Call .fit() first.")
-        path = Path(path)
-        path.mkdir(parents=True, exist_ok=True)
-
-        save_dict: dict[str, np.ndarray] = {
-            "n_trees": np.array([len(self._tree_nodes)]),
-            "n_trees_y": np.array([len(self._tree_nodes_y)]),
-            "baseline_x": np.array([self._baseline_x], dtype=np.float64),
-            "baseline_y": np.array([self._baseline_y], dtype=np.float64),
-        }
-        for i, nodes in enumerate(self._tree_nodes):
-            save_dict[f"tree_nodes_{i}"] = nodes.view(np.uint8)
-            save_dict[f"tree_dtype_{i}"] = np.array([str(nodes.dtype)], dtype="U2000")
-        for i, nodes in enumerate(self._tree_nodes_y):
-            save_dict[f"tree_nodes_y_{i}"] = nodes.view(np.uint8)
-            save_dict[f"tree_dtype_y_{i}"] = np.array([str(nodes.dtype)], dtype="U2000")
-        np.savez_compressed(str(path / "model.npz"), **save_dict)  # type: ignore[arg-type]
-
-        import sklearn
-
-        metadata = {
-            "feature_names": self._feature_names(),
-            "n_estimators": self._n_estimators,
-            "max_depth": self._max_depth,
-            "sklearn_version": self._sklearn_version or sklearn.__version__,
-            "training_commit": self.training_commit,
-            "training_platform": self.training_platform,
-            "corpus_provenance": self.corpus_provenance,
-            "serve_estimator": SERVED_ESTIMATOR,
-            "version": "1.0.0",
-            "stores_training_data": False,
-            "pitch_length": _geo.PITCH_LENGTH,
-            "pitch_width": _geo.PITCH_WIDTH,
-            "feature_set": self.feature_set,
-            "chirality": _outfield_chirality_block(self),
-            "feature_contract": _outfield_feature_contract_block(self.feature_set),
-        }
-        with open(path / "metadata.json", "w", newline="\n") as f:
-            json.dump(metadata, f, indent=2)
-
-        with open(path / "SHA256SUMS", "w", newline="\n") as f:
-            for fname in ["model.npz", "metadata.json"]:
-                raw = (path / fname).read_bytes()
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                f.write(f"{hashlib.sha256(raw).hexdigest()}  {fname}\n")
-
-    @classmethod
-    def load(cls, path: Path, *, legacy_override: bool = False) -> GhostOutfieldModel:
-        """Load from a local directory with SHA-256 + chirality + feature-contract verification.
-
-        Examples
-        --------
-        Load a previously saved model from disk::
-
-            model = GhostOutfieldModel.load(Path("models/ghost_outfield_v1/default"))
-        """
-        path = Path(path)
-
-        sums_path = path / "SHA256SUMS"
-        if not sums_path.exists():
-            raise IntegrityError(f"SHA256SUMS not found in {path}")
-        with open(sums_path) as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                expected_hash, fname = line.split("  ", 1)
-                raw = (path / fname).read_bytes()
-                if fname.endswith(".json"):
-                    raw = raw.replace(b"\r\n", b"\n")
-                actual_hash = hashlib.sha256(raw).hexdigest()
-                if actual_hash != expected_hash:
-                    raise IntegrityError(
-                        f"Integrity check failed for {fname}: expected {expected_hash}, got {actual_hash}"
-                    )
-
-        with open(path / "metadata.json") as f:
-            metadata = json.load(f)
-
-        recorded_estimator = metadata.get("serve_estimator", SERVED_ESTIMATOR)
-        if recorded_estimator != SERVED_ESTIMATOR:
-            raise IntegrityError(
-                f"Model metadata serve_estimator={recorded_estimator!r} != code "
-                f"SERVED_ESTIMATOR={SERVED_ESTIMATOR!r}; refusing to serve a mismatched estimator."
-            )
-
-        def _load_ensemble(data, nodes_prefix: str, dtype_prefix: str, count_key: str) -> list[np.ndarray]:
-            nodes_list = []
-            for i in range(int(data[count_key][0])):
-                raw_bytes = np.array(data[f"{nodes_prefix}{i}"])
-                dtype = np.dtype(ast.literal_eval(str(data[f"{dtype_prefix}{i}"][0])))
-                nodes_list.append(raw_bytes.view(dtype))
-            return nodes_list
-
-        with np.load(path / "model.npz", allow_pickle=False) as data:
-            tree_nodes = _load_ensemble(data, "tree_nodes_", "tree_dtype_", "n_trees")
-            tree_nodes_y = _load_ensemble(data, "tree_nodes_y_", "tree_dtype_y_", "n_trees_y")
-            baseline_x = float(data["baseline_x"][0])
-            baseline_y = float(data["baseline_y"][0])
-
-        model = cls(
-            n_estimators=metadata.get("n_estimators", 500),
-            max_depth=metadata.get("max_depth", 8),
-            feature_set=metadata.get("feature_set", "faithful"),
-        )
-        model._tree_nodes = tree_nodes
-        model._tree_nodes_y = tree_nodes_y
-        model._flat_trees = _flatten_trees(tree_nodes)
-        model._flat_trees_y = _flatten_trees(tree_nodes_y)
-        model._baseline_x = baseline_x
-        model._baseline_y = baseline_y
-        model._sklearn_version = metadata.get("sklearn_version")
-        model.training_commit = metadata.get("training_commit")
-        model.training_platform = metadata.get("training_platform")
-        model.corpus_provenance = metadata.get("corpus_provenance")
-
-        # Pitch-dimension guard (fail-closed): a dimension change skews every goal-relative feature.
-        rec_len = metadata.get("pitch_length")
-        rec_wid = metadata.get("pitch_width")
-        if rec_len is not None and (rec_len != _geo.PITCH_LENGTH or rec_wid != _geo.PITCH_WIDTH):
-            raise IntegrityError(
-                f"Pitch-dimension mismatch: model trained on {rec_len}x{rec_wid} m, library is "
-                f"{_geo.PITCH_LENGTH}x{_geo.PITCH_WIDTH} m. Goal-relative features would be skewed; "
-                "refusing to load (retrain required)."
-            )
-
-        verify_chirality(
-            _outfield_chirality_block(model),
-            metadata.get("chirality"),
-            legacy_override=legacy_override,
-            model_name="ghost-outfield",
-            error_cls=IntegrityError,
-        )
-        verify_feature_contract(
-            _outfield_feature_contract_block(model.feature_set),
-            metadata.get("feature_contract"),
-            legacy_override=legacy_override,
-            model_name="ghost-outfield",
-            error_cls=IntegrityError,
-        )
-        return model
+    def _contract(self) -> dict:
+        return _outfield_feature_contract_block(self.feature_set)
 
     @classmethod
     def from_variant(

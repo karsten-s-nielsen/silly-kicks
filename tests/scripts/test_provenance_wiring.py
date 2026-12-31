@@ -346,9 +346,12 @@ _WRITE_CALLS = frozenset(
 def _declares_an_out_flag(tree: ast.AST) -> bool:
     """Any `--*out*` flag, not just an `--out` prefix.
 
-    Measured: the prefix rule missed `--report-out` (calibrate_xt_bandwidth) and `--output-dir`.
+    Measured: the prefix rule missed `--report-out` (calibrate_xt_bandwidth) and `--output-dir`. The
+    TF-58 drivers get theirs from `_coordination_corpus.add_common_args`.
     """
-    return any(s.startswith("--") and "out" in s for s in string_literals(tree))
+    return "add_common_args" in called_names(tree) or any(
+        s.startswith("--") and "out" in s for s in string_literals(tree)
+    )
 
 
 def _writes_a_document(tree: ast.AST) -> bool:
@@ -614,6 +617,7 @@ def test_the_guard_precedes_the_corpus_walk_within_main(name):
         _calls_in(main_fn, "load_matches")
         + _calls_in(main_fn, "load_statsbomb_matches")
         + _calls_in(main_fn, "for_each")
+        + _calls_in(main_fn, "run_pass")
     )
     if not walk:
         pytest.skip("corpus walk is delegated out of main(); the entry-point gate covers it")

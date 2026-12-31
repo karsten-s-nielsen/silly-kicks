@@ -338,6 +338,7 @@ __all__ = [
     "snapshot_to_tracking_frames",
     "space_creation_xfns",
     "structural_pass_xfns",
+    "subsample_frames",
     "subsample_negatives",
     "sync_score",
     "team_shape_xfns",
@@ -427,6 +428,7 @@ from ._ghost_gk import (
     keeper_detection_mask,
     prepare_ghost_gk_training_data,
     serve_ghost_gk_positions,
+    subsample_frames,
 )
 from ._ghost_outfield import (
     GHOST_OUTFIELD_SOURCE_VALUES,

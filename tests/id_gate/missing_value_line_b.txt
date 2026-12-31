@@ -11,6 +11,7 @@ silly_kicks.coordination._windows.possession_windows_from_actions	actions	time_s
 silly_kicks.coordination._windows.possession_windows_from_actions	frames	time_seconds	third	keeps whole	ADR-141, Part 1 (1a): a frame row with no place is as absent, so the windows are bounded by the other frames' values (line E). The output equals the output with R absent.
 silly_kicks.corners._identify.identify_corners	gi	period_id	third	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).
 silly_kicks.corners._keeper.add_corner_gk	actions	period_id	third	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).
+silly_kicks.corners._training.prepare_corner_routine_training_data	actions	time_seconds	third	keeps whole	The number of a corner in its game hangs on the time of R. The rows are the places of the other corner.
 silly_kicks.gkdv._engine.build_ghost_frames	carrier	period_id	third	keeps whole	No frame row of the sample has no period, so no rule is built (0 of 97,524,082).
 silly_kicks.positioning._compute.compute_positioning_gap	frames	period_id	third	keeps whole	No frame row of the sample has no period, so no rule is built (0 of 97,524,082).
 silly_kicks.positioning._objectives.DasObjective.score	frame	period_id	third	keeps whole	No frame row of the sample has no period, so no rule is built (0 of 97,524,082).
@@ -44,6 +45,7 @@ silly_kicks.tracking._ghost_gk.compute_ghost_gk	carrier	period_id	third	keeps wh
 silly_kicks.tracking._ghost_gk.serve_ghost_gk_positions	actions	period_id	goal	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).
 silly_kicks.tracking._ghost_gk.serve_ghost_gk_positions	carrier	period_id	third	keeps whole	No frame row of the sample has no period, so no rule is built (0 of 97,524,082).
 silly_kicks.tracking._ghost_gk.serve_ghost_gk_positions	frames	period_id	third	keeps whole	No frame row of the sample has no period, so no rule is built (0 of 97,524,082).
+silly_kicks.tracking._ghost_gk.subsample_frames	frames	period_id	third	keeps	The frames with no period are thinned as one more period, so no frame is lost without a word. No frame row of the sample has no period (0 of 97,524,082).
 silly_kicks.tracking._ghost_outfield.prepare_ghost_outfield_training_data	actions	period_id	goal	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).
 silly_kicks.tracking._ghost_outfield.prepare_ghost_outfield_training_data	actions	time_seconds	goal	keeps whole	A sample whose score hangs on the time of R is left out and counted, so the later samples move up. The test reads no identity of R in this output and compares by row position. Each sample that stays is the same at each place of R (tests/invariants/test_action_with_no_time.py).
 silly_kicks.tracking._ghost_outfield.serve_ghost_outfield_positions	actions	period_id	goal	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).
@@ -79,3 +81,4 @@ silly_kicks.tracking.utils.link_actions_to_frames_elastic	frames	time_seconds	th
 silly_kicks.tracking.utils.validate_time_base	actions	period_id	goal	one completion	One completion: in another period R is an action of a period with no frames, and validate_time_base refuses that complete input by its own check.
 silly_kicks.tracking.utils.validate_time_base	actions	period_id	third	one completion	One completion: in another period R is an action of a period with no frames, and validate_time_base refuses that complete input by its own check.
 silly_kicks.tracking.utils.validate_time_base	frames	time_seconds	third	keeps whole	ADR-141, Part 1 (1a): a frame row with no place is as absent, so the windows are bounded by the other frames' values (line E). The output equals the output with R absent.
+silly_kicks.xg._features.prepare_xg_training_data	actions	period_id	goal	keeps whole	No action of the sample has no period, so no rule is built (0 of 193,017).

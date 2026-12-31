@@ -54,7 +54,6 @@ _REASONS: dict[str, str] = {
         "a research, calibration or measurement driver outside the training layer "
         "(spec 4.3, Q1 (a); no port in cycle 3a)"
     ),
-    "PUBLISH": "a model publish script outside the training layer (spec 4.3, Q1 (a); no port in cycle 3a)",
     "CONTRACT": (
         "an input-contract record (declare_inputs): its strings name the modules that an artifact's numbers depend "
         "on, and nothing imports them (spec 4.3, Q8 (a))"
@@ -67,7 +66,7 @@ _REASONS: dict[str, str] = {
 }
 
 #: The declared (file, qualified name) pairs of the end state of cycle 3a: a file line with its reason key, then one
-#: indented line per private name that the file imports or names in a string. 259 pairs in 57 files.
+#: indented line per private name that the file imports or names in a string. 249 pairs in 53 files.
 _DECLARED_TABLE = """
 scripts/_coordination_corpus.py D1
     silly_kicks.coordination._compute._result_from_signals
@@ -242,20 +241,6 @@ scripts/measure_rc4_orientation.py RESEARCH
 scripts/profile_ac1_hotpaths.py RESEARCH
     silly_kicks.tracking._ghost_gk.GHOST_GK_FEATURE_NAMES
     silly_kicks.tracking._ghost_gk.GhostGkModel
-scripts/publish_ghost_gk.py PUBLISH
-    silly_kicks.tracking._ghost_gk.GHOST_GK_FEATURE_NAMES
-    silly_kicks.tracking._ghost_gk.GhostGkModel
-scripts/publish_ghost_outfield.py PUBLISH
-    silly_kicks.tracking._ghost_outfield.GHOST_OUTFIELD_FEATURE_NAMES
-    silly_kicks.tracking._ghost_outfield.GhostOutfieldModel
-scripts/publish_xcross_attempt.py PUBLISH
-    silly_kicks.tracking._xcross_attempt.XCROSS_FEATURE_NAMES_FAITHFUL
-    silly_kicks.tracking._xcross_attempt.XCROSS_FEATURE_NAMES_POSITION_ONLY
-    silly_kicks.tracking._xcross_attempt.XCrossAttemptModel
-scripts/publish_xshot_occurrence.py PUBLISH
-    silly_kicks.tracking._xshot_occurrence.XSHOT_FEATURE_NAMES_FAITHFUL
-    silly_kicks.tracking._xshot_occurrence.XSHOT_FEATURE_NAMES_POSITION_ONLY
-    silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel
 scripts/run_signoff_power.py RESEARCH
     silly_kicks._group_metrics.icc_power_curve
     silly_kicks.causal._confounders.join_layer2_confounders
@@ -404,7 +389,7 @@ def _parse(table: str) -> dict[tuple[str, str], str]:
 
 DECLARED: dict[tuple[str, str], str] = _parse(_DECLARED_TABLE)
 #: The size of ``DECLARED``. A change that removes a pair lowers it in the same diff, so a pair can never come back.
-DECLARED_CEILING = 259
+DECLARED_CEILING = 249
 
 
 # --------------------------------------------------------------------------- the reader
