@@ -42,12 +42,12 @@ def test_a_frame_with_an_estimated_keeper_is_scored_with_the_mark_of_each_keeper
     base = in_domain_frames()
     base["source_provider"] = provider
     base["visibility"] = True
-    cf_seen, prov_seen, rep_seen = build_ghost_frames(base, model=model, home_team_id=1)
+    cf_seen, prov_seen, rep_seen = build_ghost_frames(base, model=model, home_team_id="1")
     assert rep_seen.n_frames_scored == 1, rep_seen.drop_reasons
 
     changed = base.copy()
     changed.loc[_keeper_mask(changed, estimated), "visibility"] = False
-    cf, prov, rep = build_ghost_frames(changed, model=model, home_team_id=1)
+    cf, prov, rep = build_ghost_frames(changed, model=model, home_team_id="1")
     assert rep.n_frames_scored == 1 and rep.drop_reasons == {}
     pd.testing.assert_frame_equal(cf.drop(columns="visibility"), cf_seen.drop(columns="visibility"))
     pd.testing.assert_frame_equal(prov.drop(columns=_MARK), prov_seen.drop(columns=_MARK))
@@ -70,7 +70,7 @@ def test_a_keeper_with_no_place_has_no_mark(provider, player, reason):
     carrier = infer_ball_carrier(both)  # from the full frames: with a keeper gone the engine infers none
     keeper = _keeper_mask(both, player) & both["frame_id"].eq(1).to_numpy()
     both.loc[keeper, ["x", "y"]], both.loc[keeper, "visibility"] = np.nan, False
-    _cf, prov, _rep = build_ghost_frames(both, model=_fitted_model()[0], home_team_id=1, carrier=carrier)
+    _cf, prov, _rep = build_ghost_frames(both, model=_fitted_model()[0], home_team_id="1", carrier=carrier)
     first = prov[prov["frame_id"].eq(1)]
     if reason is None:
         assert first.set_index("player_id")[_MARK].isna().to_dict() == {"p1": False, "a1": True}
@@ -96,7 +96,7 @@ def test_the_options_of_an_estimated_keeper_come_with_the_mark(provider):
             f,
             xpass=_FakeXPass(),
             params=GkDecisionParams(),
-            keeper_ids=[99],
+            keeper_ids=["99"],
             frame_convention="per_action_ltr",
         )
         return os_.option_rows(), os_.drop_counts()

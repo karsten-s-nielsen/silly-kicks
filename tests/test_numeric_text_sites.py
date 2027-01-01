@@ -286,8 +286,8 @@ def test_causal_treatment_reads_the_actions_of_a_text_period() -> None:
 
     frames = spell(5, 10.0, 10.4)
     acts = actions([[1, 0, 1, 5, 10.3, spadlconfig.actiontype_id["cross"], 1, 20, 8, 14, 6]])  # a cross in the spell
-    ref = O.build_opportunities(frames, acts, home_team_id=5, model_metadata=META)
-    got = O.build_opportunities(frames, _as_text(acts, "period_id"), home_team_id=5, model_metadata=META)
+    ref = O.build_opportunities(frames, acts, home_team_id="5", model_metadata=META)
+    got = O.build_opportunities(frames, _as_text(acts, "period_id"), home_team_id="5", model_metadata=META)
     assert int(ref["Z"].iloc[0]) == 1
     pdt.assert_frame_equal(got, ref)
 
@@ -298,8 +298,8 @@ def test_causal_outcome_reads_the_actions_of_a_text_period() -> None:
 
     frames = spell(5, 10.0, 10.4)
     acts = actions([[1, 0, 1, 5, 11.0, _SHOT, 1, 14, 6, 0, 34]])  # no cross; a shot after the entry
-    ref = O.build_opportunities(frames, acts, home_team_id=5, model_metadata=META)
-    got = O.build_opportunities(frames, _as_text(acts, "period_id"), home_team_id=5, model_metadata=META)
+    ref = O.build_opportunities(frames, acts, home_team_id="5", model_metadata=META)
+    got = O.build_opportunities(frames, _as_text(acts, "period_id"), home_team_id="5", model_metadata=META)
     assert int(ref["Z"].iloc[0]) == 0 and int(ref["Y"].iloc[0]) == 1
     pdt.assert_frame_equal(got, ref)
 

@@ -14,7 +14,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import (
     GoalEndUnresolvedError,
     compute_gk_influence,
@@ -59,7 +58,7 @@ def _resolve_a_keeper_id(frame_rows, team_id):
     """
     if "is_goalkeeper" not in frame_rows.columns:
         return None
-    mask = ids_match(frame_rows["team_id"], team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
+    mask = (frame_rows["team_id"] == team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
     ids = frame_rows.loc[mask, "player_id"].dropna().unique()
     return ids[0] if len(ids) == 1 else None
 
@@ -82,10 +81,7 @@ def _gk_share_in_zone(surface, gk_id, team_id, lo, hi):
     if surface.per_player_influence is None or surface.player_ids is None or surface.player_team_ids is None:
         return _NAN
     gk_surface = surface.player_surface(gk_id)  # (ny, nx)
-    # ADR-019: team_id is ACTION-sourced (ctx.team_id) while player_team_ids is FRAME-sourced -> a
-    # CROSS-source compare (the numeric-actions x string-frames case the id-dtype gate tests). Route
-    # via ids_match (unlike _gk_influence.py:396, whose scalar is drawn from the frame's own gk_row).
-    team_mask = ids_match(surface.player_team_ids, team_id).to_numpy()
+    team_mask = pd.Series(surface.player_team_ids) == team_id
     team_surface = surface.per_player_influence[np.flatnonzero(team_mask)].sum(axis=0)
     safe = np.where(team_surface < 1e-8, np.inf, team_surface)
     share = np.where(team_surface < 1e-8, 0.0, gk_surface / safe)  # (ny, nx)
@@ -159,7 +155,7 @@ def layer2_metrics(frame_rows, ctx, *, xt, goal_map, params, pitch_control_cache
                 if a_keeper_pos is not None
                 else _NAN
             )
-            frame_no_gk = frame[~(ids_match(frame["player_id"], a_keeper) & ids_match(frame["team_id"], ctx.team_id))]
+            frame_no_gk = frame[~((frame["player_id"] == a_keeper) & (frame["team_id"] == ctx.team_id))]
             out[RD_DANGER_BEHIND_LINE] = compute_threat_pc(
                 frame_no_gk, attacking_team_id=ctx.opponent_id, xt=xt, goal_map=goal_map, field_weight=w
             )
@@ -210,7 +206,7 @@ def batch_threat_values(prepared, *, xt, goal_map, params):
             gk_idx = len(items)
             items.append((frame, ctx.opponent_id, goal_map, w))
         # The GK-blind leg removes the keeper by the id alone, so it is keeper-blind also with no place of them.
-        frame_no_gk = frame[~(ids_match(frame["player_id"], a_keeper) & ids_match(frame["team_id"], ctx.team_id))]
+        frame_no_gk = frame[~((frame["player_id"] == a_keeper) & (frame["team_id"] == ctx.team_id))]
         blind_idx = len(items)
         items.append((frame_no_gk, ctx.opponent_id, goal_map, w))
         plan.append((gk_idx, blind_idx))

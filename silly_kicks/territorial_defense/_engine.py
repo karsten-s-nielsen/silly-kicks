@@ -17,10 +17,10 @@ from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import frame_is_incomplete as tracking_frame_is_incomplete
 from silly_kicks._visible_area import polygons_by_action_row
-from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import action_ltr_goal_map as action_ltr_goal_map
 from silly_kicks.tracking import region_observed_fraction
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._config import _DEFAULT_PARAMS, TerritorialDefenseParams
 from ._report import TerritorialDefenseReport
@@ -73,7 +73,7 @@ def frame_is_incomplete(frame: pd.DataFrame, *, method: str) -> bool:
 
 def _defender_count(frame: pd.DataFrame, defending_team_id) -> int:
     is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
-    on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
+    on_def = (frame["team_id"] == defending_team_id).to_numpy()
     return int((on_def & ~is_ball).sum())
 
 
@@ -112,21 +112,20 @@ def select_arm_a_domain(actions: pd.DataFrame, *, params: TerritorialDefensePara
     attacking_team_id`` (``frame_id`` of the actions, or ``action_id`` where they have none;
     ``attacking_team_id`` = the OTHER of the match's two teams, ``pd.NA`` if not exactly two are present).
     """
+    actions = require_typed_ids("select_arm_a_domain", actions)
     mask = actions["type_id"].isin(list(params.defensive_action_type_ids))
     dom = actions.loc[mask, ["game_id", "period_id", "action_id", "team_id", "player_id"]].copy()
     dom = dom.rename(columns={"team_id": "defending_team_id", "player_id": "defender_id"})
     dom["frame_id"] = actions.get("frame_id", actions["action_id"])[mask]
     # attacking_team_id = the OTHER of the match's two teams, resolved PER GAME. A multi-match batch
     # spans >2 teams, so a global unique() would yield NA for every row and Arm A would silently score
-    # nothing (Arm B is already per-game). NA when a game lacks exactly two teams. Keys canonical (ADR-019).
+    # nothing (Arm B is already per-game). NA when a game lacks exactly two teams.
     pairs: dict = {}
-    for gid, grp in actions.groupby(actions["game_id"].map(canonical_id), sort=False):
+    for gid, grp in actions.groupby("game_id", sort=False):
         gt = list(pd.unique(grp["team_id"].dropna()))
-        pairs[gid] = {canonical_id(gt[0]): gt[1], canonical_id(gt[1]): gt[0]} if len(gt) == 2 else {}
-    dom["attacking_team_id"] = [
-        pairs.get(canonical_id(g), {}).get(canonical_id(d), pd.NA)
-        for g, d in zip(dom["game_id"], dom["defending_team_id"], strict=False)
-    ]
+        pairs[gid] = {gt[0]: gt[1], gt[1]: gt[0]} if len(gt) == 2 else {}
+    opponents = [pairs.get(g, {}).get(d, pd.NA) for g, d in zip(dom["game_id"], dom["defending_team_id"], strict=False)]
+    dom["attacking_team_id"] = pd.Series(opponents, index=dom.index, dtype=object)  # text, also with no row
     return dom.reset_index(drop=True)
 
 
@@ -191,6 +190,7 @@ def classify_arm_a_domain(
     ``group_rows(frames, _FRAME_KEYS)`` (the ``links=`` pre-build-and-thread idiom); built locally when
     ``None``.
     """
+    domain, frames, visible_area = require_typed_ids("classify_arm_a_domain", domain, frames, visible_area)
     if groups is None:
         groups = group_rows(frames, _FRAME_KEYS)
     polygons = polygons_by_action_row(domain, visible_area)  # the ONE visible-area join, by row (W9.4)

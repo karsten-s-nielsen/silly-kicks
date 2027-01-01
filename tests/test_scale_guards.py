@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests._perf_structural import assert_subquadratic_growth, call_counter, rows_scanned_counter
 
 
@@ -590,7 +591,7 @@ def test_build_opportunities_is_subquadratic():
         times = [round(10.0 + i * 0.04, 2) for i in range(n)]
         f = _frames({t: 5 for t in times}, {t: WIDE for t in times})
         with rows_scanned_counter() as c:
-            O.build_opportunities(f, actions([]), home_team_id=5, model_metadata=META)
+            O.build_opportunities(f, actions([]), home_team_id="5", model_metadata=META)
         return c["n"]
 
     assert_subquadratic_growth(measure, sizes=(128, 256, 512), label="build_opportunities")
@@ -845,7 +846,7 @@ def test_paired_vector_controls_is_subquadratic():
     from silly_kicks.gkdv._probe import paired_vector_controls
 
     def measure(n):
-        frames, targets = _paired_vector_controls_input(n)
+        frames, targets = map(to_typed_ids, _paired_vector_controls_input(n))
         with rows_scanned_counter() as c:
             paired_vector_controls(frames, targets, r=1, rng=np.random.default_rng(0))
         return c["n"]
@@ -1164,7 +1165,7 @@ def _coord_multi_game_frames(n_games: int):
     parts = []
     for gi in range(n_games):
         g = make_coordination_match(seconds=2.0, hz=10.0, n_outfield=4, seed=58 + gi).copy()
-        g["game_id"] = gi + 1
+        g["game_id"] = str(gi + 1)
         g["frame_id"] = g["frame_id"] + gi * 100_000
         parts.append(g)
     return pd.concat(parts, ignore_index=True)
@@ -1781,7 +1782,7 @@ def _reader_loops():
             for dt, ball in ((0.0, CF.WIDE), (0.2, CF.WIDE), (0.4, CF.CENTRAL)):
                 t = round(10.0 + 5.0 * k + dt, 3)
                 poss[t], xy[t] = 5, ball
-        return len(build_opportunities(CF.frames(poss, xy), CF.actions([]), home_team_id=5, model_metadata=CF.META))
+        return len(build_opportunities(CF.frames(poss, xy), CF.actions([]), home_team_id="5", model_metadata=CF.META))
 
     def restart_periods(n):  # n periods of one game, each with a 30 s dead span before a throw-in
         rows = [(p, t, ty, "success") for p in range(1, n + 1) for t, ty in ((10.0, "pass"), (40.0, "throw_in"))]
@@ -1830,7 +1831,7 @@ def _reader_loops():
 
         one = make_coordination_match(seconds=20.0, hz=10.0)
         frames = pd.concat(
-            [one.assign(game_id=g + 1, frame_id=one["frame_id"] + g * 100_000) for g in range(n)], ignore_index=True
+            [one.assign(game_id=str(g), frame_id=one["frame_id"] + g * 100_000) for g in range(n)], ignore_index=True
         )
         return len(possession_windows_from_frames(frames))
 

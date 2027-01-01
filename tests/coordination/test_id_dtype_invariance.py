@@ -1,9 +1,4 @@
-"""TF-58 Task 18: coordination output is invariant to team/player/game id dtype (ADR-019).
-
-int, ``string`` and ``category`` ids must yield identical metric columns; key columns must be equal after
-``canonical_id_series`` normalisation. Guards that the package routes every id through ``id_compat`` and never
-compares raw ``==`` or joins unaligned id keys (spec §7.11).
-"""
+"""TF-58 Task 18: text ids and a category of the same texts give identical metric columns and equal keys (ADR-155)."""
 
 from __future__ import annotations
 
@@ -37,11 +32,11 @@ _TABLES = [
 _KEY_ID_COLS = {"game_id", "team_id", "player_id", "team_a_id", "team_b_id", "player_a_id", "player_b_id"}
 
 
-def _cast_ids(df: pd.DataFrame, dtype: str) -> pd.DataFrame:
+def _as_category(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     for c in _ID_COLS:
         if c in out.columns:
-            out[c] = out[c].astype(dtype)  # type: ignore[arg-type]  # "string"/"category" are valid pandas dtypes
+            out[c] = out[c].astype("category")
     return out
 
 
@@ -55,22 +50,20 @@ def _canon_sort(df: pd.DataFrame, keys) -> pd.DataFrame:
     return g.sort_values(list(keys)).reset_index(drop=True)
 
 
-def _run(dtype: str | None):
+def _run(*, category: bool):
     f = make_coordination_match(seconds=150.0, hz=10.0, provider="sportec")
     a = make_coordination_actions(f)
-    if dtype is not None:
-        f, a = _cast_ids(f, dtype), _cast_ids(a, dtype)
+    if category:
+        f, a = _as_category(f), _as_category(a)
     return compute_team_coordination(f, actions=a, params=_FAST)
 
 
-@pytest.mark.parametrize("dtype", ["string", "category"])
-def test_metric_columns_and_keys_invariant_to_id_dtype(dtype):
-    base = _run(None)
-    other = _run(dtype)
+def test_metric_columns_and_keys_are_the_same_for_a_category():
+    base, other = _run(category=False), _run(category=True)
     for attr, keys, metrics in _TABLES:
         b = _canon_sort(getattr(base, attr), keys)
         o = _canon_sort(getattr(other, attr), keys)
-        assert len(b) == len(o), f"{attr}: row count changed under {dtype} ids ({len(b)} vs {len(o)})"
+        assert len(b) == len(o), f"{attr}: row count changed ({len(b)} vs {len(o)})"
         # keys equal after canonicalisation
         pd.testing.assert_frame_equal(b[list(keys)], o[list(keys)], obj=f"{attr}.keys")
         # metric columns identical in value (dtype of the column itself is not asserted)

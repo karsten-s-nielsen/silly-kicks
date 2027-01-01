@@ -31,7 +31,6 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import resolve_defended_goals
 
 from ._compute import compute_positioning_gap
@@ -81,7 +80,7 @@ def optimizer_stability_verdict(
 
     Examples
     --------
-    >>> # v = optimizer_stability_verdict(frame, movable=[10, 11], objective=obj, constraints=cs)
+    >>> # v = optimizer_stability_verdict(frame, movable=["10", "11"], objective=obj, constraints=cs)
     """
     seeds = tuple(int(s) for s in seeds)
     gaps: list[float] = []
@@ -214,10 +213,10 @@ def _worst_attacker_exposure(frame: pd.DataFrame, *, xt, goal_map, attacking_tea
     threat = ThreatObjective(xt=xt, goal_map=goal_map, attacking_team_id=attacking_team_id)
     total = threat.score(frame)
     nonball = frame[~_flag(frame["is_ball"])]
-    attackers = nonball.loc[ids_match(nonball["team_id"], attacking_team_id), "player_id"].dropna()
+    attackers = nonball["player_id"][nonball["team_id"] == attacking_team_id].dropna()
     if len(attackers) == 0:
         return float("nan")
-    marginals = [total - float(threat.score(frame[~ids_match(frame["player_id"], pid)])) for pid in attackers]
+    marginals = [total - float(threat.score(frame[frame["player_id"] != pid])) for pid in attackers]
     return float(max(marginals)) if marginals else float("nan")
 
 
@@ -241,7 +240,7 @@ def averaging_artifact_demo(
 
     Examples
     --------
-    >>> # demo = averaging_artifact_demo(frame, xt=xt, attacking_team_id=2, movable=[10, 11])
+    >>> # demo = averaging_artifact_demo(frame, xt=xt, attacking_team_id="2", movable=["10", "11"])
     """
     goal_map = resolve_defended_goals(frame)
     threat = ThreatObjective(xt=xt, goal_map=goal_map, attacking_team_id=attacking_team_id)

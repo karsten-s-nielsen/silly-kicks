@@ -1,6 +1,7 @@
 """compute_rest_defense / summarize_rest_defense (TF-60, ADR-080)."""
 
 import pandas as pd
+import pytest
 
 from silly_kicks.restdefense import (
     RD_LAYER1_COLUMNS,
@@ -11,6 +12,7 @@ from silly_kicks.restdefense import (
 from silly_kicks.restdefense._columns import RD_GEOMETRY_SOURCE, RD_SAMPLE_KEYS
 from silly_kicks.restdefense._compute import compute_rest_defense, summarize_rest_defense
 from silly_kicks.tracking import resolve_defended_goals
+from silly_kicks.typed_ids import require_typed_ids
 from tests.restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
 
 
@@ -109,7 +111,7 @@ def test_unresolvable_goal_yields_unresolved_nan_row_not_crash():
     actions, frames = make_rest_defense_fixture()
     # a GoalMap that cannot resolve this game's ends (built from a different game_id)
     other = frames.copy()
-    other["game_id"] = 999
+    other["game_id"] = "999"
     bad_gm = resolve_defended_goals(other)
     samples, report = compute_rest_defense(actions, frames, goal_map=bad_gm)
     assert (samples[RD_GEOMETRY_SOURCE] == "unresolved").all()
@@ -130,10 +132,19 @@ def test_summarize_possession_and_match():
     assert "n_samples" in per_poss.columns
     # one row per (team, game): team1 (a0,a1) and team2 (a2)
     assert len(per_match) == 2
-    assert set(per_match["team_id"]) == {1, 2}
+    assert set(per_match["team_id"]) == {"1", "2"}
     # mean numerical superiority for team1 = mean(a0=4, a1=2) = 3.0
-    t1 = per_match[per_match["team_id"] == 1].iloc[0]
+    t1 = per_match[per_match["team_id"] == "1"].iloc[0]
     assert t1["rd_num_superiority"] == 3.0
+
+
+@pytest.mark.parametrize("column", ["game_id", "team_id"])
+def test_a_summary_with_no_id_in_a_column_is_in_the_one_id_form(column):
+    actions, frames = make_rest_defense_fixture()
+    samples, _ = compute_rest_defense(actions, frames)
+    got = summarize_rest_defense(samples.assign(**{column: None}), by="match")
+    assert len(got) and got[column].isna().all()
+    require_typed_ids("the summary goes back in", got)
 
 
 def test_a_sample_that_can_be_a_loss_is_counted_apart():
@@ -144,8 +155,8 @@ def test_a_sample_that_can_be_a_loss_is_counted_apart():
     got = summarize_rest_defense(samples, by="match").set_index("team_id")
     assert got.columns[-1] == "n_losses_open"
     assert got[["n_losses", "n_losses_open"]].to_dict("index") == {
-        1: {"n_losses": 2, "n_losses_open": 1},
-        2: {"n_losses": 0, "n_losses_open": 0},
+        "1": {"n_losses": 2, "n_losses_open": 1},
+        "2": {"n_losses": 0, "n_losses_open": 0},
     }
 
 
@@ -156,7 +167,7 @@ def test_rd_width_is_rearguard_lateral_not_whole_team():
     from silly_kicks.tracking import compute_team_shape
 
     actions, frames = make_rest_defense_fixture()
-    ts = compute_team_shape(frames, team_id=1)
+    ts = compute_team_shape(frames, team_id="1")
     whole_team_width = ts[ts["frame_id"] == 100]["team_width"].iloc[0]
     samples, _ = compute_rest_defense(actions, frames)
     a0 = samples[samples["action_id"] == 0].iloc[0]
@@ -168,10 +179,10 @@ def test_guessed_goal_end_is_labeled_guessed_not_resolved():
     """IMPL-02: a GoalMap end resolvable only via allow_guess (a keeper-less team, outfield-mean
     fallback) is labelled 'guessed', not 'resolved' -- an honest distinction on FOV-cropped SB360."""
     actions, frames = make_rest_defense_fixture()
-    no_gk = frames[~((frames["team_id"] == 1) & frames["is_goalkeeper"])].reset_index(drop=True)
+    no_gk = frames[~((frames["team_id"] == "1") & frames["is_goalkeeper"])].reset_index(drop=True)
     samples, _ = compute_rest_defense(actions, no_gk)
-    t1 = samples[(samples["team_id"] == 1) & (samples["rd_geometry_source"] != "unresolved")]
-    t2 = samples[samples["team_id"] == 2]
+    t1 = samples[(samples["team_id"] == "1") & (samples["rd_geometry_source"] != "unresolved")]
+    t2 = samples[samples["team_id"] == "2"]
     assert len(t1) >= 1 and (t1["rd_geometry_source"] == "guessed").all()  # keeper-less -> guessed
     assert len(t2) >= 1 and (t2["rd_geometry_source"] == "resolved").all()  # keeps its keeper
 
@@ -181,8 +192,8 @@ def test_num_superiority_na_on_non_two_team_game():
     scored rows (never a silent A-count); the opponent-free metrics still compute."""
     actions, frames = make_rest_defense_fixture()
     extra = frames.iloc[[0]].copy()
-    extra["team_id"] = pd.array([3], dtype="Int64")
-    extra["player_id"] = pd.array([301], dtype="Int64")
+    extra["team_id"] = "3"
+    extra["player_id"] = "301"
     extra["x"] = 50.0
     extra["is_goalkeeper"] = False
     frames3 = pd.concat([frames, extra], ignore_index=True)
@@ -215,7 +226,7 @@ def _marked_samples(marks):
     actions, frames = make_rest_defense_fixture()
     samples, _ = compute_rest_defense(actions, frames, xt=make_fitted_xt())
     samples = samples[samples[RD_GEOMETRY_SOURCE] == "resolved"].reset_index(drop=True)
-    assert samples["team_id"].tolist() == [1, 1, 2]
+    assert samples["team_id"].tolist() == ["1", "1", "2"]
     of_samples, of_arm = (pd.array(list(m), dtype="boolean") for m in zip(*marks, strict=True))
     return samples.assign(rd_gk_reads_estimate=of_samples, rd_gk_deter_reads_estimate=of_arm)
 
@@ -223,7 +234,7 @@ def _marked_samples(marks):
 def test_the_share_counts_a_sample_where_one_of_the_two_marks_is_true():
     samples = _marked_samples([(False, True), (False, False), (pd.NA, pd.NA)])
     out = summarize_rest_defense(samples, by="match").set_index("team_id")["keeper_estimated_share"]
-    assert out.dtype == "float64" and out[1] == 0.5 and pd.isna(out[2])
+    assert out.dtype == "float64" and out["1"] == 0.5 and pd.isna(out["2"])
     one = samples.drop(columns="rd_gk_deter_reads_estimate").assign(
         rd_gk_reads_estimate=pd.array([True, pd.NA, False], dtype="boolean")
     )

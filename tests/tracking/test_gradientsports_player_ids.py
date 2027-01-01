@@ -54,13 +54,13 @@ class TestHappyPath:
         frames = _jersey_frames()
         out, report = add_gradientsports_player_ids(frames, _roster(), home_team_id=HOME, away_team_id=AWAY)
 
-        assert str(out["player_id"].dtype) == "Int64"
-        assert str(out["team_id"].dtype) == "Int64"
+        assert out["player_id"].dtype == object
+        assert out["team_id"].dtype == object
         assert out["is_goalkeeper"].dtype == bool
         # home #8 -> 8342, home #1 -> 8326, away #10 -> 940, away #1 -> 12, ball -> NA
-        assert out.loc[0, "player_id"] == 8342 and out.loc[0, "team_id"] == HOME
-        assert out.loc[1, "player_id"] == 8326 and bool(out.loc[1, "is_goalkeeper"]) is True
-        assert out.loc[2, "player_id"] == 940 and out.loc[2, "team_id"] == AWAY
+        assert out.loc[0, "player_id"] == "8342" and out.loc[0, "team_id"] == str(HOME)
+        assert out.loc[1, "player_id"] == "8326" and bool(out.loc[1, "is_goalkeeper"]) is True
+        assert out.loc[2, "player_id"] == "940" and out.loc[2, "team_id"] == str(AWAY)
         assert pd.isna(out.loc[4, "player_id"]) and pd.isna(out.loc[4, "team_id"])
         assert bool(out.loc[0, "is_goalkeeper"]) is False
         assert isinstance(report, GradientsportsRosterReport)
@@ -104,7 +104,7 @@ class TestRowAlignment:
                 assert pd.isna(out.loc[i, "player_id"])
                 continue
             want = expected[(out.loc[i, "team_side"], out.loc[i, "jersey_number"])]  # type: ignore[index]
-            assert out.loc[i, "player_id"] == want, f"row {i} misaligned"
+            assert out.loc[i, "player_id"] == str(want), f"row {i} misaligned"
 
 
 class TestKeyNormalization:
@@ -116,8 +116,8 @@ class TestKeyNormalization:
         roster["shirt_number"] = ["08", "1", 10, " 1 "]  # mixed str/int/padded/space
         frames.loc[0, "jersey_number"] = " 8 "
         out, _ = add_gradientsports_player_ids(frames, roster, home_team_id=HOME, away_team_id=AWAY)
-        assert out.loc[2, "player_id"] == 940  # away "10" matches int-typed roster 10 -> "10"
-        assert out.loc[3, "player_id"] == 12  # away "1" matches whitespace roster " 1 " -> "1"
+        assert out.loc[2, "player_id"] == "940"  # away "10" matches int-typed roster 10 -> "10"
+        assert out.loc[3, "player_id"] == "12"  # away "1" matches whitespace roster " 1 " -> "1"
 
 
 class TestRosterUniqueness:
@@ -133,7 +133,7 @@ class TestRosterUniqueness:
             out, report = add_gradientsports_player_ids(frames, roster, home_team_id=HOME, away_team_id=AWAY)
         assert len(out) == len(frames)  # no left-join explosion
         assert report.n_duplicate_roster_keys == 1
-        assert out.loc[0, "player_id"] == 8342  # keep="first" -> original, not 9999
+        assert out.loc[0, "player_id"] == "8342"  # keep="first" -> original, not 9999
 
 
 class TestGoalkeeper:
@@ -159,7 +159,7 @@ class TestUnmatchedAndDegenerate:
         frames.loc[0, "jersey_number"] = "99"  # no roster entry
         out, report = add_gradientsports_player_ids(frames, _roster(), home_team_id=HOME, away_team_id=AWAY)
         assert pd.isna(out.loc[0, "player_id"])  # NA, never 0
-        assert (HOME, "99") in report.unmatched_jerseys
+        assert (str(HOME), "99") in report.unmatched_jerseys
         assert report.n_unmatched == 1
 
     def test_degenerate_match_rate_warns(self):

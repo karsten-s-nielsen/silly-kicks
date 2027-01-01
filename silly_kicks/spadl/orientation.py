@@ -126,9 +126,7 @@ def to_spadl_ltr(
     input_convention : InputConvention
         The convention the input coordinates are in. See :class:`InputConvention`.
     home_team_id : int | str
-        Identifier of the home team. Must match the dtype of
-        ``actions["team_id"]`` (int for SPADL_COLUMNS providers, string for
-        DFL-style providers like Sportec).
+        Identifier of the home team.
     home_attacks_right_per_period : Mapping[int, bool] | None
         Required for ``PER_PERIOD_ABSOLUTE``; ignored for other conventions.
         Maps period_id to True iff the home team attacks right in that period.

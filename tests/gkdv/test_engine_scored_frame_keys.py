@@ -33,7 +33,7 @@ _FRAME_KEYS = ["game_id", "period_id", "frame_id"]
 
 
 def _build(frames: pd.DataFrame, **kwargs):
-    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1, **kwargs)
+    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1", **kwargs)
 
 
 def _scored_keys(prov: pd.DataFrame) -> pd.DataFrame:

@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking._gk_test_helpers import _make_two_team_frame
 
 # Home (defending, team 1). Player_ids 10 & 11 are the DEEP flank defenders -- the last
@@ -40,13 +41,13 @@ _AWAY_GK = (100.0, 34.0)
 #: the in-possession (attacking) team.
 _BALL_XY = (26.0, 34.0)
 
-DEFENDING_TEAM_ID = 1
-ATTACKING_TEAM_ID = 2
-MOVABLE_PLAYER_IDS = [10, 11, 12, 13]  # home outfielders (GK player_id=1 excluded)
+DEFENDING_TEAM_ID = "1"
+ATTACKING_TEAM_ID = "2"
+MOVABLE_PLAYER_IDS = ["10", "11", "12", "13"]  # home outfielders (GK player_id="1" excluded)
 
 
 def _decorate(
-    frame: pd.DataFrame, *, ball_xy: tuple[float, float] = _BALL_XY, possession: int = ATTACKING_TEAM_ID
+    frame: pd.DataFrame, *, ball_xy: tuple[float, float] = _BALL_XY, possession: str = ATTACKING_TEAM_ID
 ) -> pd.DataFrame:
     """Add domain-gate / DAS / pressure columns and place the ball."""
     out = frame.copy()
@@ -61,7 +62,7 @@ def _decorate(
 
 
 def _base_frame() -> pd.DataFrame:
-    return _make_two_team_frame(
+    frame = _make_two_team_frame(
         home_positions=_HOME_OUTFIELD,
         away_positions=_AWAY_OUTFIELD,
         home_gk_pos=_HOME_GK,
@@ -69,6 +70,7 @@ def _base_frame() -> pd.DataFrame:
         home_velocities=_HOME_VELS,
         away_velocities=_AWAY_VELS,
     )
+    return to_typed_ids(frame)
 
 
 @pytest.fixture
@@ -92,12 +94,12 @@ def two_team_velocity_frame(one_frame) -> pd.DataFrame:
 
 
 @pytest.fixture
-def attacking_team_id() -> int:
+def attacking_team_id() -> str:
     return ATTACKING_TEAM_ID
 
 
 @pytest.fixture
-def movable_ids() -> list[int]:
+def movable_ids() -> list[str]:
     """The defending (home) outfielders' player_ids in one_frame (GK excluded)."""
     return list(MOVABLE_PLAYER_IDS)
 
@@ -133,7 +135,7 @@ def mixed_domain_frames() -> pd.DataFrame:
 
     def _set_keys(df: pd.DataFrame, *, game: int, period: int, frame: int) -> pd.DataFrame:
         df = df.copy()
-        df["game_id"] = game
+        df["game_id"] = str(game)
         df["period_id"] = period
         df["frame_id"] = frame
         # Distinct integer time per frame within a game so 1 fps down-sampling keeps them all.
@@ -148,7 +150,7 @@ def mixed_domain_frames() -> pd.DataFrame:
 
     # 3) one-team frame: drop the away team + away GK -> not two teams
     one_team = _base_frame()
-    one_team = one_team[(one_team["team_id"] == 1) | one_team["is_ball"].astype(bool)]
+    one_team = one_team[(one_team["team_id"] == "1") | one_team["is_ball"].astype(bool)]
     slices.append(_set_keys(_decorate(one_team), game=1, period=1, frame=3))
 
     # 4) velocity-less (DECLARED via speed_source marker): still two teams, in-domain geometry
@@ -180,12 +182,12 @@ def actions_frames_fixture(one_frame) -> tuple[pd.DataFrame, pd.DataFrame]:
     a home player at the frame's key, paired with one_frame."""
     actions = pd.DataFrame(
         {
-            "game_id": [1],
+            "game_id": ["1"],
             "period_id": [1],
             "action_id": [0],
             "time_seconds": [1.0],
             "team_id": [DEFENDING_TEAM_ID],
-            "player_id": [10],
+            "player_id": ["10"],
             "start_x": [_HOME_OUTFIELD[0][0]],
             "start_y": [_HOME_OUTFIELD[0][1]],
         }

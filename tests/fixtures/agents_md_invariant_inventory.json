@@ -283,7 +283,7 @@
       "_cast_to_declared_schema",
       "IntCastingNaNError"
     ],
-    "dropped_with_owner_approval": null
+    "dropped_with_owner_approval": "the owner, 2026-12-31"
   },
   {
     "key": "tracking-frame-gradientsports-alias",

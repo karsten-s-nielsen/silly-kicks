@@ -10,7 +10,7 @@ Reconstruction tiers (SB360 freeze-frame + full-tracking): :class:`Reconstructed
 injected ``PassCompletionModel`` xPass, the reused ``compute_packing_metrics`` progression, and a
 reachability filter -- every option scored in action-LTR.
 
-Hexagonal: the native tier imports only ``silly_kicks.id_compat`` + pandas/numpy (the parsed GI option
+Hexagonal: the native tier imports only ``silly_kicks.typed_ids`` + pandas/numpy (the parsed GI option
 rows are injected into ``SkillCornerGIOptionSet``, so it does not import
 ``silly_kicks.providers.skillcorner``); the reconstruction tier imports ``silly_kicks.tracking`` PUBLIC
 seams (``compute_packing_metrics`` / ``action_ltr_goal_map`` / linking) + ``silly_kicks.keeper_identity``

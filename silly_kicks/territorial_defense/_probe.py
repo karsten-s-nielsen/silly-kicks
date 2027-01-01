@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks.typed_ids import require_typed_ids
 
 # --- registered constants (all NEW; not shared with sibling probes) ---------------------------
 MIN_DOMAIN_FRAMES: int = 200
@@ -103,10 +104,9 @@ def paired_vector_controls(
     moved: the NEAREST to the dosed defender (``"nearest"``) + ``r`` random single-player placebos
     (``"placebo_k"``). Each value is a NEW frame (never mutates the input). Mirrors the gkdv idiom.
     """
-    from silly_kicks.id_compat import ids_match
-
+    frame = require_typed_ids("paired_vector_controls", frame, defending_team_id=defending_team_id)
     is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
-    on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
+    on_def = (frame["team_id"] == defending_team_id).to_numpy()
     cand = np.flatnonzero(on_def & ~is_ball & (np.arange(len(frame)) != defender_pos))
     out: dict[str, pd.DataFrame] = {}
     if cand.size == 0:

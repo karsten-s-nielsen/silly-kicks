@@ -11,8 +11,8 @@ from tests.restdefense._fixtures import make_keeper_sensitive_fixture
 
 def _ctx(frame_rows):
     return SampleContext(
-        team_id=1,
-        opponent_id=2,
+        team_id="1",
+        opponent_id="2",
         ball_x=float(frame_rows[frame_rows["is_ball"]]["x"].iloc[0]),
         own_goal_x=0.0,
         attacked_goal_x=105.0,

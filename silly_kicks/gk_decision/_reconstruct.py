@@ -13,7 +13,7 @@ The chosen option is the ACTUAL pass end (never snapped to a teammate). The reac
 (``GkDecisionParams.reachability_min_xpass``) prunes unreachable ALTERNATIVES -- the spike's load-bearing
 finding. Drops (``no_frame`` / ``fov_cropped``, ADR-042/077) are COUNTED, never fabricated 0s.
 
-Imports only ``silly_kicks.tracking`` PUBLIC seams + ``keeper_identity``/``id_compat``/``reflection``/
+Imports only ``silly_kicks.tracking`` PUBLIC seams + ``keeper_identity``/``typed_ids``/``reflection``/
 ``spadl`` config -- never a ``silly_kicks.tracking._*`` private (pinned by the import-allowlist).
 See NOTICE for full bibliographic citations.
 """
@@ -29,7 +29,6 @@ from silly_kicks import reflection
 from silly_kicks._flags import _flag
 from silly_kicks._frame_convention import require_frame_convention
 from silly_kicks._missing import missing_rows
-from silly_kicks.id_compat import ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import (
     GoalMap,
@@ -41,6 +40,7 @@ from silly_kicks.tracking import (
     resolve_defended_goals,
 )
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import OPTION_ROW_COLUMNS
 from ._config import GkDecisionParams
@@ -97,14 +97,13 @@ class ReconstructedOptionSet:
         goal_map: GoalMap | None = None,
     ) -> None:
         require_frame_convention(frames, frame_convention, caller="ReconstructedOptionSet")
-        self._actions = actions
-        self._frames = frames
+        self._keeper_ids = list(keeper_ids)
+        self._actions, self._frames, self._links, self._visible_area = require_typed_ids(
+            "ReconstructedOptionSet", actions, frames, links, visible_area, keeper_ids=self._keeper_ids
+        )
         self._xpass = xpass
         self._params = params
-        self._keeper_ids = list(keeper_ids)
         self._convention = frame_convention
-        self._links = links
-        self._visible_area = visible_area
         # match_ltr only: the whole-match defended-goal map used for the frame reflection. Injected
         # once (pinned over the whole unit) so windowed scoring does not re-estimate it per window;
         # None -> resolved from frames in option_rows() (byte-identical for a whole-unit caller).
@@ -168,7 +167,7 @@ class ReconstructedOptionSet:
     def _polygon_for(self, action_id):
         if self._visible_area is None:
             return None
-        hit = self._visible_area[ids_match(self._visible_area["action_id"], action_id).to_numpy()]
+        hit = self._visible_area[self._visible_area["action_id"] == action_id]
         return hit["polygon"].iloc[0] if len(hit) else None
 
     # -- steps 1-3: link -> orient to action-LTR -> FOV gate (the testable framing helper) --------
@@ -186,16 +185,16 @@ class ReconstructedOptionSet:
             return None
         # the frame of the decision's OWN game and period: frame_id alone repeats across games and periods
         # copy=True: the mask is narrowed in place below, and pandas 3 copy-on-write hands back a read-only view
-        in_frame = ids_match(self._frames["frame_id"], fid).to_numpy(copy=True)
+        in_frame = (self._frames["frame_id"] == fid).to_numpy(copy=True)
         for key in ("game_id", "period_id"):
             if key in a.index and key in self._frames.columns:
-                in_frame &= ids_match(self._frames[key], a[key]).to_numpy()
+                in_frame &= (self._frames[key] == a[key]).to_numpy()
         frame = self._frames[in_frame].copy()
         if frame.empty:
             self._drops["no_frame"] += 1
             return None
         nonball = frame[~_ball_mask(frame)]
-        opp = [t for t in pd.unique(nonball["team_id"].dropna()) if not same_id(t, keeper_team)]
+        opp = [t for t in pd.unique(nonball["team_id"].dropna()) if t != keeper_team]
         if len(opp) != 1:  # a malformed frame (not exactly one opponent team) is not scoreable
             self._drops["no_frame"] += 1
             return None
@@ -215,7 +214,7 @@ class ReconstructedOptionSet:
                     field_length=_FL,
                     field_width=_FW,
                 )
-        own = ids_match(frame["player_id"], a["player_id"]).to_numpy() & ~_ball_mask(frame)
+        own = (frame["player_id"] == a["player_id"]).to_numpy() & ~_ball_mask(frame)
         if not own.any() and "is_actor" in frame.columns:
             # a StatsBomb 360 frame names nobody: its actor is the keeper, and the id keeps them from the teammates
             own = _flag(frame["is_actor"]).to_numpy()
@@ -250,8 +249,8 @@ class ReconstructedOptionSet:
         if got is None:
             return None
         frame, keeper_xy, keeper_team, opp_team, estimated = got
-        is_team = ids_match(frame["team_id"], keeper_team).to_numpy(dtype=bool)
-        is_keeper = ids_match(frame["player_id"], a["player_id"]).to_numpy(dtype=bool)
+        is_team = (frame["team_id"] == keeper_team).to_numpy()
+        is_keeper = (frame["player_id"] == a["player_id"]).to_numpy()
         cand = frame[is_team & ~_ball_mask(frame) & ~is_keeper].reset_index(drop=True)
         # ADR-143 point 7: a row that the valuation reads with no position drops the decision. The valuation reads
         # x and y of each teammate (the receiver and the alternatives), and the packing reads the x of each
@@ -322,7 +321,7 @@ class ReconstructedOptionSet:
 
             rows = reconstructed_option_set.option_rows()
         """
-        is_keeper = ids_isin(self._actions["player_id"], self._keeper_ids).to_numpy()
+        is_keeper = self._actions["player_id"].isin(self._keeper_ids).to_numpy()
         acts = self._actions[is_keeper]
         self._drops = {
             "no_frame": 0,

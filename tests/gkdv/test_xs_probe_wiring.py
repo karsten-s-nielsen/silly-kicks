@@ -26,8 +26,8 @@ def _chain(n_frames: int = 30):
     # P1 verified multi_frame_in_domain already carries vx/vy -> no fixture augmentation needed.
     frames = multi_frame_in_domain(n_frames=n_frames)
     ghost_model = _fitted_model()[0]
-    _cf, prov, report = build_ghost_frames(frames, model=ghost_model, home_team_id=1)
-    targets = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    _cf, prov, report = build_ghost_frames(frames, model=ghost_model, home_team_id="1")
+    targets = provenance_to_targets(prov, frames=frames, home_team_id="1")
     return frames, targets, report
 
 

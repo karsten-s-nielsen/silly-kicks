@@ -99,7 +99,7 @@ def _keeper_frames(*, keeper, signed, n, depth):
         {
             "arm": ["delta_das"] * n,
             "keeper_key": [keeper] * n,
-            "game_id": [1] * (n // 2) + [2] * (n - n // 2),  # 2 distinct games
+            "game_id": ["1"] * (n // 2) + ["2"] * (n - n // 2),  # 2 distinct games
             "period_id": [1] * n,
             "frame_id": list(range(n)),
             "realistic_signed": [signed] * n,  # nonzero -> n_nonzero == n
@@ -114,16 +114,16 @@ def test_named_keeper_signs_emits_per_keeper_table_with_signs():
     n = 25  # >= min_nonzero(20), 2 games -> both gate_eligible
     combined = pd.concat(
         [
-            _keeper_frames(keeper=1, signed=-0.1, n=n, depth=6.0),
-            _keeper_frames(keeper=2, signed=+0.1, n=n, depth=9.0),
+            _keeper_frames(keeper="1", signed=-0.1, n=n, depth=6.0),
+            _keeper_frames(keeper="2", signed=+0.1, n=n, depth=9.0),
         ],
         ignore_index=True,
     )
     summary, per_keeper = _named_keeper_signs(combined, min_nonzero=20, min_games=2)
-    assert set(per_keeper["player_id"]) == {1, 2}
-    k1 = per_keeper[per_keeper["player_id"] == 1].iloc[0]
+    assert set(per_keeper["player_id"]) == {"1", "2"}
+    k1 = per_keeper[per_keeper["player_id"] == "1"].iloc[0]
     assert k1["observed_sign"] == "negative" and bool(k1["sign_matches_expected"])
-    k2 = per_keeper[per_keeper["player_id"] == 2].iloc[0]
+    k2 = per_keeper[per_keeper["player_id"] == "2"].iloc[0]
     assert k2["observed_sign"] == "positive" and not bool(k2["sign_matches_expected"])
     assert summary["n_eligible_sign_matches_expected"] == 1  # only keeper 1 matches
     assert summary["n_keepers"] == 2 and summary["n_gate_eligible"] == 2
@@ -132,26 +132,26 @@ def test_named_keeper_signs_emits_per_keeper_table_with_signs():
 def test_named_keeper_signs_counts_unresolved_keeper_frames_not_drops_them():
     # S4.3 dropped-AND-counted: NA keeper_key rows are counted, not silently dropped.
     n = 25
-    resolved = _keeper_frames(keeper=1, signed=-0.1, n=n, depth=6.0)
+    resolved = _keeper_frames(keeper="1", signed=-0.1, n=n, depth=6.0)
     unresolved = _keeper_frames(keeper=pd.NA, signed=-0.1, n=4, depth=6.0)
     summary, per_keeper = _named_keeper_signs(
         pd.concat([resolved, unresolved], ignore_index=True), min_nonzero=20, min_games=2
     )
     assert summary["n_unresolved_keeper_frames"] == 4
-    assert set(per_keeper["player_id"]) == {1}  # the NA keeper is not a fabricated row
+    assert set(per_keeper["player_id"]) == {"1"}  # the NA keeper is not a fabricated row
 
 
 def test_gate_eligible_census_binds_on_min_nonzero_for_das():
     # E2: a keeper in >=2 matches but <20 nonzero dDAS obs is NOT gate_eligible (min_nonzero binds).
     obs = pd.DataFrame(
         {
-            "player_id": [7] * 25,
-            "game_id": [1] * 13 + [2] * 12,  # 2 distinct games -> clears min_games
+            "player_id": ["7"] * 25,
+            "game_id": ["1"] * 13 + ["2"] * 12,  # 2 distinct games -> clears min_games
             "delta_das": [0.0] * 20 + [-0.1] * 5,  # only 5 nonzero -> fails min_nonzero=20
         }
     )
     row = aggregate_by_keeper(obs, value_col="delta_das", min_nonzero=20, min_games=2)
-    row = row[row["player_id"] == 7].iloc[0]
+    row = row[row["player_id"] == "7"].iloc[0]
     assert int(row["n_games"]) == 2 and int(row["n_nonzero"]) == 5
     assert not bool(row["gate_eligible"])  # min_nonzero binds, not min_games
 
@@ -196,7 +196,7 @@ def test_driver_exposes_main_and_reduce_seams():
     assert callable(d._named_keeper_signs) and callable(d._provider_support_matrix)
 
 
-def _full_shard(nrows, *, game, keeper=7):
+def _full_shard(nrows, *, game, keeper="7"):
     """A shard with the FULL driver schema (`_SHARD_COLUMNS`): the authoritative reduce reads `keeper_key`,
     the frame keys, `realistic_signed` and `keeper_gr_depth`, which `_shard` (pooling-only) omits."""
     from scripts.build_tf19_instrument_responsiveness import _FRAME_KEYS, _SHARD_COLUMNS
@@ -228,7 +228,7 @@ def test_reduce_only_over_an_allowlist_equals_an_unpartitioned_serial_run(tmp_pa
 
     monkeypatch.setattr(lp, "pining_source", fake_pining_source)
     counts = {"n_keeper_teams": 2, "n_keeper_teams_resolved": 2, "n_keeper_teams_unresolved": 0}
-    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=int(item[1])), counts))
+    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=item[1]), counts))
 
     def run(out, *extra):
         monkeypatch.setattr(
@@ -269,7 +269,7 @@ def test_reduce_only_refuses_a_missing_population_shard(tmp_path, monkeypatch):
             Load(lambda ref: ("gradientsports", ref.match_id, None, None), lp.FRAMES_FORM),
         ),
     )
-    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=int(item[1])), {}))
+    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=item[1]), {}))
     popf = tmp_path / "pop.json"
     popf.write_text(json.dumps({"gradientsports": ["1", "2"]}))
     monkeypatch.setattr(

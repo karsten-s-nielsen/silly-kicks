@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
 
 import silly_kicks.gkdv._engine as engine
@@ -15,7 +14,7 @@ from tests.tracking.test_ghost_gk import _fitted_model
 
 def _prov():
     frames = in_domain_frames()
-    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     return frames, prov
 
 
@@ -32,21 +31,21 @@ def test_gkdv_declares_the_SAME_target_contract_the_probe_validates():
 
 def test_emits_exactly_the_probe_contract_columns():
     frames, prov = _prov()
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert set(_TARGET_COLUMNS) <= set(t.columns)
     assert list(t.columns) == list(_TARGET_COLUMNS)
 
 
 def test_passes_the_shipped_validator():
     frames, prov = _prov()
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) > 0, "non-vacuity: _validate_targets accepts an empty frame"
     _validate_targets(t)  # must not raise
 
 
 def test_target_coords_finite_on_every_row():
     frames, prov = _prov()
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) > 0
     assert np.isfinite(t["target_x"]).all() and np.isfinite(t["target_y"]).all()
 
@@ -54,7 +53,7 @@ def test_target_coords_finite_on_every_row():
 def test_flags_are_real_non_null_booleans():
     """bool(NaN) is True, which would silently WIDEN the probe's trusted stratum."""
     frames, prov = _prov()
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     for col in ("ghost_clamped", "ghost_out_of_box"):
         assert t[col].dtype == bool
         assert not t[col].isna().any()
@@ -67,7 +66,7 @@ def test_flags_are_real_non_null_booleans():
 
 def test_exactly_one_row_per_frame_triple():
     frames, prov = _prov()
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) > 0
     assert not t.duplicated(subset=["game_id", "period_id", "frame_id"]).any()
 
@@ -79,7 +78,7 @@ def test_selects_the_DEFENDING_keeper_not_both_and_not_the_wrong_one():
     scored = prov[prov["drop_reason"].isna()]
     assert len(scored) == 2, "premise: the serving seam writes BOTH teams' keepers"
 
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) == 1
     defending = scored[scored["gk_team_id"] == scored["defending_team_id"]]
     attacking = scored[scored["gk_team_id"] != scored["defending_team_id"]]
@@ -96,11 +95,11 @@ def test_dropped_frames_are_excluded_from_a_MIXED_provenance():
     one, and on an all-dropped one it never exercises the surviving rows.
     """
     frames = multi_frame_in_domain(6)  # stride 5 -> 2 scored frames, 4 dropped
-    _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     assert report.n_frames_scored == 2 and int(prov["drop_reason"].notna().sum()) == 4, (
         "premise: the provenance must be MIXED for this test to discriminate"
     )
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) == 2
     assert np.isfinite(t["target_x"]).all() and np.isfinite(t["target_y"]).all()
     _validate_targets(t)
@@ -117,13 +116,13 @@ def test_a_dropped_row_that_CARRIES_a_keeper_is_still_excluded():
     the probe. This pins the filter directly.
     """
     frames = multi_frame_in_domain(6)
-    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     dropped = prov["drop_reason"].notna()
     assert int(dropped.sum()) == 4, "premise: mixed provenance"
     prov = prov.copy()
     prov.loc[dropped, "gk_team_id"] = prov.loc[dropped, "defending_team_id"]
 
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) == 2, "dropped rows leaked into the targets frame"
     assert np.isfinite(t["target_x"]).all()
     _validate_targets(t)
@@ -133,9 +132,9 @@ def test_an_all_dropped_provenance_yields_an_empty_but_VALID_targets_frame():
     frames = in_domain_frames()
     frames.loc[frames["is_ball"].astype(bool), "x"] = 60.0
     frames.loc[frames["player_id"] == "a13", "x"] = 60.2
-    _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     assert report.n_frames_scored == 0 and len(prov) == 1, "premise: this frame is dropped"
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert len(t) == 0
     _validate_targets(t)
 
@@ -171,7 +170,7 @@ def test_the_adapter_raises_if_its_own_selection_ever_fails(monkeypatch):
     frames, prov = _prov()
     monkeypatch.setattr(engine, "_select_defending_keeper", lambda scored, **_kw: scored)
     with pytest.raises(ValueError, match="Do NOT pass both teams"):
-        provenance_to_targets(prov, frames=frames, home_team_id=1)
+        provenance_to_targets(prov, frames=frames, home_team_id="1")
 
 
 def test_provenance_without_the_pinned_defending_team_is_rejected():
@@ -179,7 +178,7 @@ def test_provenance_without_the_pinned_defending_team_is_rejected():
     fork the goal map, so a provenance frame lacking the pin must fail rather than guess."""
     frames, prov = _prov()
     with pytest.raises(ValueError, match="defending_team_id"):
-        provenance_to_targets(prov.drop(columns=["defending_team_id"]), frames=frames, home_team_id=1)
+        provenance_to_targets(prov.drop(columns=["defending_team_id"]), frames=frames, home_team_id="1")
 
 
 # ---------------------------------------------------------------------------
@@ -187,19 +186,12 @@ def test_provenance_without_the_pinned_defending_team_is_rejected():
 # ---------------------------------------------------------------------------
 
 
-def test_dtype_mismatched_home_team_id_gives_IDENTICAL_output():
-    frames, prov = _prov()
-    a = provenance_to_targets(prov, frames=frames, home_team_id=1)
-    b = provenance_to_targets(prov, frames=frames, home_team_id="1")
-    pd.testing.assert_frame_equal(a, b)
-
-
 def test_home_team_id_from_a_DIFFERENT_match_raises():
     """The same scalar was threaded into the ghost feature extractor. If it matches no team
     in these frames, those features were built against a bogus home team -- fail here."""
     frames, prov = _prov()
     with pytest.raises(ValueError, match="matches no team"):
-        provenance_to_targets(prov, frames=frames, home_team_id=99)
+        provenance_to_targets(prov, frames=frames, home_team_id="99")
 
 
 def test_a_frame_with_an_estimated_defending_keeper_is_no_target():
@@ -207,9 +199,9 @@ def test_a_frame_with_an_estimated_defending_keeper_is_no_target():
     frames = multi_frame_in_domain(6).assign(source_provider="skillcorner", visibility=True)
     frames.loc[(frames["player_id"] == "p1") & (frames["frame_id"] == 5), "visibility"] = False
     frames.loc[frames["player_id"] == "a1", "visibility"] = False
-    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     assert set(prov["frame_id"][prov["drop_reason"].isna()]) == {0, 5}
-    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    t = provenance_to_targets(prov, frames=frames, home_team_id="1")
     assert t["frame_id"].tolist() == [0]
     _validate_targets(t)
-    assert len(provenance_to_targets(prov.drop(columns="gk_reads_estimate"), frames=frames, home_team_id=1)) == 2
+    assert len(provenance_to_targets(prov.drop(columns="gk_reads_estimate"), frames=frames, home_team_id="1")) == 2

@@ -199,8 +199,13 @@ def _new(table, out):
 def _named(out, *names):
     """A table whose rows are named by some of its columns."""
     return out.drop(columns=[*names, "game_id"]).set_axis(
-        pd.MultiIndex.from_arrays([out[c].to_numpy() for c in ("game_id", *names)]), axis=0
+        pd.MultiIndex.from_arrays([out["game_id"].astype("int64"), *(out[c].to_numpy() for c in names)]), axis=0
     )
+
+
+def _typed(answers):
+    """The answers of a strict package: its tables hold text ids (ADR-155)."""
+    return lambda table, pictures: answers(to_typed_ids(table), to_typed_ids(pictures))
 
 
 def _figures(function, **arguments):
@@ -240,6 +245,7 @@ def _hazard_rows(table):
     return _named(rows.dropna().astype({"game_id": "int64"}), "left", "home")
 
 
+@_typed
 def _windows(table, pictures):
     """The windows, each named by its first second."""
     out = possession_windows_from_actions(table, pictures)
@@ -276,8 +282,9 @@ def _shot_rows(table, pictures):
     return _named(keys[["game_id", "frame_id"]].assign(label=y), "frame_id")
 
 
+@_typed
 def _spells(table, pictures):
-    out = build_opportunities(pictures, table, home_team_id=1, model_metadata=META)
+    out = build_opportunities(pictures, table, home_team_id="1", model_metadata=META)
     return _named(out[["game_id", "entry_frame_id", "score_differential", "Z", "Y"]], "entry_frame_id")
 
 
@@ -316,6 +323,7 @@ _FOUL_BEFORE_A_FOUL = actions("1 pass 1", "2 foul ?", "2 foul 9", "1 freekick_sh
 _OPEN_ROWS_OF_TWO_TEAMS = actions("1 pass 1", "2 foul ?", "2 foul 9", "1 freekick_short 10", "1 pass ?", "1 pass 20")
 
 
+@_typed
 def _losses(table, pictures):
     goals = resolve_defended_goals(pictures)
     out = select_rest_defense_samples(table, pictures, goal_map=goals)
@@ -327,6 +335,7 @@ _STOP_AND_GO = dataclasses.replace(CoordinationParams(), n_surrogates=0, welch_s
 _WINDOW_EDGES = (0.0, 18.0, 32.0, 48.0, 62.0, 98.0)
 
 
+@_typed
 def _coordination(table, pictures):
     """Each family of the coordination of the two teams in three windows of a caller, in one table."""
     one = period_windows(pictures).assign(window_source="caller")
@@ -852,8 +861,10 @@ REGISTRY: dict[str, Entry] = {
     "rest defence": Entry(
         holds=("silly_kicks.restdefense._compute.compute_rest_defense",),
         **_seen(
-            lambda t, f: _named(
-                compute_rest_defense(t, f)[0].drop(columns=["period_id", "possession_id"]), "action_id"
+            _typed(
+                lambda t, f: _named(
+                    compute_rest_defense(t, f)[0].drop(columns=["period_id", "possession_id"]), "action_id"
+                )
             ),
             frames(1.0, 2.0, 6.0, 12.0, 14.0, 16.0),
             {

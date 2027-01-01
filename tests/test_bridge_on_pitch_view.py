@@ -177,18 +177,11 @@ def test_the_view_keeps_the_columns_and_dtypes_of_its_input():
     pd.testing.assert_series_equal(view.dtypes, frames.dtypes)
 
 
-def test_the_view_reads_any_id_form():
+def test_the_view_refuses_a_number_as_an_id():
     tables = T.typed_match_with_false_mark("gradientsports")
-    text = to_frames(tables)
-    integer = text.assign(
-        game_id=pd.to_numeric(text["game_id"]).astype("int64"),
-        player_id=pd.to_numeric(text["player_id"]).astype("Int64"),
-        team_id=pd.to_numeric(text["team_id"]).astype("Int64"),
-    )
-    by_text, by_integer = on_pitch_view(text, tables), on_pitch_view(integer, tables)
-    assert len(by_text) == len(text) - FALSE_MARKS["gradientsports"]  # non-vacuity: the false rows go
-    assert _keys(by_integer) == _keys(by_text)
-    assert by_integer["player_id"].dtype == "Int64"  # the integer form is kept
+    frames = to_frames(tables)
+    with pytest.raises(TypeError, match="on_pitch_view: player_id"):
+        on_pitch_view(frames.assign(player_id=pd.to_numeric(frames["player_id"])), tables)
 
 
 def test_the_view_changes_neither_input():

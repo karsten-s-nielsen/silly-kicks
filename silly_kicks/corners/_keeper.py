@@ -152,7 +152,7 @@ def add_corner_gk(
         from silly_kicks.corners import add_corner_gk
         keeper = add_corner_gk(corners, frames)
     """
-    require_typed_ids("add_corner_gk", corners, frames, actions)
+    corners, frames, actions = require_typed_ids("add_corner_gk", corners, frames, actions)
     out = corners.reset_index(drop=True)
     if "game_id" in frames.columns and len(out):  # a corner reads the frames of its own game
         game, by_game = out["game_id"], group_rows(frames, "game_id")
@@ -300,7 +300,7 @@ def compute_corner_gk_coverage(keeper: pd.DataFrame, *, min_fraction: float = 0.
         from silly_kicks.corners import compute_corner_gk_coverage
         coverage = compute_corner_gk_coverage(keeper)
     """
-    require_typed_ids("compute_corner_gk_coverage", keeper)
+    keeper = require_typed_ids("compute_corner_gk_coverage", keeper)
     shown = float_values(keeper["gk_detected_fraction"])
     read = np.isfinite(shown)
     rows = pd.DataFrame(

@@ -50,7 +50,7 @@ def test_deterrent_keeper_gives_a_NEGATIVE_delta():
     delta = delta_threat_suppression(
         _frame(GK_ON_LINE),
         _frame(GK_OUT_OF_POSITION),
-        attacking_team_id=2,
+        attacking_team_id="2",
         xt=_fitted_xt(),
         goal_map=_GOAL_MAP,
     )
@@ -62,7 +62,7 @@ def test_polarity_is_antisymmetric_in_the_two_legs():
 
     Without this, a hard-coded ``-abs(...)`` would satisfy the polarity test above.
     """
-    kwargs = {"attacking_team_id": 2, "xt": _fitted_xt(), "goal_map": _GOAL_MAP}
+    kwargs = {"attacking_team_id": "2", "xt": _fitted_xt(), "goal_map": _GOAL_MAP}
     forward = delta_threat_suppression(_frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION), **kwargs)
     reverse = delta_threat_suppression(_frame(GK_OUT_OF_POSITION), _frame(GK_ON_LINE), **kwargs)
     assert forward == pytest.approx(-reverse)
@@ -71,7 +71,7 @@ def test_polarity_is_antisymmetric_in_the_two_legs():
 
 def test_identical_frames_give_exactly_zero():
     frame = _frame()
-    delta = delta_threat_suppression(frame, frame.copy(), attacking_team_id=2, xt=_fitted_xt(), goal_map=_GOAL_MAP)
+    delta = delta_threat_suppression(frame, frame.copy(), attacking_team_id="2", xt=_fitted_xt(), goal_map=_GOAL_MAP)
     assert delta == 0.0
 
 
@@ -89,12 +89,12 @@ def test_threat_arm_pins_the_configured_method_into_BOTH_legs(monkeypatch):
 
     monkeypatch.setattr(tracking, "compute_threat_pc", _spy)
     delta_threat_suppression(
-        _frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION), attacking_team_id=2, xt=None, goal_map=_GOAL_MAP
+        _frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION), attacking_team_id="2", xt=None, goal_map=_GOAL_MAP
     )
 
     assert len(seen) == 2, f"expected exactly two threat legs, saw {len(seen)}"
     assert [call.get("method") for call in seen] == ["spearman", "spearman"]
-    assert seen[0]["attacking_team_id"] == seen[1]["attacking_team_id"] == 2
+    assert seen[0]["attacking_team_id"] == seen[1]["attacking_team_id"] == "2"
     assert seen[0]["goal_map"] is seen[1]["goal_map"] is _GOAL_MAP
 
 
@@ -121,7 +121,7 @@ def test_threat_arm_FORWARDS_lambda_gk_into_the_pitch_control_params(monkeypatch
     delta_threat_suppression(
         _frame(GK_ON_LINE),
         _frame(GK_OUT_OF_POSITION),
-        attacking_team_id=2,
+        attacking_team_id="2",
         xt=None,
         goal_map=_GOAL_MAP,
         params=GkdvParams(lambda_gk=7.5),
@@ -140,32 +140,10 @@ def test_threat_arm_FORWARDS_lambda_gk_into_the_pitch_control_params(monkeypatch
     assert GkdvParams().lambda_gk != 7.5
 
 
-def test_threat_arm_is_id_dtype_safe(monkeypatch):
-    """ADR-019: a value-equal scalar of a different dtype must give an IDENTICAL result.
-
-    ``home_team_id`` is a caller-supplied scalar of uncontrolled dtype, and a raw ``==``
-    against an id COLUMN is the single most damaging bug shape in this codebase (measured
-    live: an object-string ``team_id`` vs an int scalar makes ``!=`` True for EVERY row).
-    """
-    # ONE fitted model, passed by KEYWORD to both legs. Deliberately not splatted from a
-    # dict: a `**kwargs` of uniform value type lets the checker match `ExpectedThreat`
-    # against every remaining keyword-only parameter -- including `params: GkdvParams` --
-    # so the splat both hides the real target and manufactures a type error.
-    xt = _fitted_xt()
-    numeric = delta_threat_suppression(
-        _frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION), attacking_team_id=2, goal_map=_GOAL_MAP, xt=xt
-    )
-    stringy = delta_threat_suppression(
-        _frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION), attacking_team_id="2", goal_map=_GOAL_MAP, xt=xt
-    )
-    assert numeric == stringy
-    assert numeric != 0.0, "vacuous: both dtypes agreed only because the value is zero"
-
-
 def test_threat_arm_does_not_mutate_its_inputs():
     actual, ghost = _frame(GK_ON_LINE), _frame(GK_OUT_OF_POSITION)
     before_actual, before_ghost = actual.copy(deep=True), ghost.copy(deep=True)
-    delta_threat_suppression(actual, ghost, attacking_team_id=2, xt=_fitted_xt(), goal_map=_GOAL_MAP)
+    delta_threat_suppression(actual, ghost, attacking_team_id="2", xt=_fitted_xt(), goal_map=_GOAL_MAP)
     pd.testing.assert_frame_equal(actual, before_actual)
     pd.testing.assert_frame_equal(ghost, before_ghost)
 
@@ -207,7 +185,7 @@ def _port_frames() -> pd.DataFrame:
             "period_id": [1] * 3,
             "frame_id": [1] * 3,
             "player_id": ["p1", "p2", None],
-            "team_id": [1, 2, None],
+            "team_id": ["1", "2", None],
             "x": [50.0, 55.0, 52.0],
             "y": [34.0, 30.0, 34.0],
             "is_ball": [False, False, True],
@@ -234,7 +212,7 @@ def _das_frames(gk_x: float = 10.0) -> pd.DataFrame:
         dict(player_id="ball", team_id=None, is_ball=True, is_goalkeeper=False, x=40.0, y=34.0, vx=0.0, vy=0.0),
     ]
     for row in rows:
-        row.update(game_id=1, period_id=1, frame_id=1, team_in_possession="2")
+        row.update(game_id="1", period_id=1, frame_id=1, team_in_possession="2")
     return pd.DataFrame(rows)
 
 
@@ -281,7 +259,7 @@ def test_das_arm_passes_ONE_pinned_direction_to_BOTH_legs(monkeypatch):
     ghost = actual.copy()
     gk = ghost["is_goalkeeper"].astype(bool) & ~ghost["is_ball"].astype(bool)
     ghost.loc[gk, "x"] = ghost.loc[gk, "x"] - 6.0
-    delta_das(actual, ghost, attacking_team_id=2)
+    delta_das(actual, ghost, attacking_team_id="2")
 
     # ONE paired pass, both legs together, under the ONE pinned map.
     assert len(paired_calls) == 1, f"expected exactly one paired DAS pass, saw {len(paired_calls)}"
@@ -321,7 +299,7 @@ def test_das_arm_does_not_mutate_its_inputs(monkeypatch):
 
     actual, ghost = _port_frames(), _port_frames()
     before_actual, before_ghost = actual.copy(deep=True), ghost.copy(deep=True)
-    delta_das(actual, ghost, attacking_team_id=2)
+    delta_das(actual, ghost, attacking_team_id="2")
     pd.testing.assert_frame_equal(actual, before_actual)
     pd.testing.assert_frame_equal(ghost, before_ghost)
 
@@ -339,7 +317,7 @@ def test_das_arm_rejects_row_misaligned_legs(monkeypatch):
     # delta_das delegates to delta_das_batch, whose _assert_legs_aligned raises on the
     # (game_id, period_id, frame_id, player_id) content order (fires before any scoring).
     with pytest.raises(ValueError, match="not aligned"):
-        delta_das(actual, misaligned, attacking_team_id=2)
+        delta_das(actual, misaligned, attacking_team_id="2")
 
 
 def test_pinned_delta_differs_from_the_unpinned_delta():
@@ -371,16 +349,6 @@ def test_das_arm_identical_frames_give_exactly_zero():
     assert delta_das(frames, frames.copy(), attacking_team_id="2") == 0.0
 
 
-def test_das_arm_is_id_dtype_safe():
-    """ADR-019: ``attacking_team_id`` is compared against ``team_id`` inside the port, so a
-    value-equal scalar of a different dtype must give an IDENTICAL result."""
-    actual, ghost = _das_frames(), _das_frames(_GHOST_GK_X)
-    stringy = delta_das(actual, ghost, attacking_team_id="2")
-    numeric = delta_das(actual, ghost, attacking_team_id=2)
-    assert stringy == numeric
-    assert stringy != 0.0, "vacuous: both dtypes agreed only because the value is zero"
-
-
 # ---------------------------------------------------------------------------
 # Delta-DAS -- LIVE through the native engine
 # ---------------------------------------------------------------------------
@@ -395,13 +363,10 @@ def _das_frames_with_carrier(gk_x: float = 10.0) -> pd.DataFrame:
     The sibling DAS fixtures carry NO carrier column, so ``_resolve_player_in_possession_col``
     returns ``None`` and the passer is never excluded from the offside mask. Production frames DO
     carry it (``derive_team_in_possession`` preserves it), so this exercises the carrier path.
-
-    The dtype is pinned to ``string`` EXPLICITLY (not left to per-pandas-version inference), so
-    the carrier id flows through the ``id_compat`` canonicalisation as a nullable-string id.
     """
     frames = _das_frames(gk_x)
     # "a2" is a real team-2 player sitting on the ball in this layout.
-    frames[_CARRIER_COL] = pd.Series(["a2"] * len(frames), dtype="string", index=frames.index)
+    frames[_CARRIER_COL] = "a2"
     return frames
 
 
@@ -418,11 +383,6 @@ def test_das_arm_returns_a_LIVE_FINITE_delta_through_the_native_engine():
     from silly_kicks.tracking import get_individual_das
 
     actual, ghost = _das_frames_with_carrier(), _das_frames_with_carrier(_GHOST_GK_X)
-
-    # Fixture non-vacuity: the carrier really arrives as a nullable-string id (not object).
-    assert isinstance(actual[_CARRIER_COL].dtype, pd.StringDtype), (
-        "fixture must carry a StringDtype carrier column, else the carrier path is untested"
-    )
 
     # (1) The frames genuinely scored -- not an all-NaN degrade that sums to zero.
     scored = get_individual_das(actual)
@@ -458,7 +418,7 @@ def test_compute_threat_pc_refuses_an_unfitted_xt_rather_than_returning_zero():
 
     rows: list[dict] = [
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             frame_id=1,
             time_seconds=0.0,
@@ -486,8 +446,8 @@ def test_compute_threat_pc_refuses_an_unfitted_xt_rather_than_returning_zero():
     # The wrong TYPE is the subject of this test, so the ignores are deliberate: pyright already
     # rejects these statically, and the point is that the RUNTIME does too (it previously did not).
     with pytest.raises(ValueError, match="fitted ExpectedThreat"):
-        compute_threat_pc(frame, attacking_team_id=1, xt=None, goal_map=_GOAL_MAP)  # type: ignore[arg-type]
+        compute_threat_pc(frame, attacking_team_id="1", xt=None, goal_map=_GOAL_MAP)  # type: ignore[arg-type]
 
     # A bundled-variant NAME is also not a fitted model -- refused distinctly, not coerced.
     with pytest.raises(NotImplementedError):
-        compute_threat_pc(frame, attacking_team_id=1, xt="default", goal_map=_GOAL_MAP)  # type: ignore[arg-type]
+        compute_threat_pc(frame, attacking_team_id="1", xt="default", goal_map=_GOAL_MAP)  # type: ignore[arg-type]

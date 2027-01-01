@@ -2,9 +2,12 @@
 
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
+
+from silly_kicks.typed_ids import to_typed_id, to_typed_ids
 
 from .base import (
     _add_dribbles,
@@ -220,8 +223,8 @@ def _get_tagsdf(events: pd.DataFrame) -> pd.DataFrame:
 
 def convert_to_actions(
     events: pd.DataFrame,
-    home_team_id: int,
-    goalkeeper_ids: set[int] | None = None,
+    home_team_id: int | str,
+    goalkeeper_ids: Iterable[int | str] | None = None,
     *,
     preserve_native: list[str] | None = None,
 ) -> tuple[pd.DataFrame, ConversionReport]:
@@ -232,9 +235,9 @@ def convert_to_actions(
     ----------
     events : pd.DataFrame
         DataFrame containing Wyscout events from a single game.
-    home_team_id : int
+    home_team_id : int or str
         ID of the home team in the corresponding game.
-    goalkeeper_ids : set[int] or None, default=None
+    goalkeeper_ids : iterable of int or str, or None, default=None
         If provided, aerial duels by these player IDs are mapped to
         ``keeper_claim`` instead of the default duel dispatch.  An empty
         set is equivalent to ``None`` (no reclassification).
@@ -274,6 +277,9 @@ def convert_to_actions(
     _validate_input_columns(events, EXPECTED_INPUT_COLUMNS, provider="Wyscout")
     _validate_preserve_native(events, preserve_native, provider="Wyscout")
     _event_type_counts = Counter(events["type_id"])
+    events = to_typed_ids(events)
+    named = events["player_id"].notna() & (events["player_id"] != "0")  # "0" is the word of the file for no player
+    events["player_id"] = events["player_id"].where(named)
 
     # Convention sanity check: Wyscout open data is possession-perspective per
     # the source spec (each team's events recorded in the team's own attacking
@@ -304,18 +310,10 @@ def convert_to_actions(
     # Reclassify aerial duels by known goalkeepers as GK claims before
     # _fix_wyscout_events removes unmatched duels.
     if goalkeeper_ids:
-        # `goalkeeper_ids` is a CALLER-SUPPLIED id set resolved against the provider's
-        # `player_id` column, so it is an ADR-019 boundary and routes through `ids_isin`.
-        # A raw `.isin` compares by value: a caller holding roster ids as strings ({"999"})
-        # against an int64 `player_id` column matched NOTHING, so the aerial duel silently
-        # stayed a duel (dropped as a non_action) instead of becoming `keeper_claim` --
-        # no error, just the caller's declaration discarded.
-        from silly_kicks.id_compat import ids_isin
-
         gk_aerial_mask = (
             (events["type_id"] == _WS_TYPE_DUEL)
             & (events["subtype_id"] == _WS_SUBTYPE_AIR_DUEL)
-            & ids_isin(events["player_id"], goalkeeper_ids).to_numpy()
+            & events["player_id"].isin(set(map(to_typed_id, goalkeeper_ids)) - {None})
         )
         events.loc[gk_aerial_mask, "type_id"] = _WS_TYPE_GK
         events.loc[gk_aerial_mask, "subtype_id"] = _WS_SUBTYPE_GK_CLAIM

@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.typed_ids import require_typed_ids, to_typed_ids
 
 from ._columns import GK_DECISION_SAMPLE_COLUMNS
 from ._config import GkDecisionParams
@@ -53,6 +53,7 @@ def compute_gk_decision_value(
         report.n_scored  # decisions with >= 3 valued options and a unique chosen option
     """
     rows = option_set.option_rows().copy()
+    rows = require_typed_ids("compute_gk_decision_value", rows)
     rows["ev"] = option_value(rows, params=params).to_numpy()
     rows["_chosen"] = rows["is_chosen"].astype(bool)
     n_in = n_scored = n_few = n_nochosen = n_unvalued = 0
@@ -80,7 +81,7 @@ def compute_gk_decision_value(
                 game_id=first["game_id"],
                 period_id=first["period_id"],
                 decision_id=_d,
-                keeper=canonical_id_series(valid["keeper_id"]).iloc[0],
+                keeper=first["keeper_id"],
                 keeper_raw=first["keeper_id"],
                 team_id=first["team_id"],
                 decision_value=chosen_ev - float(ev.mean()),
@@ -112,7 +113,8 @@ def compute_gk_decision_value(
     _own = _dc() if _dc is not None else _extra
     n_frame_rows_left_out = int(_own.get("frame_rows_left_out", 0))  # frame rows, not decisions: no census
     n_actions_no_player_id = int(_own.get("actions_no_player_id", 0))  # no known keeper: no census
-    samples = pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS)).astype({"gk_reads_estimate": "boolean"})
+    samples = to_typed_ids(pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS)))
+    samples = samples.astype({"gk_reads_estimate": "boolean"})
     report = GkDecisionReport(
         params,
         n_decisions_in=n_in + n_adapter_dropped,
@@ -145,15 +147,17 @@ def summarize_gk_decision(samples: pd.DataFrame) -> pd.DataFrame:
         per_keeper_match = summarize_gk_decision(samples)
         per_keeper_match[["keeper", "game_id", "n_decisions", "decision_pct_mean"]]
     """
+    samples = require_typed_ids("summarize_gk_decision", samples)
     share = {}
     if "gk_reads_estimate" in samples.columns:
         samples = samples.assign(gk_reads_estimate=samples["gk_reads_estimate"].astype("float64"))
         share = {"keeper_estimated_share": ("gk_reads_estimate", "mean")}
     g = samples.groupby(["keeper", "game_id"], dropna=False)
-    return g.agg(
+    summary = g.agg(
         n_decisions=("decision_value", "size"),
         decision_value_mean=("decision_value", "mean"),
         sel_efficiency_mean=("sel_efficiency", "mean"),
         decision_pct_mean=("decision_pct", "mean"),
         **share,
     ).reset_index()
+    return to_typed_ids(summary)

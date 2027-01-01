@@ -166,13 +166,12 @@ def test_velocity_is_consistent_with_position():
 def test_id_dtype_parameterization_reaches_the_producer(id_dtype):
     """A hand-built fixture silently picks one id dtype and can mask a real ADR-019 defect.
 
-    The frame `player_id` dtype is NOT the requested one for `int64`: a frame set carries a NaN-id
-    ball row and numpy int64 cannot hold NaN, so the producer's own concat upcasts to float64.
-    Measured, not assumed -- and Leg B must land on the same `player_id` dtype or the legs disagree
-    about identity before any value is compared.
+    The frames hold text for each requested dtype, because the producer gives text (ADR-155). Leg B must
+    hold the same ids in the same form, or the legs disagree about identity before any value is compared.
+    So the ids are compared as they are, and never through `id_compat`: a dtype `object` can hold numbers.
 
     F1b (ADR-106): `team_id` is exempt from the legs-must-match rule. Leg A goes through the producer,
-    which stores `team_id` as `category` (over an Int64-first underlying); Leg B is hand-built. The two
+    which stores `team_id` as a `category` of texts; Leg B is hand-built. The two
     need NOT share `team_id` dtype -- `id_compat._decat` makes category vs its underlying value-neutral
     (the ADR-019 category-axis gate proves the aggregator features are identical), so the audit compares
     FEATURE values regardless of the id-column dtype. What is asserted is that the producer emits the
@@ -183,8 +182,9 @@ def test_id_dtype_parameterization_reaches_the_producer(id_dtype):
 
     assert str(actions_a["player_id"].dtype) == id_dtype
     assert actions_a["player_id"].dtype == actions_b["player_id"].dtype
-    assert str(frames_a["player_id"].dtype) == F.frame_id_dtype(id_dtype)
-    assert frames_a["player_id"].dtype == frames_b["player_id"].dtype
+    assert frames_a["player_id"].dtype == frames_b["player_id"].dtype == object
+    for column in ("player_id", "team_id"):
+        assert set(frames_a[column].dropna()) == set(frames_b[column].dropna()), column
     assert isinstance(frames_a["team_id"].dtype, pd.CategoricalDtype)
 
 
@@ -233,4 +233,4 @@ def test_an_entry_variant_moves_only_its_own_players_in_its_own_frames():
         diff = moved[(moved[["x", "y"]].to_numpy() != shared[["x", "y"]].to_numpy()).any(axis=1)]
         over = F._VARIANT_BASE[variant]
         assert set(diff["frame_id"]) == set(over)  # Leg A: one frame per action, frame_id == action_id
-        assert set(diff["player_id"]) == {pid for players in over.values() for pid in players}
+        assert set(diff["player_id"]) == {str(pid) for players in over.values() for pid in players}

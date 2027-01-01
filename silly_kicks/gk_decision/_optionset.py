@@ -6,7 +6,7 @@ from typing import Protocol, runtime_checkable
 
 import pandas as pd
 
-from silly_kicks.id_compat import ids_isin
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import OPTION_ROW_COLUMNS
 
@@ -59,8 +59,8 @@ class SkillCornerGIOptionSet:
     """
 
     def __init__(self, parsed_options: pd.DataFrame, *, keeper_ids) -> None:
-        self._parsed = parsed_options
         self._keeper_ids = list(keeper_ids)
+        self._parsed = require_typed_ids("SkillCornerGIOptionSet", parsed_options, keeper_ids=self._keeper_ids)
 
     def option_rows(self) -> pd.DataFrame:
         """Uniform option-rows for the GK-possession options in the parsed GI table.
@@ -69,10 +69,10 @@ class SkillCornerGIOptionSet:
         --------
         Restrict parsed GI rows to keeper possessions and map to the uniform schema::
 
-            rows = SkillCornerGIOptionSet(parsed_options, keeper_ids=[99]).option_rows()
+            rows = SkillCornerGIOptionSet(parsed_options, keeper_ids=["99"]).option_rows()
         """
         p = self._parsed
-        gk = p[ids_isin(p["possessor_id"], self._keeper_ids).to_numpy()].copy()
+        gk = p[p["possessor_id"].isin(self._keeper_ids)].copy()
         out = pd.DataFrame(
             {
                 "game_id": gk["game_id"],

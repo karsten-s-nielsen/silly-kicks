@@ -120,3 +120,5 @@ The corollary for review: when a schema constant grows a per-provider variant, a
 variant is expressing a genuine provider difference (kloppy's string domain types — yes) or
 repairing the base (Gradient Sports' `Int64` — no). The second kind should be fixed at the base the
 day it is written.
+
+**Amendment (2026-12-31, ADR-155).** The ids of the frames are text: `object` for the game and the player, a category of texts for the team. The ball row still has no team and no player. No producer casts an id to a number any more.

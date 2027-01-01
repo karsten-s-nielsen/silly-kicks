@@ -4,7 +4,7 @@
 how much attacking threat the realized shape failed to suppress versus the best REACHABLE
 repositioning. Frame/team grain (the defending unit's positioning efficiency).
 
-Hexagonal: imports ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.id_compat`` +
+Hexagonal: imports ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.typed_ids`` +
 ``silly_kicks.spadl.config`` (pitch geometry, the gkdv precedent) only. ``xt`` is INJECTED.
 
 See NOTICE for full bibliographic citations.
@@ -21,7 +21,6 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import float_values, frame_times, missing_rows
-from silly_kicks.id_compat import canonical_id, ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 
 # Public tracking seams.
@@ -32,6 +31,7 @@ from silly_kicks.tracking import (
     resolve_defended_goals,
 )
 from silly_kicks.tracking.frame_checks import rows_with_content
+from silly_kicks.typed_ids import require_typed_ids, row_keys, to_typed_ids
 
 from ._config import PositioningParams
 from ._constraints import ReachabilityConstraint
@@ -68,7 +68,7 @@ def _seed(game_id, period_id, frame_id) -> int:
 
     Python's ``hash`` is salted per process; ``hashlib`` is not.
     """
-    token = f"{canonical_id(game_id)}|{canonical_id(period_id)}|{canonical_id(frame_id)}"
+    token = f"{game_id}|{int(period_id)}|{int(frame_id)}"
     return int(hashlib.sha256(token.encode("utf-8")).hexdigest()[:8], 16)
 
 
@@ -88,37 +88,13 @@ def _downsample(frames: pd.DataFrame, sample_fps: float) -> pd.DataFrame:
     kept = keyframes.sort_values([*_FRAME_KEYS]).drop_duplicates(
         subset=["game_id", "period_id", "_bucket"], keep="first"
     )
-    kept_keys = {
-        (canonical_id(g), canonical_id(p), canonical_id(f))
-        for g, p, f in zip(kept["game_id"], kept["period_id"], kept["frame_id"], strict=True)
-    }
-    mask = [
-        (canonical_id(g), canonical_id(p), canonical_id(f)) in kept_keys
-        for g, p, f in zip(frames["game_id"], frames["period_id"], frames["frame_id"], strict=True)
-    ]
-    return frames[pd.Series(mask, index=frames.index)]
+    kept_keys = set(row_keys(kept, _FRAME_KEYS))
+    return frames[pd.Series([key in kept_keys for key in row_keys(frames, _FRAME_KEYS)], index=frames.index)]
 
 
 def _possession_by_key(carrier: pd.DataFrame) -> dict:
-    """Canonical ``(game, period, frame) -> ball_carrier_team_id`` (raw id kept as the value)."""
-    out: dict = {}
-    for g, p, f, team in zip(
-        carrier["game_id"], carrier["period_id"], carrier["frame_id"], carrier["ball_carrier_team_id"], strict=True
-    ):
-        out[(canonical_id(g), canonical_id(p), canonical_id(f))] = None if pd.isna(team) else team
-    return out
-
-
-def _distinct_teams(nonball: pd.DataFrame) -> list:
-    """Distinct RAW team ids among non-ball rows (de-duplicated on the canonical id)."""
-    seen: set = set()
-    teams: list = []
-    for t in nonball["team_id"].dropna():
-        c = canonical_id(t)
-        if c not in seen:
-            seen.add(c)
-            teams.append(t)
-    return teams
+    """``(game, period, frame) -> ball_carrier_team_id``."""
+    return {(g, p, f): team for g, p, f, team in row_keys(carrier, [*_FRAME_KEYS, "ball_carrier_team_id"])}
 
 
 def _drop_row(key, source: str, defending, *, n_movable: object = pd.NA) -> dict:
@@ -178,6 +154,7 @@ def compute_positioning_gap(
         scored = samples[samples["positioning_gap_source"] == "scored"]
         assert report.conserves()
     """
+    frames = require_typed_ids("compute_positioning_gap", frames, movable=movable)
     has_vxvy = "vx" in frames.columns and "vy" in frames.columns
     declared_all = (
         "speed_source" in frames.columns
@@ -232,7 +209,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
     nonball = grp[~_flag(grp["is_ball"])]
 
     # 1) two-team frame (structural precondition, distinct from out-of-domain)
-    teams = _distinct_teams(nonball)
+    teams = list(nonball["team_id"].dropna().unique())
     if len(teams) != 2:
         return _drop_row(key, "excluded_not_two_teams", None)
 
@@ -241,16 +218,16 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         return _drop_row(key, "velocity_unavailable", None)
 
     # 3) possession (opponent) + defending team
-    poss = possession.get((canonical_id(g), canonical_id(p), canonical_id(f)))
+    poss = possession.get(key)
     ball = grp[_flag(grp["is_ball"])]
     if poss is None and bool(missing_rows(nonball, "x", "y").any() or missing_rows(ball, "x", "y").any()):
         # A player row with no position gives the frame no carrier (ADR-143 point 7): its geometry is missing, not
         # out of domain. No possession, so the defending team is not known (team_id NA). A ball with no position
         # gives the frame no carrier too, and its geometry is missing in the same way.
         return _drop_row(key, "unresolved_geometry", None)
-    if poss is None or not any(same_id(t, poss) for t in teams):
+    if poss is None or poss not in teams:
         return _drop_row(key, "excluded_out_of_domain", None)
-    defending_list = [t for t in teams if not same_id(t, poss)]
+    defending_list = [t for t in teams if t != poss]
     if len(defending_list) != 1:
         return _drop_row(key, "excluded_not_two_teams", None)
     defending = defending_list[0]
@@ -281,7 +258,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
     if movable is None:
         mov = list(
             nonball.loc[
-                (~_flag(nonball["is_goalkeeper"])) & ids_match(nonball["team_id"], defending),
+                (~_flag(nonball["is_goalkeeper"])) & (nonball["team_id"] == defending),
                 "player_id",
             ].dropna()
         )
@@ -291,7 +268,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         return _drop_row(key, "degenerate_no_movable", defending, n_movable=0)
     # A movable defender with no velocity: the reach of a move is not known, so the gap is not known. The frame is
     # not scored; its gap needs a velocity that the frame does not hold.
-    movers = nonball[ids_isin(nonball["player_id"], mov).to_numpy(dtype=bool)]
+    movers = nonball[nonball["player_id"].isin(mov)]
     if bool(missing_rows(movers, "vx", "vy").any()):
         return _drop_row(key, "velocity_unavailable", defending, n_movable=len(mov))
 
@@ -333,8 +310,8 @@ def summarize_positioning_gap(samples: pd.DataFrame) -> pd.DataFrame:
     """Aggregate :func:`compute_positioning_gap` samples per ``(game_id, team_id)``.
 
     ``mean_positioning_gap`` is the mean over SCORED rows only (never over NaN-gap drops);
-    ``n_scored`` + one ``n_<reason>`` count per drop reason. Grouped on the CANONICAL id, raw id
-    emitted (ADR-019). The defending team of drop rows that could not resolve a team is NA.
+    ``n_scored`` + one ``n_<reason>`` count per drop reason. The defending team of drop rows that could not
+    resolve a team is NA.
 
     Examples
     --------
@@ -345,16 +322,13 @@ def summarize_positioning_gap(samples: pd.DataFrame) -> pd.DataFrame:
         summary[["game_id", "team_id", "mean_positioning_gap", "n_scored"]]
         # Rows are per-match rollups, not a ranking; ordering teams is a consumer choice (ADR-110).
     """
+    samples = require_typed_ids("summarize_positioning_gap", samples)
     cols = ["game_id", "team_id", "mean_positioning_gap", "n_scored", *_summary_drop_columns()]
     if len(samples) == 0:
         return pd.DataFrame(columns=cols)
 
-    df = samples.copy()
-    df["_g"] = df["game_id"].map(canonical_id)
-    df["_t"] = df["team_id"].map(lambda t: pd.NA if pd.isna(t) else canonical_id(t))
-
     out_rows: list[dict] = []
-    for _, grp in df.groupby(["_g", "_t"], dropna=False, sort=True):
+    for _, grp in samples.groupby(["game_id", "team_id"], dropna=False, sort=True):
         scored = grp[grp["positioning_gap_source"] == "scored"]
         row = {
             "game_id": grp["game_id"].iloc[0],
@@ -367,7 +341,7 @@ def summarize_positioning_gap(samples: pd.DataFrame) -> pd.DataFrame:
                 continue
             row[f"n_{reason}"] = int((grp["positioning_gap_source"] == reason).sum())
         out_rows.append(row)
-    return pd.DataFrame(out_rows, columns=cols)
+    return to_typed_ids(pd.DataFrame(out_rows, columns=cols))
 
 
 def _finalize_samples(rows: list[dict]) -> pd.DataFrame:

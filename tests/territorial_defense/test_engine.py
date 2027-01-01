@@ -30,10 +30,12 @@ from ._fixtures import (
 
 
 def test_remove_player_row_drops_exactly_one_and_is_pure():
-    f = pd.DataFrame({"player_id": [0, 1, 2, 3], "is_ball": [False, False, False, True], "x": [1.0, 2.0, 3.0, 4.0]})
+    f = pd.DataFrame(
+        {"player_id": ["0", "1", "2", "3"], "is_ball": [False, False, False, True], "x": [1.0, 2.0, 3.0, 4.0]}
+    )
     cf = remove_player_row(f, player_pos=1)
     assert cf is not f and len(f) == 4  # pure, input intact
-    assert len(cf) == 3 and 1 not in cf["player_id"].tolist()
+    assert len(cf) == 3 and "1" not in cf["player_id"].tolist()
 
 
 def test_local_completeness_gate_two_sided():
@@ -69,11 +71,11 @@ def test_removal_depletion_guard_two_sided_with_threat_evidence():
 def test_select_arm_a_domain_filters_defensive_types_and_derives_attacking_team():
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1, 1],
+            "game_id": ["1", "1", "1"],
             "period_id": [1, 1, 1],
             "action_id": [0, 1, 2],
-            "team_id": pd.array([1, 1, 2], dtype="Int64"),
-            "player_id": pd.array([102, 106, 201], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "2"], dtype=object),
+            "player_id": pd.array(["102", "106", "201"], dtype=object),
             "type_id": [10, 0, 9],  # interception (in), pass (out), tackle (in)
         }
     )
@@ -82,9 +84,9 @@ def test_select_arm_a_domain_filters_defensive_types_and_derives_attacking_team(
     assert dom["frame_id"].tolist() == [0, 2]
     # defender team 1 -> attacking team 2, and vice versa
     row0 = dom[dom["action_id"] == 0].iloc[0]
-    assert row0["defending_team_id"] == 1 and row0["attacking_team_id"] == 2
+    assert row0["defending_team_id"] == "1" and row0["attacking_team_id"] == "2"
     row2 = dom[dom["action_id"] == 2].iloc[0]
-    assert row2["defending_team_id"] == 2 and row2["attacking_team_id"] == 1
+    assert row2["defending_team_id"] == "2" and row2["attacking_team_id"] == "1"
 
 
 # --- conservation (ADR-042) --------------------------------------------------------------------
@@ -108,11 +110,11 @@ def _mixed_domain_and_frames():
 
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1, 1, 1, 1],
+            "game_id": ["1", "1", "1", "1", "1"],
             "period_id": [1, 1, 1, 1, 1],
             "action_id": [0, 1, 2, 3, 4],
-            "team_id": pd.array([1, 1, 1, 1, 2], dtype="Int64"),
-            "player_id": pd.array([102, 102, 102, 102, 201], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "1", "1", "2"], dtype=object),
+            "player_id": pd.array(["102", "102", "102", "102", "201"], dtype=object),
             "type_id": [10, 10, 10, 10, 0],  # 4 interceptions (in-domain) + 1 team-2 pass (out)
         }
     )
@@ -149,11 +151,11 @@ def test_engine_reads_each_games_own_polygon():
     import pytest
 
     actions, frames, visible_area = _mixed_domain_and_frames()
-    game2_actions, game2_frames = actions.assign(game_id=2), frames.assign(game_id=2)
+    game2_actions, game2_frames = actions.assign(game_id="2"), frames.assign(game_id="2")
     game2_visible = visible_area.assign(polygon=visible_area["polygon"].iloc[::-1].to_list())
     games = [
-        (actions, frames, visible_area.assign(game_id=1)),
-        (game2_actions, game2_frames, game2_visible.assign(game_id=2)),
+        (actions, frames, visible_area.assign(game_id="1")),
+        (game2_actions, game2_frames, game2_visible.assign(game_id="2")),
     ]
 
     def classify(acts, frs, va):
@@ -172,7 +174,7 @@ def test_engine_reads_each_games_own_polygon():
 
 def test_action_ltr_goal_map_resolves_both_ends():
     # per-action-LTR convention: acting team attacks x=105 (defends 0); opponent defends 105.
-    gm = action_ltr_goal_map(7, 1, acting_team_id=1, opponent_team_id=2)
+    gm = action_ltr_goal_map(7, 1, acting_team_id="1", opponent_team_id="2")
     assert gm.attacked_goal(7, 1, 1, allow_guess=True) == 105.0  # acting attacks opponent's end
     assert gm.attacked_goal(7, 1, 2, allow_guess=True) == 0.0  # opponent attacks acting's end
     assert gm.attacked_goal(7, 1, "1", allow_guess=True) == 105.0  # dtype-agnostic keys (ADR-019/055)
@@ -182,13 +184,13 @@ def test_action_ltr_goal_map_is_a_goalmap():
     # Not an ADR-055 fork: same GoalMap type + accessor as resolve_defended_goals.
     from silly_kicks.tracking import GoalMap
 
-    assert isinstance(action_ltr_goal_map(1, 1, acting_team_id=1, opponent_team_id=2), GoalMap)
+    assert isinstance(action_ltr_goal_map(1, 1, acting_team_id="1", opponent_team_id="2"), GoalMap)
 
 
 # --- ADR-143 point 7: an incomplete frame -------------------------------------------
 
 
-def _blank(frame: pd.DataFrame, pid: int | None, **values) -> pd.DataFrame:
+def _blank(frame: pd.DataFrame, pid: str | None, **values) -> pd.DataFrame:
     out = frame.copy()
     rows = out["is_ball"].astype(bool) if pid is None else (out["player_id"] == pid)
     assert rows.sum() == 1
@@ -201,11 +203,11 @@ def _classify_one_frame(frame: pd.DataFrame) -> str:
     frames = _stamp(frame, 0)
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1],
+            "game_id": ["1", "1"],
             "period_id": [1, 1],
             "action_id": [0, 1],
-            "team_id": pd.array([1, 2], dtype="Int64"),
-            "player_id": pd.array([102, 201], dtype="Int64"),
+            "team_id": pd.array(["1", "2"], dtype=object),
+            "player_id": pd.array(["102", "201"], dtype=object),
             "type_id": [10, 0],
         }
     )
@@ -221,7 +223,7 @@ def test_the_complete_rich_frame_is_scored():
 
 def test_a_frame_with_a_blank_row_is_incomplete_frame_before_any_count():
     """C11: the defender counts read rows, not positions; a blank row is ``incomplete_frame``, never scored."""
-    for pid, values in [(103, {"x": np.nan}), (202, {"y": np.nan}), (None, {"x": np.nan, "y": np.nan})]:
+    for pid, values in [("103", {"x": np.nan}), ("202", {"y": np.nan}), (None, {"x": np.nan, "y": np.nan})]:
         assert _classify_one_frame(_blank(make_rich_frame(), pid, **values)) == "incomplete_frame", pid
 
 
@@ -230,7 +232,7 @@ def test_frame_is_incomplete_reads_velocity_only_where_the_frame_carries_it():
     assert not frame_is_incomplete(rich, method="spearman")
     with_velocity = rich.assign(vx=0.0, vy=0.0)
     assert not frame_is_incomplete(with_velocity, method="spearman")
-    no_velocity = _blank(with_velocity, 204, vx=np.nan)
+    no_velocity = _blank(with_velocity, "204", vx=np.nan)
     assert frame_is_incomplete(no_velocity, method="spearman")
     assert not frame_is_incomplete(no_velocity, method="voronoi")
 

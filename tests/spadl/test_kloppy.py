@@ -20,6 +20,7 @@ import pytest
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl import kloppy as kloppy_mod
 from silly_kicks.spadl.schema import KLOPPY_SPADL_COLUMNS
+from silly_kicks.typed_ids import require_typed_ids
 
 
 def _line_ups(events: list[dict]) -> list[dict]:
@@ -58,6 +59,7 @@ def test_each_team_shoots_at_the_right_goal_in_both_periods(tmp_path):
     actions, _ = kloppy_mod.convert_to_actions(
         statsbomb.load(event_data=str(path), lineup_data=str(line_ups)), game_id=7584
     )
+    require_typed_ids("kloppy", actions)  # the game id is a number, and the file has numbers
 
     shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
     start_x = shots.groupby(["team_id", "period_id"])["start_x"].agg(["median", "size"])

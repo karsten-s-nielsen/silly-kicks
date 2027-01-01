@@ -92,7 +92,6 @@ from silly_kicks.coordination._windows import (
     possession_windows_from_actions,
     possession_windows_from_frames,
 )
-from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.tracking import GoalMap
 
 
@@ -112,7 +111,7 @@ def _cast(rows: list[dict[str, Any]], columns: dict[str, str]) -> pd.DataFrame:
 
 
 def _cid(v: Any) -> object:  # Any: pandas isna overloads reject `object` (the pandas-Scalar friction)
-    return pd.NA if pd.isna(v) else canonical_id(v)
+    return pd.NA if pd.isna(v) else v
 
 
 def _orientation_signs(spec: PairSpec, reference_is_b: bool) -> tuple[float, float]:
@@ -151,7 +150,7 @@ def _ref_is_b(ps: PeriodSignals, wrow: pd.Series) -> bool:
     if not _is_possession(wrow["window_source"]):
         return False
     att = wrow["attacking_team_id"]
-    return same_id(att, ps.team_ids[1])  # an NA attacking team is no team (ADR-019)
+    return pd.notna(att) and att == ps.team_ids[1]  # an NA attacking team is no team
 
 
 def _iter_windows(signals: CoordinationSignals):
@@ -160,14 +159,8 @@ def _iter_windows(signals: CoordinationSignals):
             yield ps, signals.windows.loc[row_idx], int(s), int(e)
 
 
-def _seed_game(ps: PeriodSignals) -> str:
-    """The game component of every surrogate seed key: the CANONICAL id (spec 7.9, ADR-019), so a game id stored as
-    1.0 draws exactly what the same game stored as 1 draws."""
-    return str(canonical_id(ps.game_id))
-
-
 def _wkey(ps: PeriodSignals, wrow: pd.Series) -> tuple:
-    return (str(canonical_id(ps.game_id)), int(ps.period_id), wrow["window_kind"], int(wrow["window_id"]))
+    return (str(ps.game_id), int(ps.period_id), wrow["window_kind"], int(wrow["window_id"]))
 
 
 def _f(v) -> float:
@@ -288,7 +281,7 @@ def _reads_open(family: str, row: Mapping[str, Any], parts: set[tuple[object, ob
         return any((team, None if pd.isna(player) else player) in parts for team, player in sides)
     own, runs = row.get("team_id"), family.startswith("coordination_cluster")
     return any(
-        family == "coordination_team_sync" or ((player is not None) == runs and (pd.isna(own) or same_id(team, own)))
+        family == "coordination_team_sync" or ((player is not None) == runs and (pd.isna(own) or team == own))
         for team, player in parts
     )
 
@@ -369,7 +362,7 @@ def _dyad_bindings(
         if (include_goalkeeper or not ps.players[(tm, pid)].is_goalkeeper) and tm in roster:
             roster[tm].append(pid)
     for tm in roster:
-        roster[tm].sort(key=lambda p: str(canonical_id(p)))
+        roster[tm].sort()
     out: list[_Binding] = []
     if spec.role == "same_team":
         for tm in (ta, tb):
@@ -385,12 +378,9 @@ def _dyad_bindings(
     return out
 
 
-def _attacking_defending(attacking_team_id: object, ta: object, tb: object) -> tuple[object, object]:
-    """Map the windows table's ``attacking_team_id`` to the PERIOD's (attacking, defending) team objects. The returned
-    ids are the frames' team ids (``ta``/``tb``), never the raw window value, because they key into the frame-keyed
-    signal maps -- a str/int dtype drift between the actions-derived window and the frames would otherwise KeyError
-    (review A-26). Matching is via ``id_compat`` (ADR-019), never a raw ``==``."""
-    return (ta, tb) if same_id(attacking_team_id, ta) else (tb, ta)
+def _attacking_defending(attacking_team_id: str | None, ta: object, tb: object) -> tuple[object, object]:
+    """Map the windows table's ``attacking_team_id`` to the PERIOD's (attacking, defending) team objects."""
+    return (ta, tb) if pd.notna(attacking_team_id) and attacking_team_id == ta else (tb, ta)
 
 
 def _pair_teams(ps: PeriodSignals, wrow: pd.Series) -> tuple[object, object]:
@@ -686,7 +676,7 @@ def _iaaft_draws(ps, ctx: _Ctx, segs, params: CoordinationParams, fs: float, des
     """
     w0, w1 = int(ctx.idx.min()), int(ctx.idx.max()) + 1
     seg_rngs = [
-        surrogate_rng(params.surrogate_seed, (_seed_game(ps), int(ps.period_id), int(lo), *descriptor, family))
+        surrogate_rng(params.surrogate_seed, (ps.game_id, int(ps.period_id), int(lo), *descriptor, family))
         for lo, _hi in segs
     ]
     vb = np.empty((params.n_surrogates, w1 - w0))
@@ -767,9 +757,7 @@ def _surrogate(ps, ctx, signal_b, params, fs, descriptor, family, null_fn, obs_v
         tau = round(params.min_shift_s[signal_b if signal_b in params.min_shift_s else "cluster_amplitude"] * fs)
         shift_cols: list[np.ndarray] = []
         for lo, hi in segs:
-            rng = surrogate_rng(
-                params.surrogate_seed, (_seed_game(ps), int(ps.period_id), int(lo), *descriptor, family)
-            )
+            rng = surrogate_rng(params.surrogate_seed, (ps.game_id, int(ps.period_id), int(lo), *descriptor, family))
             sh = draw_shifts(rng, hi - lo, tau, params.n_surrogates)
             if sh is None:
                 return triples, "segment_too_short", 0
@@ -1664,7 +1652,7 @@ def _possession_spectral_row(ps, wrow, s, e, fs, min_n, signals) -> dict[str, An
     numeric = np.full(e - s, np.nan)
     for i, v in enumerate(poss):
         if not pd.isna(v):
-            numeric[i] = 1.0 if same_id(v, ta) else 0.0
+            numeric[i] = 1.0 if v == ta else 0.0
     if not np.isfinite(numeric).any():
         row["coord_duration_s"] = 0.0
         row["coord_n_segments"] = 0
@@ -1682,13 +1670,11 @@ def _possession_spectral_row(ps, wrow, s, e, fs, min_n, signals) -> dict[str, An
 
 
 # --------------------------------------------------------------------------- cluster phase + team sync
-def _cluster_roster(ps: PeriodSignals, tm: object, params: CoordinationParams) -> list[tuple[object, PlayerSeries]]:
+def _cluster_roster(ps: PeriodSignals, tm: object, params: CoordinationParams) -> list[tuple[str, PlayerSeries]]:
     """The team's cluster players (goalkeeper per ``include_goalkeeper["cluster"]``) in column order."""
     include_gk = params.include_goalkeeper["cluster"]
-    players = [
-        (pid, pl) for (t2, pid), pl in ps.players.items() if same_id(t2, tm) and (include_gk or not pl.is_goalkeeper)
-    ]
-    players.sort(key=lambda kp: str(canonical_id(kp[0])))
+    players = [(pid, pl) for (t2, pid), pl in ps.players.items() if t2 == tm and (include_gk or not pl.is_goalkeeper)]
+    players.sort(key=lambda kp: kp[0])
     return players
 
 
@@ -1827,12 +1813,12 @@ def _run_shift_draws(
         rng = surrogate_rng(
             params.surrogate_seed,
             (
-                _seed_game(ps),
+                ps.game_id,
                 int(ps.period_id),
                 lo,
-                str(canonical_id(tm)),
+                tm,
                 axis,
-                str(canonical_id(c.pids[player])),
+                c.pids[player],
                 "cluster",
             ),
         )
@@ -2074,8 +2060,8 @@ def _team_sync_row(ps, wrow, axis, cache, s, e, fs, params, signals, kern: _Clus
     row["team_b_id"] = _cid(tb)
     share = row_detected_share((_team_det(ps, ta), _team_det(ps, tb)), s, e)  # spec 7.11, A-08
     row["coord_detected_share"] = share
-    ca = cache[(str(canonical_id(ta)), axis)]
-    cb = cache[(str(canonical_id(tb)), axis)]
+    ca = cache[ta, axis]
+    cb = cache[tb, axis]
     reason: str | None = None
     if insufficient_detection(share, params.min_observed_fraction["team_sync"]):
         reason = "insufficient_detection"
@@ -2128,7 +2114,7 @@ def _team_sync_surrogate(ps, tb, axis, cb: _ClusterCtx, amp_a, s, e, both, obs_r
     for lo, hi in segs:
         rng = surrogate_rng(
             params.surrogate_seed,
-            (_seed_game(ps), int(ps.period_id), int(lo), str(canonical_id(tb)), axis, "team_sync"),
+            (ps.game_id, int(ps.period_id), int(lo), tb, axis, "team_sync"),
         )
         sh = draw_shifts(rng, hi - lo, tau, params.n_surrogates)
         if sh is None:
@@ -2162,7 +2148,7 @@ def compute_cluster_phase(
         for tm in ps.team_ids:
             for axis in ("x", "y"):
                 ctx = _cluster_ctx(ps, tm, axis, params, kern)
-                cache[(str(canonical_id(tm)), axis)] = ctx
+                cache[tm, axis] = ctx
                 if ctx is not None:
                     # a sample voided by a blank player is incomplete, not below min_players (ADR-143 point 7)
                     n_below_min += int((ctx.on_pitch.any(axis=1) & ~ctx.usable & ~ctx.incomplete).sum())
@@ -2170,7 +2156,7 @@ def compute_cluster_phase(
             wrow = signals.windows.loc[row_idx]
             for tm in ps.team_ids:
                 for axis in ("x", "y"):
-                    c = cache[(str(canonical_id(tm)), axis)]
+                    c = cache[tm, axis]
                     t_row, players = _cluster_team_and_players(ps, wrow, tm, axis, c, s, e, fs, params, signals, kern)
                     t_rows.append(t_row)
                     p_rows.extend(players)

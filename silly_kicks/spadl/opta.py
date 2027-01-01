@@ -2,12 +2,14 @@
 
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import config as spadlconfig
 from .base import (
@@ -89,10 +91,10 @@ _EXCLUDED_EVENT_TYPES: frozenset[str] = frozenset(
 
 def convert_to_actions(
     events: pd.DataFrame,
-    home_team_id: int,
+    home_team_id: int | str,
     *,
     preserve_native: list[str] | None = None,
-    goalkeeper_ids: set[int] | None = None,
+    goalkeeper_ids: Iterable[int | str] | None = None,
 ) -> tuple[pd.DataFrame, ConversionReport]:
     """
     Convert Opta events to SPADL actions.
@@ -101,7 +103,7 @@ def convert_to_actions(
     ----------
     events : pd.DataFrame
         DataFrame containing Opta events from a single game.
-    home_team_id : int
+    home_team_id : int or str
         ID of the home team in the corresponding game.
 
         Coordinate-convention contract: this converter expects
@@ -120,7 +122,7 @@ def convert_to_actions(
         output as extra columns. Each field must be present on the input
         ``events`` DataFrame and must not overlap with the SPADL schema.
         Synthetic actions inserted by ``_add_dribbles`` get NaN.
-    goalkeeper_ids : set[int] or None, default ``None``
+    goalkeeper_ids : iterable of int or str, or None, default ``None``
         Accepted for cross-provider API symmetry with the
         ``sportec`` / ``metrica`` converters (silly-kicks 1.10.0+); has
         no effect on Opta output because Opta's source events natively
@@ -151,6 +153,7 @@ def convert_to_actions(
     """
     _validate_input_columns(events, EXPECTED_INPUT_COLUMNS, provider="Opta")
     _validate_preserve_native(events, preserve_native, provider="Opta")
+    events = to_typed_ids(events)
     # goalkeeper_ids: accepted for cross-provider API symmetry; no-op for
     # Opta because source events natively mark GK actions.
     _ = goalkeeper_ids

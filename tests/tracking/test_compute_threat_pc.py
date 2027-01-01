@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 
 from silly_kicks.tracking import compute_threat_pc
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking._gk_test_helpers import _make_two_team_frame
 from tests.tracking._goal_map_helpers import goal_map_for
 
@@ -71,7 +72,7 @@ def _frame(gk_xy: tuple[float, float] = GK_ON_LINE):
     ball = frame["is_ball"].astype(bool)
     frame.loc[ball, "x"] = _BALL_XY[0]
     frame.loc[ball, "y"] = _BALL_XY[1]
-    return frame
+    return to_typed_ids(frame)
 
 
 def test_returns_a_finite_scalar():

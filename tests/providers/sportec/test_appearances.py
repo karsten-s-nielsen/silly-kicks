@@ -15,6 +15,7 @@ API is unreachable.
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -104,6 +105,24 @@ def test_gk_sub_and_emergency_keeper() -> None:
 
     # A validated port with the right shape.
     validate_keeper_appearances(ap)
+
+
+def test_number_ids_in_the_events_are_the_text_ids_of_the_match_info() -> None:
+    number = {"DFL-CLU-H": 8, "DFL-CLU-A": 9, "GK-H": 1, "GK-H2": 2, "GK-A": 3, "OUT-A": 4}
+    text = {name: str(n) for name, n in number.items()}
+    info = replace(_match_info(), gk_player_ids=frozenset({"GK-H", "GK-H2", "GK-A"}))  # two at home: the first acts
+    typed = replace(
+        info,
+        home_team_id="8",
+        away_team_id="9",
+        player_team_map={text[name]: side for name, side in info.player_team_map.items()},
+        gk_player_ids=frozenset(text[name] for name in info.gk_player_ids),
+    )
+    events = _bronze().map(lambda value: number.get(value, value))
+    want = extract_keeper_appearances(info, _bronze(), game_id="7")
+    assert set(want["game_id"]) == {"7"}
+    want = want.map(lambda value: text.get(value, value)).astype(want.dtypes)
+    pd.testing.assert_frame_equal(extract_keeper_appearances(typed, events, game_id=7), want)
 
 
 def test_starters_open_at_period_one() -> None:

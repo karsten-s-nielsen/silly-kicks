@@ -92,7 +92,7 @@ KEEPER_ID_SOURCE_VALUES: tuple[str, ...] = (
 #     an extractor converts its provider's native time (frames / clock / minute) into this base.
 #     ``end_time_seconds`` may be ``+inf`` / NaN, meaning "to the period end".
 #   * The three ids are ``object`` (string-tolerant), NOT ``Int64``: DFL ids are strings
-#     (``MatchInfo.gk_player_ids: frozenset[str]``) and SkillCorner ids are strings, so ``Int64`` would
+#     (``MatchInfo.gk_player_ids: frozenset[str]``) and the extractors give text, so ``Int64`` would
 #     drop them. The port tolerates string AND numeric ids un-coerced; comparisons downstream route
 #     through ``id_compat`` (ADR-019).
 #: Column -> dtype schema for the ``KeeperAppearances`` port. ids ``object`` (see the note above).

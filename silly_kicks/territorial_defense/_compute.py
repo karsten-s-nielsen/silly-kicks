@@ -2,8 +2,8 @@
 
 Ties the engine + both arms together into a per-``(defender, match)`` samples table. Arm A
 (identity-exact) scores D's own defensive-action frames; Arm B (attribution-approximate) scores
-opponent passes whose target reflects into D's trimmed territory hull. Grouped on the CANONICAL
-player id (ADR-019), raw id emitted; a conserving :class:`TerritorialDefenseReport` (ADR-042).
+opponent passes whose target reflects into D's trimmed territory hull. Grouped on the
+player id; a conserving :class:`TerritorialDefenseReport` (ADR-042).
 
 HONEST LIMIT -- this metric is validated as an INSTRUMENT, NOT as player-attributable. The
 marginal-removal delta is team-conditioned by construction, and on a single-tournament /
@@ -23,11 +23,11 @@ import pandas as pd
 
 from silly_kicks._frame_convention import require_frame_convention
 from silly_kicks._frame_index import group_rows
-from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import build_trimmed_hull
 from silly_kicks.tracking import GoalEndUnresolvedError, pointers_by_action_row, resolve_defended_goals
 from silly_kicks.tracking.utils import link_actions_to_frames
+from silly_kicks.typed_ids import require_typed_ids, row_keys, to_typed_ids
 from silly_kicks.xthreat import require_fitted_xt
 
 from ._arms import arm_a_threat_suppressed, arm_b_threat_suppressed, contesting_defender_is_d
@@ -96,6 +96,9 @@ def compute_territorial_defense(
         samples, report = compute_territorial_defense(actions, frames, xt=xt)
         # samples: one row per (game_id, player_id); report conserves over the Arm-A domain.
     """
+    actions, frames, links, visible_area = require_typed_ids(
+        "compute_territorial_defense", actions, frames, links, visible_area
+    )
     require_fitted_xt(xt, caller="compute_territorial_defense")
     require_frame_convention(frames, frame_convention, caller="compute_territorial_defense")
     # L7: build the per-(game, period, frame) row-group index ONCE and thread it into every stage.
@@ -221,11 +224,10 @@ def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=No
         game_passes = passes_by_game.get(game_id)
         if game_passes is None or game_passes.empty:
             continue
-        # opponent passes (this game, not D's team, non-NA team). ids_match is fresh-RangeIndex, so
-        # .to_numpy() both sides before combining (id_compat/ADR-019); the .notna() drops NaN-team rows
-        # (aligning with territory/_compute -- a NaN team is not an opponent).
+        # opponent passes (this game, not D's team, non-NA team). A NaN team is not an opponent (as in
+        # territory/_compute).
         team = game_passes["team_id"]
-        not_d_team = team.notna().to_numpy(dtype=bool) & ~ids_match(team, defending_team_id).to_numpy(dtype=bool)
+        not_d_team = team.notna() & (team != defending_team_id)
         opp = game_passes[not_d_team]
         if opp.empty:
             continue
@@ -300,36 +302,31 @@ def _distinct_defenders(domain, actions, params):
 
     ADR-068: group the defensive actions by ``(game_id, player_id)`` ONCE, then O(1) ``.get`` per
     distinct defender -- never a per-defender full-``actions`` mask rescan (which is O(defenders *
-    actions), quadratic when both scale). ``group_rows`` keys canonically (ADR-019).
+    actions), quadratic when both scale).
     """
     defensive = actions[actions["type_id"].isin(list(params.defensive_action_type_ids))]
     by_defender = group_rows(defensive, ("game_id", "player_id"))
-    seen: dict = {}
-    for cand in domain.itertuples():
-        key = (canonical_id(cand.game_id), canonical_id(cand.defender_id))
-        if key in seen:
-            continue
-        seen[key] = True
+    for cand in domain.drop_duplicates(["game_id", "defender_id"]).itertuples():
         yield (cand.game_id, cand.defender_id, cand.defending_team_id), by_defender.get(cand.game_id, cand.defender_id)
 
 
 def _assemble_samples(classified, arm_a, arm_b) -> pd.DataFrame:
-    """One row per (game_id, canonical defender id): a_/b_ aggregates + slippage + td_source."""
+    """One row per (game_id, defender_id): a_/b_ aggregates + slippage + td_source."""
     if arm_a.empty:
         # Owner ruling R17: an action set with no defensive action has an empty Arm-A domain. Return the
         # empty table with the dtypes the non-empty path gives, so a concat with a real result stays typed.
-        return _empty_samples(classified)
+        return _empty_samples()
     a = arm_a.copy()
-    a["_ck"] = list(zip(a["game_id"].map(canonical_id), a["defender_id"].map(canonical_id), strict=True))
+    a["_ck"] = row_keys(a, ["game_id", "defender_id"])
     # Build the per-defender lookups ONCE (ADR-068), not a full-table rescan per group.
     b = arm_b.copy()
     b_by_ck: dict = {}
     if not b.empty:
-        b["_ck"] = list(zip(b["game_id"].map(canonical_id), b["defender_id"].map(canonical_id), strict=True))
+        b["_ck"] = row_keys(b, ["game_id", "defender_id"])
         b_by_ck = {ck: g for ck, g in b.groupby("_ck", sort=False)}
     empty_b = b.iloc[0:0]
     cl = classified.copy()
-    cl["_ck"] = list(zip(cl["game_id"].map(canonical_id), cl["defender_id"].map(canonical_id), strict=True))
+    cl["_ck"] = row_keys(cl, ["game_id", "defender_id"])
     drop_by_ck = {ck: str(g["td_source"].iloc[0]) for ck, g in cl.groupby("_ck", sort=False)}
     rows = []
     for ck, ag in a.groupby("_ck", sort=False):
@@ -351,7 +348,7 @@ def _assemble_samples(classified, arm_a, arm_b) -> pd.DataFrame:
         rows.append(
             {
                 "game_id": ag["game_id"].iloc[0],
-                "player_id": ag["defender_id"].iloc[0],  # raw id (ADR-019 .first())
+                "player_id": ag["defender_id"].iloc[0],
                 "a_threat_suppressed": a_sum,
                 "a_frames_scored": a_n,
                 "b_threat_suppressed": b_sum,
@@ -360,32 +357,17 @@ def _assemble_samples(classified, arm_a, arm_b) -> pd.DataFrame:
                 "td_source": td_source,
             }
         )
-    out = pd.DataFrame(rows, columns=["game_id", "player_id", *TD_SAMPLE_COLUMNS])
+    out = to_typed_ids(pd.DataFrame(rows, columns=["game_id", "player_id", *TD_SAMPLE_COLUMNS]))
     out["a_frames_scored"] = out["a_frames_scored"].astype("Int64")
     out["b_frames_scored"] = out["b_frames_scored"].astype("Int64")
     return out
 
 
-def _row_inferred_dtype(dtype):
-    """The dtype pandas infers when a table is built from non-null scalars of a column with ``dtype``.
-
-    The non-empty ``_assemble_samples`` path builds its id columns from ``.iloc[0]`` scalars, so a nullable
-    ``Int64`` source becomes ``int64`` and a string source becomes the default string dtype. The empty path
-    uses this mapping to give the same dtypes without any row to infer from.
-    """
-    if isinstance(dtype, pd.CategoricalDtype):
-        return _row_inferred_dtype(dtype.categories.dtype)
-    if pd.api.types.is_string_dtype(dtype):  # True for object and for every string dtype
-        return str  # object on pandas 2, the default str dtype on pandas 3 -- as row inference gives
-    numpy_dtype = getattr(dtype, "numpy_dtype", None)
-    return numpy_dtype if numpy_dtype is not None else dtype
-
-
-def _empty_samples(classified) -> pd.DataFrame:
+def _empty_samples() -> pd.DataFrame:
     """The zero-row samples table, typed as the non-empty path types it (owner ruling R17)."""
     dtypes = {
-        "game_id": _row_inferred_dtype(classified["game_id"].dtype),
-        "player_id": _row_inferred_dtype(classified["defender_id"].dtype),
+        "game_id": str,
+        "player_id": str,
         "a_threat_suppressed": "float64",
         "a_frames_scored": "Int64",
         "b_threat_suppressed": "float64",

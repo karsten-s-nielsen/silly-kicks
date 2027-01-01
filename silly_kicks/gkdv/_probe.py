@@ -29,14 +29,14 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import align_join_keys
 from silly_kicks.spadl import config as _spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._engine import (
     GkdvParams,
+    _defending,
     _goal_lookup,
     _pin_defended_goal,
-    _same_team,
     _with_seen_keeper,
     build_ghost_frames,
 )
@@ -67,8 +67,8 @@ def _build_dose_targets(frames: pd.DataFrame, provenance: pd.DataFrame) -> pd.Da
     Built internally by :func:`impose_defending_keeper_dose`; see its Examples.
     """
     scored = provenance[provenance["drop_reason"].isna()]
-    # defending keeper rows only (gk_team_id == defending_team_id), ADR-019-safe via the engine helper.
-    defending = scored[_same_team(scored["gk_team_id"], scored["defending_team_id"])]
+    # defending keeper rows only (gk_team_id == defending_team_id), by the engine helper.
+    defending = scored[_defending(scored)]
     defending = _with_seen_keeper(defending)  # no frame with a true gk_reads_estimate (ADR-109)
     defending = defending[[*_FRAME_KEYS, "defending_team_id", "ghost_x", "ghost_y", "displacement_m"]]
 
@@ -83,8 +83,7 @@ def _build_dose_targets(frames: pd.DataFrame, provenance: pd.DataFrame) -> pd.Da
         [*_FRAME_KEYS, "team_id", "x", "y"]
     ]
     gk = gk.rename(columns={"team_id": "defending_team_id", "x": "actual_x", "y": "actual_y"})
-    left, right = align_join_keys(defending, gk, [*_FRAME_KEYS, "defending_team_id"])
-    targets = left.merge(right, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
+    targets = defending.merge(gk, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
 
     goal_map = _pin_defended_goal(frames)
     targets["defended_goal_x"] = [
@@ -103,15 +102,14 @@ def _substitute_defending_keeper(
     params: GkdvParams,
 ) -> pd.DataFrame:
     """Mirror of ``_engine._write_back`` but for an IMPOSED (dose) position. PURE (new frame)."""
-    out = frames.copy()
+    out = frames.reset_index(drop=True)  # a row label of the caller can stand two times
     move = targets[[*_FRAME_KEYS, "defending_team_id"]].copy()
     move["imp_x"] = imp_x
     move["imp_y"] = imp_y
     gk_mask = (_flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])).to_numpy()
     gk_side = out.loc[gk_mask, [*_FRAME_KEYS, "team_id"]].rename(columns={"team_id": "defending_team_id"})
     move["_target"] = True
-    left, right = align_join_keys(gk_side, move, [*_FRAME_KEYS, "defending_team_id"])
-    joined = left.merge(right, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
+    joined = gk_side.merge(move, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
     joined.index = gk_side.index
     targeted = joined["_target"].eq(True).to_numpy()
     hit = targeted & joined["imp_x"].notna().to_numpy() & joined["imp_y"].notna().to_numpy()
@@ -130,13 +128,14 @@ def _substitute_defending_keeper(
             for col in ("vx", "vy", "speed"):
                 if col in out.columns:
                     out.loc[idx, col] = 0.0
+    out.index = frames.index
     return out
 
 
 def impose_defending_keeper_dose(
     frames: pd.DataFrame,
     *,
-    home_team_id: int | str,
+    home_team_id: str,
     dose: Dose,
     displacement: float | None = None,
     model=None,
@@ -159,9 +158,10 @@ def impose_defending_keeper_dose(
     Impose the saturating goal-line dose on the defending keeper::
 
         imposed, targets = impose_defending_keeper_dose(
-            frames, home_team_id=1, dose="saturating_goalline", model=ghost_model
+            frames, home_team_id="1", dose="saturating_goalline", model=ghost_model
         )
     """
+    frames = require_typed_ids("impose_defending_keeper_dose", frames, home_team_id=home_team_id)
     _, provenance, _ = build_ghost_frames(frames, model=model, home_team_id=home_team_id, params=params)
     targets = _build_dose_targets(frames, provenance)
     if not len(targets):
@@ -355,8 +355,10 @@ def paired_vector_controls(
         controls = paired_vector_controls(frames, targets, r=3, rng=np.random.default_rng(0))
         nd_control = controls["nearest"]  # only the nearest defender moved
     """
+    frames, targets = require_typed_ids("paired_vector_controls", frames, targets)
     from silly_kicks._frame_index import group_rows  # ADR-068 grouping seam (imports only id_compat)
 
+    labels_in, frames = frames.index, frames.reset_index(drop=True)  # a row label of the caller can stand two times
     outfield_mask = (~_flag(frames["is_ball"]) & ~_flag(frames["is_goalkeeper"])).to_numpy()
     outfield = frames.loc[outfield_mask]
     groups = group_rows(outfield, (*_FRAME_KEYS, "team_id"))  # key -> DataFrame (empty on miss)
@@ -402,5 +404,6 @@ def paired_vector_controls(
             dys = np.array([d for _, _, d in recs], dtype=float)
             cf.loc[labels, "x"] = (cf.loc[labels, "x"].to_numpy(dtype=float) + dxs).astype(str(cf["x"].dtype))
             cf.loc[labels, "y"] = (cf.loc[labels, "y"].to_numpy(dtype=float) + dys).astype(str(cf["y"].dtype))
+        cf.index = labels_in
         out[name] = cf
     return out

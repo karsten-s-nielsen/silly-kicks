@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids, row_keys
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     # TYPE_CHECKING-only, matching `_pin_defended_goal`'s function-local import of the seam:
     # `silly_kicks.tracking` is public (so the ADR-037 allowlist permits it), but gkdv keeps
@@ -15,23 +17,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     # `from __future__ import annotations` is on -- so nothing needs it at runtime.
     from silly_kicks.tracking import GoalMap
 
-# ADR-019 mandates this seam repo-wide for every id comparison. It is a PUBLIC module
-# (`silly_kicks.id_compat`, promoted in 4.53.0 from `tracking/_id_compat.py`) precisely
-# because it is a repo-wide requirement rather than a tracking internal -- so importing it
-# is not an exemption from gkdv's public-seams-only rule, it IS the rule.
-#
-# `home_team_id` is a caller-supplied scalar of uncontrolled dtype, and a raw `==`/`!=`
-# against an id COLUMN is the single most damaging bug shape in this codebase (measured live
-# at spadl/utils.py: an object-string `team_id` vs an int scalar makes `!=` True for EVERY
-# row). The guard on that boundary is the ENUMERATED registry
-# (`tests/invariants/conftest_id_scalar.py`'s `PUBLIC_ID_SCALAR_ENTRIES`, asserted by
-# `tests/invariants/test_public_id_scalar_registry.py`), which calls each public entry point
-# twice -- matched and mismatched-but-value-equal scalar -- and requires identical output.
-# It replaced an AST lint that was incomplete by construction: safe and unsafe uses are the
-# IDENTICAL AST, separable only by the scalar's provenance, which no syntactic rule can see.
 from silly_kicks._flags import _flag
 from silly_kicks._missing import by_number, float_columns, missing_rows
-from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal, same_id
 from silly_kicks.spadl import config as spadlconfig
 
 #: Attacking-third predicate: ball within this distance of the attacked goal (spec §4.1).
@@ -163,48 +150,15 @@ class GkdvReport:
 _DEFAULT_PARAMS = GkdvParams()
 
 
-def _id_key(values) -> pd.Series:
-    """Canonical id key as an object Series, mapped through the SCALAR ``canonical_id`` truth.
-
-    PRIMARY ROLE: building **hashable composite keys** for set membership -- the
-    ``(game_id, period_id, frame_id, team_id)`` tuples this module zips into sets. There is
-    no ``ids_equal`` equivalent for that: element-wise comparison helpers answer "are these
-    two columns equal", not "give me one canonical scalar per row that hashes consistently
-    across dtypes". Two frames carrying the same id as ``2`` and ``"2"`` must land on the
-    same tuple key, and only a per-element canonicalization delivers that.
-
-    It originally ALSO guarded ``_same_team`` against an integral float stored in an object
-    column -- the shape ``infer_ball_carrier`` then emitted for ``ball_carrier_team_id``,
-    which canonicalized to ``"2.0"`` against the frames' ``"2"`` and made ``ids_equal`` False
-    for EVERY row. That defect is now fixed at the source (``infer_ball_carrier`` restores
-    its source dtype; ``canonical_id_series`` probes object CONTENT), so ``_same_team`` no
-    longer needs the pre-mapping -- but the set-key uses are not redundant and remain.
-    """
-    return pd.Series(values).map(canonical_id).astype(object)
-
-
-def _same_team(a, b) -> np.ndarray:
-    """Dtype-safe element-wise team identity (ADR-019).
-
-    Calls ``ids_equal`` directly. The former ``_id_key`` pre-mapping here was verified
-    redundant rather than assumed: a differential test over every ordered pair of ten id
-    representations (int64, Int64, float64, object-of-float, object-of-int, object-of-str,
-    string, mixed, NA-bearing, genuine string ids) found ZERO divergence between the bare and
-    wrapped forms once ``silly_kicks.id_compat`` was fixed. Tolerance of a caller-supplied boxed-object
-    ``carrier=`` is pinned by
-    ``test_object_boxed_carrier_team_id_still_resolves_the_defending_keeper``.
-    """
-    return ids_equal(pd.Series(a), pd.Series(b)).to_numpy()
+def _defending(scored: pd.DataFrame) -> pd.Series:
+    """The rows of the keeper of the defending team."""
+    return scored["gk_team_id"].astype(object) == scored["defending_team_id"]
 
 
 def _pin_defended_goal(frames: pd.DataFrame) -> GoalMap:
     """The ONE goal-map instance (spec §4.2), reused for the defended-goal flip AND for
     defending-keeper selection. Never re-derived on counterfactual frames -- goal-map drift
     across the two legs would contaminate the delta.
-
-    Re-keyed on CANONICAL ids (ADR-019): the upstream map keys on raw groupby values, so a
-    lookup with a differently-boxed-but-value-equal id would miss and present as a plausible
-    pile of ``no_goal_map_entry`` drops rather than as the dtype bug it is.
     """
     from silly_kicks.tracking import resolve_defended_goals
 
@@ -251,22 +205,17 @@ def _apply_domain(
     )
     work = keys.merge(ball_slim.assign(has_ball_row=True), on=_FRAME_KEYS, how="left")
 
-    # --- possession (caller-suppliable => a cross-source join; ADR-019) -----------------
+    # --- possession (the caller can give it) ---------------------------------------------
     carrier_slim = carrier[[*_FRAME_KEYS, "ball_carrier_team_id"]].drop_duplicates(subset=_FRAME_KEYS, keep="first")
-    left, right = align_join_keys(work, carrier_slim, list(_FRAME_KEYS))
-    # The work table keeps its own keys: the aligned copy may spell them as text, and the next join is with the
-    # frames' own teams.
-    found = left.merge(right, on=_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
+    found = work.merge(carrier_slim, on=_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
     work = work.assign(possession_team_id=found)
 
     # --- the defending team = the OTHER team on the pitch this (game, period) ----------
     team_keys = players[["game_id", "period_id", "team_id"]].dropna(subset=["team_id"]).drop_duplicates()
     cand = work[[*_FRAME_KEYS, "possession_team_id"]].merge(team_keys, on=["game_id", "period_id"], how="left")
-    # ids_equal is column-vs-column and dtype-safe; a raw != would mark every row a
-    # candidate under an Int64-vs-object mismatch and silently pick the WRONG keeper.
     # With nobody in possession no team defends, and of two candidates none is known to. Each such frame is
     # dropped, and its row names no team (ADR-145).
-    cand = cand[cand["possession_team_id"].notna() & ~_same_team(cand["team_id"], cand["possession_team_id"])]
+    cand = cand[cand["possession_team_id"].notna() & (cand["team_id"].astype(object) != cand["possession_team_id"])]
     if len(cand):
         n_cand = cand.groupby(_FRAME_KEYS, dropna=False).size().rename("n_defending")
         defending = (
@@ -297,62 +246,18 @@ def _apply_domain(
     # --- defending GK presence (finite coordinates) -------------------------------------
     gk_rows = players[_flag(players["is_goalkeeper"])]
     # a keeper row of the frame, with or without a position: it tells a keeper with no position from no keeper
-    gk_listed = set(
-        zip(
-            _id_key(gk_rows["game_id"]),
-            _id_key(gk_rows["period_id"]),
-            _id_key(gk_rows["frame_id"]),
-            _id_key(gk_rows["team_id"]),
-            strict=True,
-        )
-    )
+    gk_listed = set(row_keys(gk_rows, [*_FRAME_KEYS, "team_id"]))
     gk_ok = gk_rows[gk_rows["x"].notna() & gk_rows["y"].notna()]
-    # Canonical keys on BOTH sides (ADR-019) -- a raw tuple-set membership test is a raw
-    # `==` in disguise and would silently report "no defending GK" on a dtype mismatch.
-    gk_present = set(
-        zip(
-            _id_key(gk_ok["game_id"]),
-            _id_key(gk_ok["period_id"]),
-            _id_key(gk_ok["frame_id"]),
-            _id_key(gk_ok["team_id"]),
-            strict=True,
-        )
-    )
-    work["has_defending_gk"] = [
-        (g, p, f, t) in gk_present
-        for g, p, f, t in zip(
-            _id_key(work["game_id"]),
-            _id_key(work["period_id"]),
-            _id_key(work["frame_id"]),
-            _id_key(work["defending_team_id"]),
-            strict=True,
-        )
-    ]
+    gk_present = set(row_keys(gk_ok, [*_FRAME_KEYS, "team_id"]))
+    work["has_defending_gk"] = [key in gk_present for key in row_keys(work, [*_FRAME_KEYS, "defending_team_id"])]
 
     # The frames whose defending keeper was seen (ADR-109): the stride below numbers them apart
     # (function-local import -- the gkdv<->tracking idiom).
     from silly_kicks.tracking import seen_rows
 
     gk_seen = gk_ok[seen_rows(gk_ok)]
-    seen_keys = set(
-        zip(
-            _id_key(gk_seen["game_id"]),
-            _id_key(gk_seen["period_id"]),
-            _id_key(gk_seen["frame_id"]),
-            _id_key(gk_seen["team_id"]),
-            strict=True,
-        )
-    )
-    work["defending_gk_seen"] = [
-        (g, p, f, t) in seen_keys
-        for g, p, f, t in zip(
-            _id_key(work["game_id"]),
-            _id_key(work["period_id"]),
-            _id_key(work["frame_id"]),
-            _id_key(work["defending_team_id"]),
-            strict=True,
-        )
-    ]
+    seen_keys = set(row_keys(gk_seen, [*_FRAME_KEYS, "team_id"]))
+    work["defending_gk_seen"] = [key in seen_keys for key in row_keys(work, [*_FRAME_KEYS, "defending_team_id"])]
 
     # --- first-failing-reason cascade ---------------------------------------------------
     ball_dist = np.hypot(
@@ -383,16 +288,7 @@ def _apply_domain(
     _mark(~np.isfinite(ball_dist) | (ball_dist > float(params.domain_ball_to_goal_m)), _DROP_BALL_FAR)
     has_gk = work["has_defending_gk"].to_numpy(dtype=bool)
     has_gk_row = np.array(
-        [
-            key in gk_listed
-            for key in zip(
-                _id_key(work["game_id"]),
-                _id_key(work["period_id"]),
-                _id_key(work["frame_id"]),
-                _id_key(work["defending_team_id"]),
-                strict=True,
-            )
-        ],
+        [key in gk_listed for key in row_keys(work, [*_FRAME_KEYS, "defending_team_id"])],
         dtype=bool,
     )
     _mark(has_gk_row & ~has_gk, _DROP_DEFENDING_GK_POSITION_MISSING)
@@ -424,22 +320,8 @@ def _apply_domain(
     # keeps the internal stride and is byte-identical for every existing caller.
     surviving = work.index[reason.isna()]
     if scored_frame_keys is not None:
-        # Canonical composite keys on BOTH sides (ADR-019): a raw tuple-set membership test is a
-        # raw `==` in disguise and would silently drop every frame on a dtype mismatch.
-        keep = set(
-            zip(
-                _id_key(scored_frame_keys["game_id"]),
-                _id_key(scored_frame_keys["period_id"]),
-                _id_key(scored_frame_keys["frame_id"]),
-                strict=True,
-            )
-        )
-        surv_keys = zip(
-            _id_key(work.loc[surviving, "game_id"]),
-            _id_key(work.loc[surviving, "period_id"]),
-            _id_key(work.loc[surviving, "frame_id"]),
-            strict=True,
-        )
+        keep = set(row_keys(scored_frame_keys, _FRAME_KEYS))
+        surv_keys = row_keys(work.loc[surviving], _FRAME_KEYS)
         drop = np.array([k not in keep for k in surv_keys], dtype=bool)
         reason.loc[surviving[drop]] = _DROP_STRIDE
     else:
@@ -480,10 +362,7 @@ def _build_provenance(
     actual = gk_rows[actual_cols].rename(columns={"team_id": "gk_team_id", "x": "actual_x", "y": "actual_y"})
 
     ctx = eligible[[*_FRAME_KEYS, "defending_team_id"]]
-    left, right = align_join_keys(served, ctx, list(_FRAME_KEYS))
-    scored = left.merge(right, on=_FRAME_KEYS, how="inner")
-    left, right = align_join_keys(scored, actual, [*_FRAME_KEYS, "gk_team_id"])
-    scored = left.merge(right, on=[*_FRAME_KEYS, "gk_team_id"], how="left")
+    scored = served.merge(ctx, on=_FRAME_KEYS, how="inner").merge(actual, on=[*_FRAME_KEYS, "gk_team_id"], how="left")
 
     if len(scored):
         # Frame coordinates come straight from the serve (ADR-089 both-axes inverse); gkdv no
@@ -502,35 +381,18 @@ def _build_provenance(
     # scored set, so the unserved path below drops and counts it once (``no_ghost_served``): never scored
     # with the actual keeper in the ghost's place (a made Delta of 0), and never a raise.
     if len(scored):
-        defending_row = np.asarray(_same_team(scored["gk_team_id"], scored["defending_team_id"]), dtype=bool)
+        defending_row = _defending(scored).to_numpy()
         ghost_ok = np.isfinite(scored[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all(axis=1)
         bad = defending_row & ~ghost_ok
         if bad.any():
-            frame_key = list(
-                zip(_id_key(scored["game_id"]), _id_key(scored["period_id"]), _id_key(scored["frame_id"]), strict=True)
-            )
+            frame_key = list(row_keys(scored, _FRAME_KEYS))
             bad_keys = {k for k, b in zip(frame_key, bad, strict=True) if b}
             scored = scored.loc[[k not in bad_keys for k in frame_key]].reset_index(drop=True)
 
     # Eligible frames the serving seam returned nothing for are DROPS, not silent absences.
-    served_keys = set(
-        zip(
-            _id_key(scored["game_id"]),
-            _id_key(scored["period_id"]),
-            _id_key(scored["frame_id"]),
-            strict=True,
-        )
-    )
+    served_keys = set(row_keys(scored, _FRAME_KEYS))
     unserved_mask = np.array(
-        [
-            (g, p, f) not in served_keys
-            for g, p, f in zip(
-                _id_key(eligible["game_id"]),
-                _id_key(eligible["period_id"]),
-                _id_key(eligible["frame_id"]),
-                strict=True,
-            )
-        ],
+        [key not in served_keys for key in row_keys(eligible, _FRAME_KEYS)],
         dtype=bool,
     )
     unserved = eligible.loc[unserved_mask, [*_FRAME_KEYS, "defending_team_id"]].copy()
@@ -552,20 +414,16 @@ def _build_provenance(
 
 def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame, params: GkdvParams) -> pd.DataFrame:
     """Substitute the ghost for the DEFENDING keeper. PURE -- returns a new frame."""
-    out = frames.copy()
+    out = frames.reset_index(drop=True)  # a row label of the caller can stand two times
     scored = provenance[provenance["drop_reason"].isna()]
-    defending = scored[_same_team(scored["gk_team_id"], scored["defending_team_id"])]
+    defending = scored[_defending(scored)]
     if not len(defending):
-        return out
+        return frames.copy()
 
     gk_mask = (_flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])).to_numpy()
     gk_side = out.loc[gk_mask, [*_FRAME_KEYS, "team_id"]].rename(columns={"team_id": "gk_team_id"})
     ghost_side = defending[[*_FRAME_KEYS, "gk_team_id", "ghost_x", "ghost_y"]]
-    # ADR-019: the join keys are canonicalized on BOTH sides before the merge. A raw merge
-    # here would either raise on a numeric-vs-object key or silently match nothing, which
-    # would return the FACTUAL frames labelled as counterfactual -- a silent Delta == 0.
-    left, right = align_join_keys(gk_side, ghost_side, [*_FRAME_KEYS, "gk_team_id"])
-    joined = left.merge(right, on=[*_FRAME_KEYS, "gk_team_id"], how="left")
+    joined = gk_side.merge(ghost_side, on=[*_FRAME_KEYS, "gk_team_id"], how="left")
     joined.index = gk_side.index
 
     # Every scored DEFENDING ghost is finite (``_build_provenance`` drops a frame whose defending keeper is served a
@@ -584,6 +442,7 @@ def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame, params: GkdvP
             for col in ("vx", "vy", "speed"):
                 if col in out.columns:
                     out.loc[hits, col] = 0.0
+    out.index = frames.index
     return out
 
 
@@ -627,9 +486,10 @@ def select_gkdv_scored_frames(
         goal_map = resolve_defended_goals(unit_frames)
         survivors = select_gkdv_scored_frames(unit_frames, carrier=carrier, goal_map=goal_map)
         # per window:
-        build_ghost_frames(window_frames, home_team_id=1, carrier=carrier, goal_map=goal_map,
+        build_ghost_frames(window_frames, home_team_id="1", carrier=carrier, goal_map=goal_map,
                            scored_frame_keys=survivors)
     """
+    frames, carrier = require_typed_ids("select_gkdv_scored_frames", frames, carrier)
     from silly_kicks.tracking import infer_ball_carrier
 
     src = frames  # never mutated
@@ -645,7 +505,7 @@ def build_ghost_frames(
     frames: pd.DataFrame,
     *,
     model=None,
-    home_team_id: int | str,
+    home_team_id: str,
     carrier: pd.DataFrame | None = None,
     goal_map: GoalMap | None = None,
     scored_frame_keys: pd.DataFrame | None = None,
@@ -725,7 +585,7 @@ def build_ghost_frames(
 
         from silly_kicks.gkdv import build_ghost_frames
 
-        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
+        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id="1")
 
         scored = provenance.loc[provenance["drop_reason"].isna()]
         report.n_frames_scored           # frames that passed the §4.1 domain
@@ -745,6 +605,9 @@ def build_ghost_frames(
     model's recorded ``carrier_params`` matter: a variant NAME cannot be resolved to those
     params without reaching into tracking privates, so the defaults would be used instead.
     """
+    frames, carrier, scored_frame_keys = require_typed_ids(
+        "build_ghost_frames", frames, carrier, scored_frame_keys, home_team_id=home_team_id
+    )
     from silly_kicks.tracking import infer_ball_carrier, serve_ghost_gk_positions
 
     src = float_columns(frames, "period_id")  # never mutated; a missing period is read once, here (ADR-141)
@@ -787,7 +650,7 @@ def build_ghost_frames(
     # The invariant guards the ghost that is written back: the DEFENDING keeper's (``_write_back``). The attacking
     # keeper's served ghost is carried in the provenance as served (NaN = no ghost for that keeper) and is never
     # written back or read for a value, so its NaN neither drops the frame nor raises (ADR-143).
-    defending_scored = scored_rows[_same_team(scored_rows["gk_team_id"], scored_rows["defending_team_id"])]
+    defending_scored = scored_rows[_defending(scored_rows)]
     if len(defending_scored) and not np.isfinite(defending_scored[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all():
         raise ValueError(  # an invariant: _build_provenance drops a defending ghost with no position (ADR-143)
             "build_ghost_frames produced a non-finite ghost coordinate on a SCORED frame. "
@@ -806,7 +669,7 @@ def _select_defending_keeper(
     scored: pd.DataFrame,
     *,
     frames: pd.DataFrame,
-    home_team_id: int | str,
+    home_team_id: str,
 ) -> pd.DataFrame:
     """Keep the DEFENDING team's keeper per frame, using the §4.2 pinned goal map.
 
@@ -819,26 +682,26 @@ def _select_defending_keeper(
     # Both pools, and via the MAPPINGS rather than by iterating the GoalMap itself: a GoalMap is
     # not iterable (it is a frozen dataclass, not a dict), and `_goal_lookup` reads it with
     # `allow_guess=True`, so a team present only in `guessed` is still a team these frames map.
-    mapped_teams = [key[2] for key in (*goal_map.resolved, *goal_map.guessed)]
-    if not any(same_id(t, home_team_id) for t in mapped_teams):
+    mapped_teams = {key[2] for key in (*goal_map.resolved, *goal_map.guessed)}
+    if home_team_id not in mapped_teams:
         raise ValueError(
             f"provenance_to_targets: home_team_id={home_team_id!r} matches no team in these "
-            f"frames (teams present: {sorted({str(t) for t in mapped_teams})}). Either the "
-            "frames are from a different match, or the id dtypes disagree (ADR-019)."
+            f"frames (teams present: {sorted({str(t) for t in mapped_teams})}). The "
+            "frames are from a different match."
         )
     if "defending_team_id" not in scored.columns:
         raise ValueError(
             "provenance_to_targets: provenance is missing 'defending_team_id'. The defending "
             "keeper is PINNED by the engine (spec §4.2) and must not be re-derived here."
         )
-    return scored[_same_team(scored["gk_team_id"], scored["defending_team_id"])]
+    return scored[_defending(scored)]
 
 
 def provenance_to_targets(
     provenance: pd.DataFrame,
     *,
     frames: pd.DataFrame,
-    home_team_id: int | str,
+    home_team_id: str,
 ) -> pd.DataFrame:
     """Project the engine's provenance frame onto the probe's ``_TARGET_COLUMNS`` contract.
 
@@ -861,8 +724,8 @@ def provenance_to_targets(
 
         from silly_kicks.gkdv import build_ghost_frames, provenance_to_targets
 
-        _, provenance, _ = build_ghost_frames(frames, home_team_id=1)
-        targets = provenance_to_targets(provenance, frames=frames, home_team_id=1)
+        _, provenance, _ = build_ghost_frames(frames, home_team_id="1")
+        targets = provenance_to_targets(provenance, frames=frames, home_team_id="1")
 
         # exactly one row per scored frame, with finite coordinates on every row:
         assert not targets.duplicated(["game_id", "period_id", "frame_id"]).any()
@@ -875,6 +738,7 @@ def provenance_to_targets(
     to keep the defending one, drops the dropped frames, and forces both flags non-null
     (``bool(NaN)`` is ``True``, which would quietly inflate the probe's trusted stratum).
     """
+    provenance, frames = require_typed_ids("provenance_to_targets", provenance, frames, home_team_id=home_team_id)
     scored = provenance[provenance["drop_reason"].isna()].copy()
     defending = _with_seen_keeper(_select_defending_keeper(scored, frames=frames, home_team_id=home_team_id))
     out = defending.rename(columns={"ghost_x": "target_x", "ghost_y": "target_y"})

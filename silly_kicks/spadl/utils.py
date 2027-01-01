@@ -15,6 +15,7 @@ from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids, ids_match
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import config as spadlconfig
 from .schema import SPADL_COLUMNS
@@ -45,7 +46,7 @@ _PANDAS_EXTENSION_DTYPES: Final[frozenset[str]] = frozenset(
 """Pandas extension dtypes that must be passed as string names to ``astype``
 rather than wrapped in ``np.dtype(...)``. Used by :func:`_finalize_output`
 to support nullable / pandas-extension columns in provider output schemas
-(e.g. ``GRADIENTSPORTS_SPADL_COLUMNS``'s ``Int64`` tackle-passthrough columns)."""
+(e.g. the ``boolean`` block flags)."""
 
 _ADD_POSSESSIONS_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
     "game_id",
@@ -2022,7 +2023,7 @@ def _finalize_output(
         Additional columns to preserve in the output, appended after the
         schema columns in the order specified. Each must be present in
         *df* and must NOT overlap with *schema*. Their existing dtypes
-        are preserved (no coercion).
+        are preserved, but an id column is text (ADR-155).
 
         Powers the public ``preserve_native`` parameter on each provider's
         ``convert_to_actions`` for surfacing provider-native fields (e.g.
@@ -2064,7 +2065,7 @@ def _finalize_output(
             )
 
     cols = [*schema.keys(), *extras]
-    result = df[cols].copy()
+    result = to_typed_ids(df[cols])
     for col, dtype in schema.items():
         if dtype in _PANDAS_EXTENSION_DTYPES:
             # pandas-stubs's ``astype`` overload set rejects bare extension-dtype

@@ -21,55 +21,48 @@ def _rows(team_id, xs, gk_flags=None):
 
 def test_counts_goalside_reference_goal_low_x():
     # reference goal G at 0, ball at 40; goal-side = players with x in [0, 40]
-    rows = _rows(3, [5.0, 20.0, 45.0])  # two in [0, 40], one beyond the ball
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) == 2
+    rows = _rows("3", [5.0, 20.0, 45.0])  # two in [0, 40], one beyond the ball
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0) == 2
 
 
 def test_counts_goalside_reference_goal_high_x():
-    rows = _rows(3, [100.0, 85.0, 60.0])  # G=105, ball 65 -> x in [65, 105] => 100, 85
-    assert count_goalside(rows, team_id=3, ball_x=65.0, goal_x=105.0) == 2
+    rows = _rows("3", [100.0, 85.0, 60.0])  # G=105, ball 65 -> x in [65, 105] => 100, 85
+    assert count_goalside(rows, team_id="3", ball_x=65.0, goal_x=105.0) == 2
 
 
 def test_include_gk_flag():
-    rows = _rows(3, [5.0, 2.0], gk_flags=[False, True])  # both goal-side; GK is one of them
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=True) == 2
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=False) == 1
+    rows = _rows("3", [5.0, 2.0], gk_flags=[False, True])  # both goal-side; GK is one of them
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0, include_gk=True) == 2
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0, include_gk=False) == 1
 
 
 def test_only_counts_the_named_team():
-    a = _rows(3, [5.0, 20.0])
-    b = _rows(4, [10.0, 15.0])
+    a = _rows("3", [5.0, 20.0])
+    b = _rows("4", [10.0, 15.0])
     both = pd.concat([a, b], ignore_index=True)
-    assert count_goalside(both, team_id=3, ball_x=40.0, goal_x=0.0) == 2
-    assert count_goalside(both, team_id=4, ball_x=40.0, goal_x=0.0) == 2
-
-
-def test_string_team_id_matches_numeric_column():  # ADR-019
-    rows = _rows(3, [5.0])
-    rows["team_id"] = rows["team_id"].astype("Int64")
-    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0) == 1
+    assert count_goalside(both, team_id="3", ball_x=40.0, goal_x=0.0) == 2
+    assert count_goalside(both, team_id="4", ball_x=40.0, goal_x=0.0) == 2
 
 
 def test_ball_row_with_na_team_is_excluded():  # ADR-058: ball rows carry NA team_id
-    rows = _rows(3, [5.0, 20.0])
+    rows = _rows("3", [5.0, 20.0])
     ball = pd.DataFrame(
         {
-            "team_id": pd.array([pd.NA], dtype="Int64"),
-            "player_id": pd.array([pd.NA], dtype="Int64"),
+            "team_id": pd.array([pd.NA], dtype=object),
+            "player_id": pd.array([pd.NA], dtype=object),
             "x": [10.0],
             "y": [34.0],
             "is_ball": [True],
             "is_goalkeeper": pd.array([pd.NA], dtype="boolean"),
         }
     )
-    rows["team_id"] = rows["team_id"].astype("Int64")
     with_ball = pd.concat([rows, ball], ignore_index=True)
-    assert count_goalside(with_ball, team_id=3, ball_x=40.0, goal_x=0.0) == 2
+    assert count_goalside(with_ball, team_id="3", ball_x=40.0, goal_x=0.0) == 2
 
 
 def test_empty_frame_is_zero():
-    rows = _rows(3, [])
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) == 0
+    rows = _rows("3", [])
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0) == 0
 
 
 def test_count_goalside_by_sample_matches_scalar_per_row():
@@ -77,11 +70,11 @@ def test_count_goalside_by_sample_matches_scalar_per_row():
 
     frames = pd.DataFrame(
         {
-            "game_id": [1, 1, 1, 1, 1, 1],
+            "game_id": ["1", "1", "1", "1", "1", "1"],
             "period_id": [1, 1, 1, 1, 1, 1],
             "frame_id": [10, 10, 10, 11, 11, 11],
-            "team_id": pd.array([1, 1, 2, 1, 2, 2], dtype="Int64"),
-            "player_id": pd.array([1, 2, 3, 4, 5, 6], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "2", "1", "2", "2"], dtype=object),
+            "player_id": pd.array(["1", "2", "3", "4", "5", "6"], dtype=object),
             "x": [5.0, 20.0, 30.0, 45.0, 10.0, 15.0],
             "y": 34.0,
             "is_ball": False,
@@ -90,10 +83,10 @@ def test_count_goalside_by_sample_matches_scalar_per_row():
     )
     samples = pd.DataFrame(
         {
-            "game_id": [1, 1],
+            "game_id": ["1", "1"],
             "period_id": [1, 1],
             "frame_id": [10, 11],
-            "team_id": pd.array([1, 2], dtype="Int64"),
+            "team_id": pd.array(["1", "2"], dtype=object),
             "ball_x": [40.0, 40.0],
             "own_goal_x": [0.0, 0.0],
         }
@@ -123,16 +116,16 @@ def _scaling_like():
 
 def test_a_counted_row_with_no_position_makes_the_count_missing():
     """ADR-143 point 7: the count of the other rows is never given; the other direction is the complete count."""
-    rows = _rows(3, [5.0, float("nan"), 20.0])
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) is pd.NA
-    assert count_goalside(_rows(3, [5.0, 20.0]), team_id=3, ball_x=40.0, goal_x=0.0) == 2
+    rows = _rows("3", [5.0, float("nan"), 20.0])
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0) is pd.NA
+    assert count_goalside(_rows("3", [5.0, 20.0]), team_id="3", ball_x=40.0, goal_x=0.0) == 2
 
 
 def test_a_ball_with_no_position_makes_the_count_missing():
-    assert count_goalside(_rows(3, [5.0, 20.0]), team_id=3, ball_x=float("nan"), goal_x=0.0) is pd.NA
+    assert count_goalside(_rows("3", [5.0, 20.0]), team_id="3", ball_x=float("nan"), goal_x=0.0) is pd.NA
 
 
 def test_a_keeper_with_no_position_is_not_read_when_excluded():
-    rows = _rows(3, [5.0, float("nan")], gk_flags=[False, True])
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=False) == 1
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=True) is pd.NA
+    rows = _rows("3", [5.0, float("nan")], gk_flags=[False, True])
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0, include_gk=False) == 1
+    assert count_goalside(rows, team_id="3", ball_x=40.0, goal_x=0.0, include_gk=True) is pd.NA

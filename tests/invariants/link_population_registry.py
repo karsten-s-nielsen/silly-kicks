@@ -660,13 +660,13 @@ ADAPTERS: dict[str, Call] = {
         "silly_kicks.restdefense._arms:rest_defense_gk_deterrent",
         xt=_XT,
         ghost_gk_model=_GHOST_GK,
-        home_team_id=HOME_TEAM_ID,
+        home_team_id=str(HOME_TEAM_ID),
     ),
     "silly_kicks.restdefense._arms:rest_defense_outfield_deterrent": _kw(
         "silly_kicks.restdefense._arms:rest_defense_outfield_deterrent",
         xt=_XT,
         ghost_outfield_model=_GHOST_OUTFIELD,
-        home_team_id=HOME_TEAM_ID,
+        home_team_id=str(HOME_TEAM_ID),
     ),
     "silly_kicks.territorial_defense._compute:compute_territorial_defense": _kw(
         "silly_kicks.territorial_defense._compute:compute_territorial_defense", xt=_XT, frame_convention="match_ltr"

@@ -148,47 +148,9 @@ def test_output_dtypes_match_the_declared_frames_schema() -> None:
         )
 
 
-def test_the_id_dtype_no_longer_depends_on_the_pandas_MAJOR() -> None:
-    """The measured divergence this file was written to characterise is now CLOSED.
-
-    Recorded before the cast landed: a nullable `Int64` source stayed `Int64` on pandas 2.3.3 but
-    was promoted to `Float64` on 3.0.5, and a numpy-int source yielded `float64` on both. Those are
-    three different answers to one question, decided by the resolver rather than by this library.
-
-    An explicit cast makes the answer the library's. Asserted as a LITERAL here -- deliberately, and
-    in tension with this module's own docstring -- because the property under test IS the dtype:
-    once the port casts, "whatever pandas returns" is no longer an acceptable answer. The
-    behavioural `id_compat` assertions above remain the contract consumers depend on; this one pins
-    that the contract is no longer resolver-dependent.
-    """
-    numeric = {
-        source: str(T.snapshot_to_tracking_frames(_snapshots(source), _actions())[0]["player_id"].dtype)
-        for source in (_NUMPY_INT, "Int64")
-    }
-    assert set(numeric.values()) == {"Int64"}, (
-        f"numeric id sources produced {numeric} on pandas {pd.__version__}; both must be 'Int64'. A "
-        f"'float64' or 'Float64' here means the cast was lost and float-valued ids are back -- the "
-        f"exact shape ADR-019 records as rendering '366.0' against a clean '366'."
-    )
-
-
-def test_a_string_game_id_is_KEPT_not_cast_to_the_numeric_base() -> None:
-    """A string id from a LITERAL is ``object`` on pandas 2 but the pyarrow-backed ``str`` dtype on
-    pandas 3, so ``_cast_to_declared_schema``'s "keep genuine string ids" test MUST be
-    ``not is_numeric_dtype`` -- NOT ``== object``, which misses the pandas-3 ``str`` dtype and casts
-    ``'m1'`` to the ``int64`` base (``ValueError: invalid literal for int() with base 10: 'm1'``).
-
-    Built via a literal (``game_id="m1"``), NOT ``astype("object")``: the object cast is caught by
-    BOTH the old and the fixed predicate, so it never exercises the bug -- only the pandas-3 default
-    ``str`` dtype from a bare string literal does. The CI pandas-3 legs are where this goes red; on
-    pandas 2 it documents the intent. ADR-057 cross-major trap: assert the behaviour, not the dtype.
-    """
-    actions = _actions().assign(game_id=["m1"])  # a STRING game_id (pandas-3 default `str`, pandas-2 object)
-    frames, _links = T.snapshot_to_tracking_frames(_snapshots("Int64"), actions)  # must not raise on pandas 3
-    assert not pd.api.types.is_numeric_dtype(frames["game_id"].dtype), (
-        f"string game_id was cast to numeric {frames['game_id'].dtype!r} on pandas {pd.__version__} -- "
-        f"the ADR-057 `== object` trap (a pandas-3 str id is not `object`, so it fell through to the base)."
-    )
-    assert ids_match(frames["game_id"], "m1").all(), (
-        f"string game_id 'm1' no longer compares equal after the snapshot on pandas {pd.__version__}"
-    )
+def test_an_id_is_text_on_each_pandas() -> None:
+    """A number of any dtype and a text give the same text ids, on pandas 2 and 3."""
+    for source in (_NUMPY_INT, "Int64", "object"):
+        frames, _links = T.snapshot_to_tracking_frames(_snapshots(source), _actions().assign(game_id=["m1"]))
+        assert set(frames["player_id"].dropna()) == {"7", "9"} and set(frames["game_id"]) == {"m1"}, source
+        assert set(frames["team_id"].dropna()) == {"1", "2"}, source

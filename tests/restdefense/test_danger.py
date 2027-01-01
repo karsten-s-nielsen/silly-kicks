@@ -18,8 +18,8 @@ def _ctx_and_frame():
     fid = frames["frame_id"].iloc[0]
     frame_rows = frames[frames["frame_id"] == fid]
     ctx = SampleContext(
-        team_id=1,
-        opponent_id=2,
+        team_id="1",
+        opponent_id="2",
         ball_x=float(frame_rows[frame_rows["is_ball"]]["x"].iloc[0]),
         own_goal_x=0.0,
         attacked_goal_x=105.0,
@@ -56,7 +56,7 @@ def test_all_columns_nan_without_xt():
 
 def test_gk_dependent_columns_nan_when_A_keeper_absent():
     frame_rows, ctx, gm, xt = _ctx_and_frame()
-    no_gk = frame_rows[~((frame_rows["team_id"] == 1) & frame_rows["is_goalkeeper"].astype(bool))]
+    no_gk = frame_rows[~((frame_rows["team_id"] == "1") & frame_rows["is_goalkeeper"].astype(bool))]
     m = layer2_metrics(no_gk, ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
     assert math.isnan(m["rd_danger_behind_line_gk"])
     assert math.isnan(m["rd_gk_coverage_behind_line"])
@@ -68,8 +68,8 @@ def test_gk_dependent_columns_nan_when_A_keeper_absent():
 def test_unresolvable_zone_yields_all_nan():
     frame_rows, ctx, gm, xt = _ctx_and_frame()
     bad_ctx = SampleContext(
-        team_id=1,
-        opponent_id=2,
+        team_id="1",
+        opponent_id="2",
         ball_x=ctx.ball_x,
         own_goal_x=float("nan"),
         attacked_goal_x=105.0,
@@ -88,12 +88,12 @@ def test_an_id_of_two_players_gives_no_keeper_value(seen):
     """The surface and the reachable area find the keeper by the id. Where a player of the other team has that id too,
     they can read the other player, so the three values are missing, for a seen and for an estimated keeper."""
     frame_rows, ctx, gm, xt = _ctx_and_frame()
-    keeper = (frame_rows["team_id"] == 1) & frame_rows["is_goalkeeper"].astype(bool)
+    keeper = (frame_rows["team_id"] == "1") & frame_rows["is_goalkeeper"].astype(bool)
     rows = frame_rows.assign(source_provider="skillcorner", visibility=~keeper | seen)
     three = ["rd_danger_behind_line_gk", "rd_gk_coverage_behind_line", "rd_gk_reachable_coverage_m2"]
     own = layer2_metrics(rows, ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
     assert all(np.isfinite(own[c]) for c in three)
-    other = rows.index[(rows["team_id"] == 2) & ~rows["is_goalkeeper"].astype(bool)][0]
+    other = rows.index[(rows["team_id"] == "2") & ~rows["is_goalkeeper"].astype(bool)][0]
     rows.loc[other, "player_id"] = rows.loc[keeper, "player_id"].iloc[0]
     shared = layer2_metrics(rows, ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
     assert all(math.isnan(shared[c]) for c in three)
@@ -104,8 +104,8 @@ def test_the_keeper_blind_danger_takes_out_the_keeper_alone():
     frame_rows, ctx, gm, xt = _ctx_and_frame()
     rows, kw = frame_rows.copy(), {"xt": xt, "goal_map": gm, "params": RestDefenseParams()}
     own = layer2_metrics(frame_rows, ctx, **kw)["rd_danger_behind_line"]
-    keeper = (rows["team_id"] == 1) & rows["is_goalkeeper"].astype(bool)
-    other = rows.index[(rows["team_id"] == 2) & ~rows["is_goalkeeper"].astype(bool)][0]
+    keeper = (rows["team_id"] == "1") & rows["is_goalkeeper"].astype(bool)
+    other = rows.index[(rows["team_id"] == "2") & ~rows["is_goalkeeper"].astype(bool)][0]
     rows.loc[other, "player_id"] = rows.loc[keeper, "player_id"].iloc[0]
     assert layer2_metrics(rows, ctx, **kw)["rd_danger_behind_line"] == own
     batch = batch_threat_values([(rows, ctx)], **kw)

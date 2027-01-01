@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids
+
 #: Columns the aggregate always carries, in emission order. Pinning the projection (rather
 #: than returning whatever the groupby happened to build) is what makes the schema stable
 #: across an EMPTY and a populated input -- a caller that filters to zero rows gets the same
@@ -68,11 +70,12 @@ def aggregate_by_keeper(
     Examples
     --------
     >>> obs = pd.DataFrame(
-    ...     {"player_id": [1, 1], "game_id": ["g1", "g2"], "delta_das": [-0.5, 0.0]}
+    ...     {"player_id": ["1", "1"], "game_id": ["g1", "g2"], "delta_das": [-0.5, 0.0]}
     ... )
     >>> aggregate_by_keeper(obs, value_col="delta_das", min_nonzero=1)["n_nonzero"].tolist()
     [1]
     """
+    observations = require_typed_ids("aggregate_by_keeper", observations)
     src = observations  # never mutated
     missing = {"player_id", "game_id", value_col} - set(src.columns)
     if missing:

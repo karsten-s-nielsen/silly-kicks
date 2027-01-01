@@ -95,7 +95,8 @@ def test_public_match_shape_and_source() -> None:
 def test_game_id_defaults_to_match_id() -> None:
     m = _match()
     ap = extract_keeper_appearances(m)
-    assert (ap["game_id"] == m["id"]).all()
+    squad = {(str(m["id"]), str(p["team_id"]), str(p["id"])) for p in m["players"]}  # the file has numbers
+    assert len(squad.intersection(zip(ap["game_id"], ap["team_id"], ap["player_id"], strict=True))) == 2
     # explicit game_id overrides the default
     ap2 = extract_keeper_appearances(m, game_id="override")
     assert (ap2["game_id"] == "override").all()
@@ -179,8 +180,8 @@ def _synthetic_gk_change_match() -> dict:
 
 def test_synthetic_gk_change_splits_starter_and_replacement() -> None:
     ap = extract_keeper_appearances(_synthetic_gk_change_match())
-    t1 = {str(x) for x in ap[ap["team_id"] == "T1"]["player_id"]}
-    t2 = {str(x) for x in ap[ap["team_id"] == "T2"]["player_id"]}
+    t1 = set(ap[ap["team_id"] == "T1"]["player_id"])
+    t2 = set(ap[ap["team_id"] == "T2"]["player_id"])
     assert t1 == {"A", "B"}  # starter then replacement
     assert t2 == {"C"}  # bench SUB excluded (empty by_period, not a keeper acronym)
     assert (ap["source"] == "native_intervals").all()

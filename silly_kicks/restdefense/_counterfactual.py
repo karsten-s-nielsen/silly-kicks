@@ -7,7 +7,7 @@ being committed-forward. Only the model serves are reused (they already return f
 ``ghost_x``/``ghost_y`` under the ADR-089 both-axes inverse), so this engine never re-derives
 orientation. PURE -- ``frames`` is never mutated.
 
-Depends on ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.id_compat`` +
+Depends on ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.typed_ids`` +
 ``silly_kicks._frame_index`` ONLY (ADR-037). See NOTICE for citations.
 """
 
@@ -18,12 +18,13 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids, row_keys
+
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from silly_kicks.tracking import GoalMap
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import missing_rows
-from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import RD_FRAME_KEYS
@@ -97,10 +98,7 @@ def _apply_domain(
     )
     work = keys.merge(ball_slim.assign(has_ball_row=True), on=RD_FRAME_KEYS, how="left")
 
-    left, right = align_join_keys(work, carrier, list(RD_FRAME_KEYS))
-    # The work table keeps its own keys: the aligned copy may spell them as text (ADR-019), and the provenance is
-    # joined back to the frames on them.
-    found = left.merge(right, on=RD_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
+    found = work.merge(carrier, on=RD_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
     work = work.assign(possession_team_id=found.to_numpy())
 
     # A's own defended goal (the end A keeps its rearguard in front of).
@@ -143,9 +141,8 @@ def _needed_row_blank(players: pd.DataFrame, work: pd.DataFrame, *, which: str) 
     blank = pool[missing_rows(pool, "x", "y")]
     if not len(blank):
         return np.zeros(len(work), dtype=bool)
-    lost = set(zip(*(_idk(blank[k]) for k in (*RD_FRAME_KEYS, "team_id")), strict=True))
-    keys = zip(*(_idk(work[k]) for k in (*RD_FRAME_KEYS, "possession_team_id")), strict=True)
-    return np.array([k in lost for k in keys], dtype=bool)
+    lost = set(row_keys(blank, [*RD_FRAME_KEYS, "team_id"]))
+    return np.array([k in lost for k in row_keys(work, [*RD_FRAME_KEYS, "possession_team_id"])], dtype=bool)
 
 
 def _count_present(players: pd.DataFrame, work: pd.DataFrame, *, which: str, n_rearguard: int) -> pd.Series:
@@ -157,12 +154,8 @@ def _count_present(players: pd.DataFrame, work: pd.DataFrame, *, which: str, n_r
         pool = finite[~_flag(finite["is_goalkeeper"])]
     # count A's players per frame, then compare to the per-frame possession team.
     counts = pool.groupby([*RD_FRAME_KEYS, "team_id"], dropna=False).size().rename("n").reset_index()
-    left, right = align_join_keys(
-        work[[*RD_FRAME_KEYS, "possession_team_id"]].rename(columns={"possession_team_id": "team_id"}),
-        counts,
-        [*RD_FRAME_KEYS, "team_id"],
-    )
-    merged = left.merge(right, on=[*RD_FRAME_KEYS, "team_id"], how="left")
+    wanted = work[[*RD_FRAME_KEYS, "possession_team_id"]].rename(columns={"possession_team_id": "team_id"})
+    merged = wanted.merge(counts, on=[*RD_FRAME_KEYS, "team_id"], how="left")
     n = merged["n"].fillna(0).to_numpy(dtype=int)
     need = 1 if which == "keeper" else int(n_rearguard)
     return pd.Series(n >= need, index=work.index)
@@ -180,7 +173,7 @@ def build_restdefense_ghost_frames(
     *,
     which: Literal["keeper", "rearguard"],
     model,
-    home_team_id: int | str,
+    home_team_id: str,
     carrier: pd.DataFrame | None = None,
     visible_area: pd.DataFrame | None = None,
     goal_map: GoalMap | None = None,
@@ -209,11 +202,14 @@ def build_restdefense_ghost_frames(
     scored set before differencing (conservation holds exactly)::
 
         cf, provenance, report = build_restdefense_ghost_frames(
-            frames, which="rearguard", model=ghost_outfield_model, home_team_id=1
+            frames, which="rearguard", model=ghost_outfield_model, home_team_id="1"
         )
         scored = provenance[provenance["drop_reason"].isna()]
         assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in
     """
+    frames, carrier, visible_area = require_typed_ids(
+        "build_restdefense_ghost_frames", frames, carrier, visible_area, home_team_id=home_team_id
+    )
     from silly_kicks.tracking import (
         resolve_defended_goals,
         serve_ghost_gk_positions,
@@ -262,17 +258,11 @@ def build_restdefense_ghost_frames(
         gk_rows = non_ball[_flag(non_ball["is_goalkeeper"])].drop_duplicates(
             subset=[*RD_FRAME_KEYS, "team_id"], keep="first"
         )[[*RD_FRAME_KEYS, "team_id", "player_id"]]
-        left, right = align_join_keys(served, gk_rows, [*RD_FRAME_KEYS, "team_id"])
-        served = left.merge(right, on=[*RD_FRAME_KEYS, "team_id"], how="left")
+        served = served.merge(gk_rows, on=[*RD_FRAME_KEYS, "team_id"], how="left")
         # restrict to A's (in-possession) keeper -- the serve returns BOTH teams'.
         pk = eligible[[*RD_FRAME_KEYS, "possession_team_id"]]
-        left, right = align_join_keys(served, pk, list(RD_FRAME_KEYS))
-        m = left.merge(right, on=RD_FRAME_KEYS, how="inner")
-        # column-vs-column (ids_equal), NOT ids_match (Series-vs-SCALAR: passing a Series as the scalar
-        # compares every row against the whole Series object -> always False -> the keeper is never
-        # restricted and the frame falls to `no_ghost_served`).
-        keep = ids_equal(m["team_id"], m["possession_team_id"]).fillna(False).to_numpy(dtype=bool)
-        served = m[keep].drop(columns=["possession_team_id"])
+        m = served.merge(pk, on=RD_FRAME_KEYS, how="inner")
+        served = m[m["team_id"].astype(object) == m["possession_team_id"]].drop(columns=["possession_team_id"])
 
     _raise_on_bug_ghost(served, eligible)
     prov = _build_provenance(src, served=served, eligible=eligible, dropped=dropped)
@@ -300,8 +290,7 @@ def _raise_on_bug_ghost(served: pd.DataFrame, eligible: pd.DataFrame) -> None:
     than error (mirrors the gkdv guard)."""
     if not len(served) or "ghost_source" not in served.columns:
         return
-    left, right = align_join_keys(served, eligible[RD_FRAME_KEYS], list(RD_FRAME_KEYS))
-    es = left.merge(right, on=RD_FRAME_KEYS, how="inner")
+    es = served.merge(eligible[RD_FRAME_KEYS], on=RD_FRAME_KEYS, how="inner")
     if not len(es):
         return
     computed = es[es["ghost_source"].astype(str) == "computed"]
@@ -334,16 +323,13 @@ def _build_provenance(
     )
 
     # served rows in ELIGIBLE frames, with a finite ghost -> scored; carry actual_x/y for displacement.
-    elig_keys = eligible[RD_FRAME_KEYS]
-    left, right = align_join_keys(served, elig_keys, list(RD_FRAME_KEYS))
-    scored = left.merge(right, on=RD_FRAME_KEYS, how="inner")
+    scored = served.merge(eligible[RD_FRAME_KEYS], on=RD_FRAME_KEYS, how="inner")
     if len(scored):
-        left, right = align_join_keys(scored, actual, [*RD_FRAME_KEYS, "team_id", "player_id"])
-        scored = left.merge(right, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
+        scored = scored.merge(actual, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
         # A frame with one served ghost that has no position is not scored at all: the actual player is never kept in
         # that ghost's place (a made Delta of 0). The frame falls to `no_ghost_served` below (ADR-143 point 7).
         finite = (scored["ghost_x"].notna() & scored["ghost_y"].notna()).to_numpy()
-        frame_key = list(zip(_idk(scored["game_id"]), _idk(scored["period_id"]), _idk(scored["frame_id"]), strict=True))
+        frame_key = row_keys(scored, RD_FRAME_KEYS)
         bad = {k for k, ok in zip(frame_key, finite, strict=True) if not ok}
         scored = scored[[k not in bad for k in frame_key]].reset_index(drop=True)
 
@@ -355,23 +341,8 @@ def _build_provenance(
         scored["drop_reason"] = pd.Series(pd.NA, index=scored.index, dtype="object")
 
     # eligible frames with NO finite served ghost -> no_ghost_served drop (counted).
-    served_frame_keys = set(
-        zip(
-            _idk(scored["game_id"]) if len(scored) else [],
-            _idk(scored["period_id"]) if len(scored) else [],
-            _idk(scored["frame_id"]) if len(scored) else [],
-            strict=True,
-        )
-    )
-    unserved_mask = np.array(
-        [
-            (g, p, f) not in served_frame_keys
-            for g, p, f in zip(
-                _idk(eligible["game_id"]), _idk(eligible["period_id"]), _idk(eligible["frame_id"]), strict=True
-            )
-        ],
-        dtype=bool,
-    )
+    served_frame_keys = set(row_keys(scored, RD_FRAME_KEYS))
+    unserved_mask = np.array([k not in served_frame_keys for k in row_keys(eligible, RD_FRAME_KEYS)], dtype=bool)
     unserved = eligible.loc[unserved_mask, RD_FRAME_KEYS].copy()
     unserved["drop_reason"] = _DROP_NO_GHOST
 
@@ -383,21 +354,16 @@ def _build_provenance(
     return out[_PROVENANCE_COLUMNS].astype({"actual_reads_estimate": "boolean"}).reset_index(drop=True)
 
 
-def _idk(values) -> list:
-    return [canonical_id(v) for v in values]
-
-
 def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame) -> pd.DataFrame:
     """Substitute the ghost for A's scored rearguard/keeper rows. PURE -- returns a new frame."""
-    out = frames.copy()
+    out = frames.reset_index(drop=True)  # a row label of the caller can stand two times
     scored = provenance[provenance["drop_reason"].isna()]
     if not len(scored):
-        return out
+        return frames.copy()
     non_ball = ~_flag(out["is_ball"])
     side = out.loc[non_ball, [*RD_FRAME_KEYS, "team_id", "player_id"]]
     ghost = scored[[*RD_FRAME_KEYS, "team_id", "player_id", "ghost_x", "ghost_y"]]
-    left, right = align_join_keys(side, ghost, [*RD_FRAME_KEYS, "team_id", "player_id"])
-    joined = left.merge(right, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
+    joined = side.merge(ghost, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
     joined.index = side.index
     hit = joined["ghost_x"].notna().to_numpy() & joined["ghost_y"].notna().to_numpy()
     idx = joined.index[hit]
@@ -406,4 +372,5 @@ def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame) -> pd.DataFra
         # setitem rejects a lossy float64 RHS.
         out.loc[idx, "x"] = joined.loc[idx, "ghost_x"].to_numpy(dtype=float).astype(str(out["x"].dtype))
         out.loc[idx, "y"] = joined.loc[idx, "ghost_y"].to_numpy(dtype=float).astype(str(out["y"].dtype))
+    out.index = frames.index
     return out

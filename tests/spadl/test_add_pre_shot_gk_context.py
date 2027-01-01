@@ -719,9 +719,10 @@ def _shot_after(form: str, before: list, *, flagged: tuple = (_KEEPER,)):
 
 
 def _keeper_of_the_shot(out: pd.DataFrame) -> list:
-    shot = out[out["time_seconds"].eq(8.0) & out["player_id"].eq(704)].iloc[0]
+    shot = out[out["time_seconds"].eq(8.0) & pd.to_numeric(out["player_id"]).eq(704)].iloc[0]
     names = ["defending_gk_player_id", "gk_was_engaged", "gk_was_distributing", "gk_actions_in_possession"]
-    return [*shot[names].tolist(), shot["pre_shot_gk_x"]]
+    keeper, *context = shot[names]
+    return [int(keeper), *context, shot["pre_shot_gk_x"]]  # text of the atomic actions
 
 
 @pytest.mark.parametrize("form", ["standard", "atomic"])

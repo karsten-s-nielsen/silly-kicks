@@ -4,7 +4,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as _spadl
 from silly_kicks._missing import float_values, numeric_key
-from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _same_as_next
+from silly_kicks.id_compat import _same_as_next
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.spadl.base import _add_dribbles
 from silly_kicks.spadl.utils import (
@@ -13,6 +13,7 @@ from silly_kicks.spadl.utils import (
     _finalize_output,
     _validate_preserve_native,
 )
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import config as _atomicspadl
 from .schema import ATOMIC_SPADL_COLUMNS
@@ -70,19 +71,14 @@ def convert_to_atomic(
     if "time_source" in actions.columns and "time_source" not in (preserve_native or []):
         preserve_native = [*(preserve_native or []), "time_source"]
 
-    # Positional rows (a duplicate index label cannot misalign the shifted compares), and a numpy integer
-    # id on its nullable twin, so the shifts below hold it exactly (int64 shift casts to float64, which merges ids above
-    # 2**53). The output takes each id's input dtype back below.
-    atomic_actions = actions.reset_index(drop=True)
+    # Positional rows (a duplicate index label cannot misalign the shifted compares), and each id in the one form.
+    atomic_actions = to_typed_ids(actions.reset_index(drop=True))
     # A row with no period stays (ADR-003, owner ruling 2026-12-04): it pairs with nothing (float NaN equals no period)
     # and keeps its place in action_id order (``_chronological_rows``). The output's period_id is int64 unless the input
     # holds a missing period; then it is nullable ``Int64``.
     missing_period = bool(atomic_actions["period_id"].isna().any())
     if missing_period:
         atomic_actions["period_id"] = float_values(atomic_actions["period_id"])
-    for col in ("game_id", "team_id", "player_id"):
-        if col in atomic_actions.columns:
-            atomic_actions[col] = _nullable_int_ids(atomic_actions[col])
     # The input's action_id is chronological within each (game, period): the converters' invariant (ADR-065), checked
     # here so a wrong order raises as main's output check did. A row with no action_id cannot be ordered by it and takes
     # its place in time (ADR-003). The check reads the game on its ADR-019 key, so an inversion across two spellings
@@ -91,7 +87,7 @@ def convert_to_atomic(
     check_cols = [c for c in ("game_id", "period_id", "action_id", "time_seconds") if c in atomic_actions.columns]
     orderable = atomic_actions["action_id"].notna() & atomic_actions["period_id"].notna()  # a period-relative time
     checked = atomic_actions.loc[orderable, check_cols]  # without its period cannot be ordered
-    _assert_chronological_action_id(checked.assign(game_id=_id_keys(checked["game_id"])))
+    _assert_chronological_action_id(checked)
     atomic_actions = _chronological_rows(atomic_actions)
     pass_extras = _compute_pass_extras(atomic_actions)
     shot_extras = _compute_shot_extras(atomic_actions)
@@ -111,19 +107,8 @@ def convert_to_atomic(
     atomic_actions = _add_dribbles(atomic_actions)
     atomic_actions = _convert_columns(atomic_actions, extra_columns=preserve_native)
     atomic_actions = _simplify(atomic_actions)
-    # Preserve the source id dtypes: atomic conversion is a structural transform
-    # and must not reinterpret game_id / team_id / player_id. Providers carry non-nullable
-    # int64 (statsbomb / opta), nullable Int64 (gradientsports — NaN on the
-    # null-actor duel/foul rows, never a sentinel 0), or object strings
-    # (sportec / skillcorner). Force-casting to the schema's int64 would crash on
-    # NaN (GS) or on string ids (kloppy-family); inherit the input dtype instead, as the dtype itself: its name loses
-    # a category's categories, and numpy reads "str" as text, which writes a missing id as "nan".
-    ids = [c for c in ("game_id", "team_id", "player_id") if c in actions.columns]
-    schema = dict(ATOMIC_SPADL_COLUMNS) | dict.fromkeys(ids, "object")
-    if missing_period:
-        schema["period_id"] = "Int64"
-    atomic_actions = _finalize_output(atomic_actions, schema, extra_columns=preserve_native)
-    return atomic_actions.astype({c: actions[c].dtype for c in ids})
+    schema = ATOMIC_SPADL_COLUMNS | ({"period_id": "Int64"} if missing_period else {})
+    return _finalize_output(atomic_actions, schema, extra_columns=preserve_native)
 
 
 def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:

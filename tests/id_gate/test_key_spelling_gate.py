@@ -22,6 +22,7 @@ import tests.id_gate.test_id_gate as G
 import tests.id_gate.test_missing_value_gate as M
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from tests.id_gate import _variants as V
+from tests.id_gate._population import is_strict
 
 KEY_COLUMNS = ("game_id", "frame_id")
 SPELLINGS = {
@@ -30,16 +31,27 @@ SPELLINGS = {
     "object-int": lambda s: s.astype("int64").astype(object),
     "object-text": lambda s: s.map(lambda v: str(int(v))).astype(object),
 }
-#: Cases whose warning classes follow the column's DTYPE on the named pandas majors: a schema validator names a dtype
-#: that is not the schema's. ``test_a_declared_warning_follows_the_dtype`` holds each row.
+#: Key columns that are no case, because the schema says text for them. On the named pandas majors a schema validator
+#: names a dtype that is not the schema's. ``test_a_declared_warning_follows_the_dtype`` holds each row.
 DTYPE_WARNINGS = {
-    ("silly_kicks.spadl.utils.validate_spadl", "df", "game_id"): (2,),
+    ("silly_kicks.spadl.utils.validate_spadl", "df", "game_id"): (2, 3),
     ("silly_kicks.atomic.spadl.utils.validate_atomic_spadl", "df", "game_id"): (2, 3),
 }
 KEYS = [k for k in M.KEYS if k not in M.CONVERTERS]
 #: The cases (an entry, a table argument and a key column), and the entries that have none: no table of theirs holds a
 #: complete key column of a numeric dtype, so their test compares nothing.
-CASE_COUNT, NO_CASE_COUNT = 669, 17
+CASE_COUNT, NO_CASE_COUNT = 650, 19
+#: The tolerant entries with a table that holds its ids as text alone, each with its ground. It can only get shorter.
+TEXT_ALONE = {
+    "silly_kicks.spadl.utils.validate_spadl": "the schema says text for an id",
+    "silly_kicks.atomic.spadl.utils.validate_atomic_spadl": "the schema says text for an id",
+    # these five are older than the text ids of the converters
+    "silly_kicks.bridge.to_actions": "frames that the bridge made",
+    "silly_kicks.bridge.to_visible_area": "actions with the ids of the typed events",
+    "silly_kicks.spadl.skillcorner.convert_to_actions": "the events of the converter case",
+    "silly_kicks.spadl.sportec.convert_to_actions": "DFL writes an id as text",
+    "silly_kicks.spadl.sportec.use_tackle_winner_as_actor": "the actions of the sportec converter",
+}
 
 
 def _cases(key: str) -> list[tuple[str, str]]:
@@ -117,10 +129,9 @@ def test_a_key_has_one_meaning(key: str) -> None:
             else M._through_builder(key, fn, name, complete[name])
         )
         ref = M._outcome(call, complete | {name: table})
-        declared = M.PANDAS_MAJOR in DTYPE_WARNINGS.get((key, name, col), ())
         for how in SPELLINGS:
             got = M._outcome(call, complete | {name: _spelled(table, col, how)})
-            if why := _difference(ref, got, col, not declared):
+            if why := _difference(ref, got, col):
                 red.append(f"{name}.{col} {how}: {why}")
     assert not red, "\n".join(red)
 
@@ -129,6 +140,18 @@ def test_the_count_of_cases_is_pinned() -> None:
     """A lost case fails here: a test of an entry with no case compares nothing (the flag gate's ``PICKED_COUNT``)."""
     counts = [len(_cases(key)) for key in KEYS]
     assert (sum(counts), counts.count(0)) == (CASE_COUNT, NO_CASE_COUNT)
+
+
+def _holds_text_alone(key: str) -> bool:
+    """A table of the entry names a game, a team or a player, and never by a number."""
+    tables = [arg[0] if isinstance(arg, list) and arg else arg for arg in M._call_of(key)[1].values()]
+    ids = [[t[c] for c in t.columns if V.is_txt_id(c)] for t in tables if isinstance(t, pd.DataFrame)]
+    return any(cols and all(isinstance(v, str) for s in cols for v in s.dropna().unique()) for cols in ids)
+
+
+def test_each_tolerant_function_reads_a_number_id_in_each_table() -> None:
+    """An input that turns to text leaves the gates with no red: a tolerant function then has no case for a number."""
+    assert {key for key in M.KEYS if not is_strict(key) and _holds_text_alone(key)} == set(TEXT_ALONE)
 
 
 DECLARED = [k for k, majors in DTYPE_WARNINGS.items() if M.PANDAS_MAJOR in majors]

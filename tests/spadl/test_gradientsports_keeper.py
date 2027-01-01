@@ -110,7 +110,7 @@ def _match(*events, keepers=(1, 12)):
 def test_a_rebound_of_an_outfield_player(after, result):
     """The player blocks a ball. The block wins it where the own side has the next event."""
     got = _match(_ev("PA", 14, 200), _ev("RE", 2, 100), *after).iloc[1]
-    assert (got["type"], got["result"], got["player_id"]) == ("interception", result, 2)
+    assert (got["type"], got["result"], got["player_id"]) == ("interception", result, "2")
 
 
 @pytest.mark.parametrize(("card", "of_the_foul"), [(None, "success"), ("Y", "yellow_card")])
@@ -171,7 +171,7 @@ def test_a_receipt_after_a_saved_shot(events, saves):
     of_a_keeper = got[got["type"].str.startswith("keeper_")]
     assert of_a_keeper["type"].tolist() == ["keeper_save"] * saves
     for _, save in of_a_keeper.iterrows():
-        assert (save["result"], save["player_id"], save["original_event_id"]) == ("success", 1, len(events))
+        assert (save["result"], save["player_id"], save["original_event_id"]) == ("success", "1", str(len(events)))
         assert (save["time_seconds"], save["start_x"], save["start_y"]) == (len(events), 5.5, 34.0)
         assert not save["is_synthetic"]
 

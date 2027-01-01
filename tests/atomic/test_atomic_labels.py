@@ -107,7 +107,7 @@ def test_a_goal_has_the_xg_of_its_shot(result, xg, seen) -> None:
     atomic = convert_to_atomic(actions, preserve_native=["xg"])
     end = atomicconfig.actiontype_id["goal" if result == "success" else "owngoal"]
     before = np.arange(len(atomic)) <= np.flatnonzero(atomic["type_id"] == end)[0]
-    of_the_shot, of_the_other = (np.where(before & (atomic["team_id"] == team), seen, 0.0) for team in (1, 2))
+    of_the_shot, of_the_other = (np.where(before & (atomic["team_id"] == team), seen, 0.0) for team in ("1", "2"))
     scores, concedes = (of_the_shot, of_the_other) if result == "success" else (of_the_other, of_the_shot)
     np.testing.assert_array_equal(lab.scores(atomic, 10, xg_column="xg")["scores"], scores)
     np.testing.assert_array_equal(lab.concedes(atomic, 10, xg_column="xg")["concedes"], concedes)

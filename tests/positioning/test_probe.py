@@ -32,7 +32,7 @@ from silly_kicks.tracking import resolve_defended_goals
 
 def _threat_setup(one_frame, fitted_xt):
     goal_map = resolve_defended_goals(one_frame)
-    objective = ThreatObjective(xt=fitted_xt, goal_map=goal_map, attacking_team_id=2)
+    objective = ThreatObjective(xt=fitted_xt, goal_map=goal_map, attacking_team_id="2")
     constraints = [ReachabilityConstraint(ReachabilityParams.default())]
     return objective, constraints
 
@@ -113,7 +113,7 @@ def test_horizon_sensitivity_returns_a_distribution_per_horizon(one_frame, fitte
 
 @pytest.mark.slow  # ~75s: uncapped + capped full SA solves + leave-one-out scoring; invariant (ADR-023)
 def test_averaging_artifact_demo_cap_is_load_bearing(one_frame, fitted_xt, movable_ids):
-    demo = averaging_artifact_demo(one_frame, xt=fitted_xt, attacking_team_id=2, movable=movable_ids, cap=0.2, seed=0)
+    demo = averaging_artifact_demo(one_frame, xt=fitted_xt, attacking_team_id="2", movable=movable_ids, cap=0.2, seed=0)
     # both optima computed + the worst-attacker exposure measured on each side
     assert np.isfinite(demo["uncapped_worst_attacker_exposure"])
     assert np.isfinite(demo["capped_worst_attacker_exposure"])

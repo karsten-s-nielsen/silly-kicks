@@ -1,8 +1,7 @@
 """Tests for the batched GKDV arms (``delta_das_batch`` / ``delta_threat_suppression_batch``).
 
-Plan: docs/superpowers/plans/2026-08-27-gkdv-arms-batching.md. Real-scoring tests
-``importorskip`` accessible-space; the structural tests (mechanism, call-count) stub the
-``_das_port`` seam and run on every leg.
+Plan: docs/superpowers/plans/2026-08-27-gkdv-arms-batching.md. The structural
+tests (mechanism, call-count) stub the ``_das_port`` seam.
 """
 
 from __future__ import annotations
@@ -10,6 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+
+from silly_kicks.typed_ids import to_typed_ids
 
 _KEY = ["game_id", "period_id", "frame_id"]
 _CARRIER = "ball_carrier_player_id"
@@ -29,9 +30,9 @@ def _good_frame(fid: int, gk_x: float = 10.0, gk2_x: float = 100.0) -> pd.DataFr
         dict(player_id="ball", team_id=None, is_ball=True, is_goalkeeper=False, x=40.0, y=34.0, vx=0.0, vy=0.0),
     ]
     for r in rows:
-        r.update(game_id=1, period_id=1, frame_id=fid, team_in_possession="2")
+        r.update(game_id="1", period_id=1, frame_id=fid, team_in_possession="2")
     df = pd.DataFrame(rows)
-    df[_CARRIER] = pd.Series(["a2"] * len(df), dtype="string", index=df.index)
+    df[_CARRIER] = "a2"
     return df
 
 
@@ -45,7 +46,6 @@ def _unit(n: int) -> pd.DataFrame:
 
 
 def test_team_das_by_frame_reduces_per_frame_over_attacking_team():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import _das_port
 
     unit = _unit(3)
@@ -63,20 +63,19 @@ def test_team_das_by_frame_reduces_per_frame_over_attacking_team():
 
 
 def test_team_das_by_frame_series_is_looked_up_per_frame_and_missing_key_raises():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import _das_port
 
     unit = _unit(2)
     gm = _das_port.pin_direction(unit)
 
     # Complete Series: OK.
-    att = pd.Series({(1, 1, 1): "2", (1, 1, 2): "2"})
+    att = pd.Series({("1", 1, 1): "2", ("1", 1, 2): "2"})
     att.index.names = _KEY
     out = _das_port.team_das_by_frame(unit, att, goal_map=gm)
     assert len(out) == 2
 
     # Missing key for frame 2: fail-loud, NOT a silent NaN.
-    partial = pd.Series({(1, 1, 1): "2"})
+    partial = pd.Series({("1", 1, 1): "2"})
     partial.index.names = _KEY
     with pytest.raises((KeyError, ValueError)):
         _das_port.team_das_by_frame(unit, partial, goal_map=gm)
@@ -87,7 +86,6 @@ def test_team_das_by_frame_survives_a_noncontiguous_index():
     returns a POSITIONAL fresh-RangeIndex mask (ADR-019), so combining it with ``~is_ball`` by LABEL
     silently dropped every attacking player -> an all-NaN reduce. The Task-2 tests above used a
     contiguous ``pd.concat(ignore_index=True)`` index and could not see it."""
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import _das_port
 
     two = _unit(2)  # contiguous 0..N-1
@@ -123,7 +121,6 @@ def _looped_reference(actual, ghost, *, attacking_team_id, goal_map):
 
 
 def test_delta_das_batch_is_bit_exact_amortization_of_the_per_frame_loop():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import _das_port, delta_das_batch
 
     actual = _unit(4)
@@ -140,7 +137,6 @@ def test_delta_das_batch_is_bit_exact_amortization_of_the_per_frame_loop():
 
 
 def test_delta_das_batch_nans_unscoreable_frame_not_zero():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_das_batch
 
     good_a, good_g = _good_frame(1), _good_frame(1, gk_x=12.0)
@@ -150,8 +146,8 @@ def test_delta_das_batch_nans_unscoreable_frame_not_zero():
     ghost = pd.concat([good_g, bad_g], ignore_index=True)
 
     out = delta_das_batch(actual, ghost, attacking_team_id_by_frame="2")
-    assert np.isfinite(out.loc[(1, 1, 1)]), "the scoreable frame must have a finite delta"
-    assert pd.isna(out.loc[(1, 1, 2)]), "the unscoreable frame must be NaN, never a fabricated 0.0"
+    assert np.isfinite(out.loc[("1", 1, 1)]), "the scoreable frame must have a finite delta"
+    assert pd.isna(out.loc[("1", 1, 2)]), "the unscoreable frame must be NaN, never a fabricated 0.0"
 
 
 def test_delta_das_batch_raises_on_misaligned_legs():
@@ -164,7 +160,6 @@ def test_delta_das_batch_raises_on_misaligned_legs():
 
 
 def test_delta_das_batch_whole_batch_unscoreable_returns_all_nan_over_keys():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_das_batch
 
     actual = _unit(2).copy()
@@ -249,7 +244,6 @@ def _threat_unit(n: int) -> pd.DataFrame:
 
 
 def test_delta_threat_suppression_batch_equals_looping_the_single_frame_arm():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_threat_suppression, delta_threat_suppression_batch
     from tests.tracking.test_compute_threat_pc import HOME_GOAL_MAP, _fitted_xt
 
@@ -259,10 +253,10 @@ def test_delta_threat_suppression_batch_equals_looping_the_single_frame_arm():
     xt = _fitted_xt()
     goal_map = HOME_GOAL_MAP
 
-    batched = delta_threat_suppression_batch(actual, ghost, attacking_team_id_by_frame=2, xt=xt, goal_map=goal_map)
+    batched = delta_threat_suppression_batch(actual, ghost, attacking_team_id_by_frame="2", xt=xt, goal_map=goal_map)
     batched_by_key = batched.to_dict()
     for (k, a_sub), (_, g_sub) in zip(actual.groupby(_KEY), ghost.groupby(_KEY), strict=True):
-        one = delta_threat_suppression(a_sub, g_sub, attacking_team_id=2, xt=xt, goal_map=goal_map)
+        one = delta_threat_suppression(a_sub, g_sub, attacking_team_id="2", xt=xt, goal_map=goal_map)
         assert batched_by_key[k] == pytest.approx(one, rel=0, abs=0), f"frame {k} batched != looped"
 
 
@@ -271,7 +265,6 @@ def test_delta_threat_suppression_batch_scores_a_dead_ball_unit_without_crashing
     attacking_team_id explicitly and reads NO team_in_possession), so a dead-ball unit SCORES
     rather than raising -- the inherent, correct asymmetry with the DAS arm's
     DasUnscoreableError->NaN."""
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_threat_suppression_batch
     from tests.tracking.test_compute_threat_pc import HOME_GOAL_MAP, _fitted_xt
 
@@ -282,7 +275,7 @@ def test_delta_threat_suppression_batch_scores_a_dead_ball_unit_without_crashing
     ghost["team_in_possession"] = pd.NA
 
     out = delta_threat_suppression_batch(
-        actual, ghost, attacking_team_id_by_frame=2, xt=_fitted_xt(), goal_map=HOME_GOAL_MAP
+        actual, ghost, attacking_team_id_by_frame="2", xt=_fitted_xt(), goal_map=HOME_GOAL_MAP
     )
     assert out.notna().all(), "the threat arm scores a dead-ball unit (no DasUnscoreableError equivalent)"
 
@@ -293,7 +286,6 @@ def test_delta_threat_suppression_batch_scores_a_dead_ball_unit_without_crashing
 
 
 def test_single_frame_delta_das_equals_one_frame_batch():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_das, delta_das_batch
 
     actual, ghost = _good_frame(1), _good_frame(1, gk_x=100.0)
@@ -309,7 +301,6 @@ def test_single_frame_delta_das_equals_one_frame_batch():
 
 
 def test_delta_das_batch_does_not_mutate_inputs():
-    pytest.importorskip("accessible_space")
     from silly_kicks.gkdv import delta_das_batch
 
     actual, ghost = _unit(2), _unit(2)
@@ -356,10 +347,10 @@ def test_the_documented_recipe_passes_each_frame_row_once():
 
     recipe = 'scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()'
     assert recipe in (delta_das_batch.__doc__ or "")
-    frames = cat.make_frames()
+    frames = to_typed_ids(cat.make_frames())
     possession = derive_team_in_possession(frames, infer_ball_carrier(frames))
     frames = frames.assign(team_in_possession=possession["team_in_possession"].to_numpy())
-    ghost_frames, provenance, _report = build_ghost_frames(frames, home_team_id=cat._HOME)
+    ghost_frames, provenance, _report = build_ghost_frames(frames, home_team_id=str(cat._HOME))
     keys = ["game_id", "period_id", "frame_id"]
     assert provenance.loc[provenance["drop_reason"].isna(), keys].duplicated().any()  # precondition: a key repeats
     scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()

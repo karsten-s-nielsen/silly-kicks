@@ -14,7 +14,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-_GAME = 1
+from silly_kicks.typed_ids import to_typed_ids
+
+_GAME = "1"
 _PERIOD = 1
 
 
@@ -70,9 +72,9 @@ def make_fitted_xt():
 #: D = team-1 outfield defender #102, the actor. Attacking team = 2 (attacks toward x=0). Team-2
 #: striker #201 sits in D's deep bottom-corner zone; the team-1 keeper is at the TOP touchline so it
 #: does not cover that zone. Removing D raises team-2's threat there.
-ATTACKING_TEAM_ID = 2
-DEFENDING_TEAM_ID = 1
-ACTOR_PLAYER_ID = 102
+ATTACKING_TEAM_ID = "2"
+DEFENDING_TEAM_ID = "1"
+ACTOR_PLAYER_ID = "102"
 
 
 def _rich_rows():
@@ -100,8 +102,7 @@ def _rich_rows():
 
 def _typed(frames: pd.DataFrame) -> pd.DataFrame:
     frames = frames.copy()
-    frames["team_id"] = frames["team_id"].astype("Int64")
-    frames["player_id"] = frames["player_id"].astype("Int64")
+    frames = to_typed_ids(frames)
     frames["is_ball"] = frames["is_ball"].astype(bool)
     frames["is_goalkeeper"] = frames["is_goalkeeper"].astype(bool)
     frames["is_actor"] = frames["is_actor"].astype("boolean")
@@ -148,8 +149,8 @@ def make_e2e_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
             "game_id": [_GAME] * 4,
             "period_id": [_PERIOD] * 4,
             "action_id": [0, 1, 2, 3],
-            "team_id": pd.array([1, 1, 1, 2], dtype="Int64"),
-            "player_id": pd.array([102, 102, 102, 201], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "1", "2"], dtype=object),
+            "player_id": pd.array(["102", "102", "102", "201"], dtype=object),
             "type_id": [10, 10, 10, 0],  # 3 interceptions by D + 1 team-2 pass
             "type_name": ["interception", "interception", "interception", "pass"],
             "result_id": [1, 1, 1, 1],
@@ -173,8 +174,8 @@ def make_arm_a_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
             "game_id": [_GAME],
             "period_id": [_PERIOD],
             "action_id": [0],
-            "team_id": pd.array([DEFENDING_TEAM_ID], dtype="Int64"),
-            "player_id": pd.array([ACTOR_PLAYER_ID], dtype="Int64"),
+            "team_id": pd.array([DEFENDING_TEAM_ID], dtype=object),
+            "player_id": pd.array([ACTOR_PLAYER_ID], dtype=object),
             "type_id": [10],  # interception (a defensive action in the Arm-A domain)
             "type_name": ["interception"],
             "result_id": [1],
@@ -238,8 +239,8 @@ def make_per_action_ltr_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
             "game_id": [_GAME] * 6,
             "period_id": [_PERIOD] * 6,
             "action_id": [0, 1, 2, 3, 4, 5],
-            "team_id": pd.array([1, 1, 1, 2, 2, 2], dtype="Int64"),
-            "player_id": pd.array([102, 102, 102, 201, 201, 201], dtype="Int64"),
+            "team_id": pd.array(["1", "1", "1", "2", "2", "2"], dtype=object),
+            "player_id": pd.array(["102", "102", "102", "201", "201", "201"], dtype=object),
             "type_id": [10, 10, 10, 0, 0, 0],  # 3 interceptions by D + 3 team-2 passes
             "type_name": ["interception"] * 3 + ["pass"] * 3,
             "result_id": [1] * 6,
@@ -266,8 +267,8 @@ def make_td_scaling_fixture(n_games: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     batch) rescans every game's passes for every defender -> O(games^2). A single-game fixture would
     leave that rescan linear (a guard that cannot guard)."""
     base_a, base_f = make_e2e_fixture()
-    actions = pd.concat([base_a.assign(game_id=g) for g in range(n_games)], ignore_index=True)
-    frames = pd.concat([base_f.assign(game_id=g) for g in range(n_games)], ignore_index=True)
+    actions = pd.concat([base_a.assign(game_id=str(g)) for g in range(n_games)], ignore_index=True)
+    frames = pd.concat([base_f.assign(game_id=str(g)) for g in range(n_games)], ignore_index=True)
     return actions, frames
 
 
@@ -291,8 +292,8 @@ def single_match_scored(n_frames: int) -> tuple[pd.DataFrame, pd.DataFrame]:
             "game_id": [_GAME] * n_frames,
             "period_id": [_PERIOD] * n_frames,
             "action_id": list(range(n_frames)),
-            "team_id": pd.array([DEFENDING_TEAM_ID] * n_frames, dtype="Int64"),
-            "player_id": pd.array([ACTOR_PLAYER_ID] * n_frames, dtype="Int64"),
+            "team_id": [DEFENDING_TEAM_ID] * n_frames,
+            "player_id": [ACTOR_PLAYER_ID] * n_frames,
             "type_id": [10] * n_frames,  # interception (Arm-A domain)
             "type_name": ["interception"] * n_frames,
             "result_id": [1] * n_frames,

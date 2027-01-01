@@ -11,23 +11,19 @@ from typing import Any
 FRAME_FLOAT_STORAGE_DTYPE = "float32"
 
 TRACKING_FRAMES_COLUMNS: dict[str, str] = {
-    "game_id": "int64",
+    "game_id": "object",  # an id is text or missing (ADR-155)
     "period_id": "int64",
     "frame_id": "int64",
     # PERIOD-RELATIVE: seconds since the start of the period, resets to 0 each period (ADR-017)
     "time_seconds": "float64",
     "frame_rate": "float64",
-    # player_id NULLABLE by necessity (ball row is NA BY CONSTRUCTION; numpy int64 cannot hold NA --
-    # ADR-055/058). Stays Int64 (object in the kloppy family) and NOT `category`, because it is
-    # MUTATED post-build (`_run_values` Int64-reassign; the keeper/actor identity bridges), and
-    # `category` is not transparent to a new category at setitem (the ADR-103 dynamic-column rule).
+    # player_id is missing on the ball row BY CONSTRUCTION (ADR-058). It is NOT `category`, because it is
+    # MUTATED post-build (the keeper/actor identity bridges), and `category` is not transparent to a new
+    # category at setitem (the ADR-103 dynamic-column rule).
     # team_id IS `category` (F1b / ADR-106 option A): STATIC/set-once + very low cardinality (~2/match)
     # -> a large frame-memory win; its only post-build touch is a masked `=None` (-> NaN, allowed on a
-    # categorical). `id_compat._decat` unwraps the category to its underlying Int64/object at every
-    # comparison, so all id logic is value-neutral. NOTE: native DAS (ADR-107) removed the old
-    # `_das.py` `player_id="ball"` sentinel setitem, so THAT blocker is gone; player_id -> category is
-    # now unblocked but not taken this cycle (the `_run_values`/identity-bridge mutations remain).
-    "player_id": "Int64",
+    # categorical). Its categories are texts.
+    "player_id": "object",
     "team_id": "category",
     "is_ball": "bool",
     "is_goalkeeper": "bool",
@@ -89,15 +85,8 @@ Z_PROVENANCE: dict[str, str] = {
     "skillcorner": "estimated",
 }
 
-KLOPPY_TRACKING_FRAMES_COLUMNS: dict[str, str] = {
-    **TRACKING_FRAMES_COLUMNS,
-    "game_id": "object",
-    "player_id": "object",
-}
-"""Kloppy gateway output: object ``game_id``/``player_id`` (kloppy domain types are strings). ``team_id``
-inherits the base ``category`` (F1b / ADR-106): the underlying is object strings, so it is a
-category-of-object here vs a category-of-Int64 on the numeric-id providers -- ``id_compat._decat`` unwraps
-either. ``player_id`` stays object (dynamic post-build; see the base schema note)."""
+KLOPPY_TRACKING_FRAMES_COLUMNS: dict[str, str] = TRACKING_FRAMES_COLUMNS
+"""Kloppy gateway output: the base schema under its public name."""
 
 METRICA_TRACKING_FRAMES_COLUMNS: dict[str, str] = KLOPPY_TRACKING_FRAMES_COLUMNS
 """Metrica native bronze->frame output: object identifiers (``"Home"``/``"Away"`` team

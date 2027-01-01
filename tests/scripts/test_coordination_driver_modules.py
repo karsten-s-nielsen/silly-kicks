@@ -34,6 +34,7 @@ import _coordination_thresholds as thr  # noqa: E402
 
 import silly_kicks.spadl.config as spadlconfig  # noqa: E402
 from silly_kicks.coordination import CoordinationParams  # noqa: E402
+from silly_kicks.typed_ids import to_typed_ids  # noqa: E402
 from tests.coordination._fixtures import make_coordination_actions, make_coordination_match  # noqa: E402
 
 # Every frame table these tests build also runs through the pre-index ORACLE (HFU fit-units spec 4.3).
@@ -464,9 +465,7 @@ def _two_possession_match(*, gap_lo=7.0, gap_hi=9.0, switch=15.0, seconds=30.0, 
     for k in range(5):
         push(100 + k, 1, False, False, np.full(n, 18.0 + k), "ltr")  # team A clustered near x=20
         push(200 + k, 2, False, False, np.full(n, 83.0 + k), "rtl")  # team B clustered near x=85
-    df = pd.DataFrame(rows)
-    df["player_id"] = pd.to_numeric(df["player_id"], errors="coerce").astype("Int64")
-    df["team_id"] = pd.to_numeric(df["team_id"], errors="coerce").astype("Int64")
+    df = to_typed_ids(pd.DataFrame(rows))
     for c in ("ball_state", "source_provider", "is_goalkeeper_source"):
         df[c] = df[c].astype("category")
     return df
@@ -500,7 +499,7 @@ def _two_possession_actions():
                 "bodypart_id": spadlconfig.bodyparts.index("foot"),
             }
         )
-    return pd.DataFrame(out)
+    return to_typed_ids(pd.DataFrame(out))
 
 
 def test_frame_possession_ids_maps_each_frame_to_its_covering_window():

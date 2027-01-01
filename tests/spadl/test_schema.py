@@ -104,10 +104,10 @@ def test_gradientsports_spadl_columns_extends_spadl_columns():
     from silly_kicks.spadl.schema import GRADIENTSPORTS_SPADL_COLUMNS, SPADL_COLUMNS
 
     expected_extras = {
-        "tackle_winner_player_id": "Int64",
-        "tackle_winner_team_id": "Int64",
-        "tackle_loser_player_id": "Int64",
-        "tackle_loser_team_id": "Int64",
+        "tackle_winner_player_id": "object",
+        "tackle_winner_team_id": "object",
+        "tackle_loser_player_id": "object",
+        "tackle_loser_team_id": "object",
         "is_synthetic": "bool",  # 4.13.0 (ADR-018): provenance for converter-injected rows
     }
     # SPADL_COLUMNS appears verbatim, in order, at the front
@@ -117,19 +117,6 @@ def test_gradientsports_spadl_columns_extends_spadl_columns():
         k: GRADIENTSPORTS_SPADL_COLUMNS[k] for k in list(GRADIENTSPORTS_SPADL_COLUMNS.keys())[len(SPADL_COLUMNS) :]
     }
     assert extras_part == expected_extras
-
-
-def test_gradientsports_spadl_columns_uses_int64_extension_dtype():
-    """The 4 tackle-passthrough columns use pandas nullable Int64 (capital I)."""
-    from silly_kicks.spadl.schema import GRADIENTSPORTS_SPADL_COLUMNS
-
-    for col in (
-        "tackle_winner_player_id",
-        "tackle_winner_team_id",
-        "tackle_loser_player_id",
-        "tackle_loser_team_id",
-    ):
-        assert GRADIENTSPORTS_SPADL_COLUMNS[col] == "Int64"
 
 
 def test_gradientsports_spadl_columns_exported_from_top_level():

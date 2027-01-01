@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from silly_kicks.typed_ids import require_typed_ids
+
 if TYPE_CHECKING:
     from silly_kicks.tracking import GoalMap
 
@@ -28,7 +30,6 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id_series
 
 from ._engine import _DEFAULT_PARAMS, GkdvParams
 
@@ -39,7 +40,7 @@ def delta_threat_suppression(
     actual_frame: pd.DataFrame,
     ghost_frame: pd.DataFrame,
     *,
-    attacking_team_id: int | str,
+    attacking_team_id: str,
     xt,
     goal_map: GoalMap,
     params: GkdvParams = _DEFAULT_PARAMS,
@@ -64,15 +65,14 @@ def delta_threat_suppression(
     ----------
     actual_frame, ghost_frame : pd.DataFrame
         The factual frame and its ghost-substituted counterfactual, for ONE scored frame.
-    attacking_team_id : int | str
+    attacking_team_id : str
         Team whose threat is measured (the team NOT defended by the substituted keeper).
     xt : ExpectedThreat
         Fitted xT model supplying the per-cell threat weights.
     goal_map : GoalMap
         The defended-goal map for these frames, from
         ``silly_kicks.tracking.resolve_defended_goals``. Threaded into ``compute_threat_pc`` to
-        orient each team's attack; ids are matched through the ADR-019 ``silly_kicks.id_compat``
-        seam, so a value-equal scalar of a different dtype yields an identical result.
+        orient each team's attack.
     params : GkdvParams
         Registered knobs. ``pitch_control_method`` and ``lambda_gk`` are consumed here, the
         latter forwarded into ``SpearmanParams`` as the arm's keeper-gain term.
@@ -92,7 +92,7 @@ def delta_threat_suppression(
         from silly_kicks.gkdv import build_ghost_frames, delta_threat_suppression
         from silly_kicks.tracking import resolve_defended_goals
 
-        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
+        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id="1")
         scored = provenance.loc[provenance["drop_reason"].isna()]
         goal_map = resolve_defended_goals(frames)
 
@@ -102,7 +102,7 @@ def delta_threat_suppression(
         ghost = ghost_frames.merge(one.to_frame().T, on=key)
 
         delta = delta_threat_suppression(
-            actual, ghost, attacking_team_id=2, xt=fitted_xt, goal_map=goal_map
+            actual, ghost, attacking_team_id="2", xt=fitted_xt, goal_map=goal_map
         )
         # delta < 0  ->  the real keeper suppressed threat vs the league-average ghost.
 
@@ -111,6 +111,9 @@ def delta_threat_suppression(
     keepers without first restricting to scored frames is the one mistake this arm cannot
     detect for you.
     """
+    actual_frame, ghost_frame = require_typed_ids(
+        "delta_threat_suppression", actual_frame, ghost_frame, attacking_team_id=attacking_team_id
+    )
     # Single-frame arm: a thin wrapper over delta_threat_suppression_batch on a one-frame stack.
     # The batch forwards `lambda_gk` into SpearmanParams and pins the method identically into both
     # legs via the same `tracking.compute_threat_pc` seam (`__post_init__` guarantees "spearman"),
@@ -131,7 +134,7 @@ def delta_das(
     actual_frame: pd.DataFrame,
     ghost_frame: pd.DataFrame,
     *,
-    attacking_team_id: int | str,
+    attacking_team_id: str,
     params: GkdvParams = _DEFAULT_PARAMS,
 ) -> float:
     """Delta-DAS: attacking team's dangerous accessible space, ``actual - ghost``.
@@ -155,10 +158,8 @@ def delta_das(
     ----------
     actual_frame, ghost_frame : pd.DataFrame
         The factual frame(s) and the ghost-substituted counterfactual.
-    attacking_team_id : int | str
-        Team whose DAS is summed. Compared against ``team_id`` through the ADR-019
-        ``silly_kicks.id_compat`` seam inside the port, so a value-equal scalar of a different dtype
-        yields an identical result.
+    attacking_team_id : str
+        Team whose DAS is summed.
     params : GkdvParams
         Registered knobs. Accepted for arm-signature symmetry; DAS consumes none of them
         today (accessible-space carries its own parameterization).
@@ -175,7 +176,7 @@ def delta_das(
 
         from silly_kicks.gkdv import build_ghost_frames, delta_das
 
-        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
+        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id="1")
         scored = provenance.loc[provenance["drop_reason"].isna()]
 
         key = ["game_id", "period_id", "frame_id"]
@@ -183,7 +184,7 @@ def delta_das(
         actual = frames.merge(one.to_frame().T, on=key)
         ghost = ghost_frames.merge(one.to_frame().T, on=key)
 
-        delta = delta_das(actual, ghost, attacking_team_id=2)
+        delta = delta_das(actual, ghost, attacking_team_id="2")
         # delta < 0  ->  the real keeper denied accessible space vs the ghost.
 
     Do NOT score the two legs independently and subtract: a per-leg direction inference from the
@@ -201,10 +202,10 @@ def delta_das(
 
 
 def _same_key(actual: pd.Series, ghost: pd.Series, col: str) -> bool:
-    """One key column of the two legs, by value: the period by its number (ADR-141), an id by its canonical value."""
+    """One key column of the two legs, by value: the period by its number (ADR-141), an id by its text."""
     if col == "period_id":
         return bool(np.array_equal(float_values(actual), float_values(ghost), equal_nan=True))
-    return canonical_id_series(actual).equals(canonical_id_series(ghost))
+    return actual.astype(object).equals(ghost.astype(object))
 
 
 def _assert_legs_aligned(actual_frames: pd.DataFrame, ghost_frames: pd.DataFrame, *, fn: str) -> pd.DataFrame:
@@ -214,9 +215,9 @@ def _assert_legs_aligned(actual_frames: pd.DataFrame, ghost_frames: pd.DataFrame
     Both batch arms apply the pinned direction / iterate the two legs POSITIONALLY, so a reordered
     or filtered ghost would be scored against another row's state -- a per-row error invisible in the
     returned scalars. ``build_ghost_frames`` preserves the input order (only the keeper's coordinates
-    are rewritten), so a correct caller passes. The ids compare by canonical value (ADR-019) and the period by its
-    number (ADR-141): a key spelled differently on the two legs (``7``, ``7.0``, ``"7"``; a period ``1`` and
-    ``"1.0"``) is the same key, and the ghost stack takes the factual's key columns, so both legs group and pair alike.
+    are rewritten), so a correct caller passes. The ids compare by their text and the period by its
+    number (ADR-141): a period spelled differently on the two legs (``1`` and ``"1.0"``) is the same key, and the
+    ghost stack takes the factual's key columns, so both legs group and pair alike.
     """
     cols = [*_FRAME_KEY, "player_id"]
     a = actual_frames[cols].reset_index(drop=True)
@@ -259,14 +260,17 @@ def delta_das_batch(actual_frames, ghost_frames, *, attacking_team_id_by_frame, 
 
         from silly_kicks.gkdv import build_ghost_frames, delta_das_batch
 
-        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
+        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id="1")
         keys = ["game_id", "period_id", "frame_id"]
         scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()  # one row per keeper team
         actual = frames.merge(scored, on=keys)
         ghost = ghost_frames.merge(scored, on=keys)
 
-        deltas = delta_das_batch(actual, ghost, attacking_team_id_by_frame=2)
+        deltas = delta_das_batch(actual, ghost, attacking_team_id_by_frame="2")
     """
+    actual_frames, ghost_frames = require_typed_ids(
+        "delta_das_batch", actual_frames, ghost_frames, attacking_team_id_by_frame=attacking_team_id_by_frame
+    )
     from silly_kicks.tracking import DasUnscoreableError
 
     from . import _das_port
@@ -310,12 +314,18 @@ def delta_threat_suppression_batch(
         from silly_kicks.gkdv import build_ghost_frames, delta_threat_suppression_batch
         from silly_kicks.tracking import resolve_defended_goals
 
-        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
+        ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id="1")
         goal_map = resolve_defended_goals(frames)
         deltas = delta_threat_suppression_batch(
-            actual, ghost, attacking_team_id_by_frame=2, xt=fitted_xt, goal_map=goal_map
+            actual, ghost, attacking_team_id_by_frame="2", xt=fitted_xt, goal_map=goal_map
         )
     """
+    actual_frames, ghost_frames = require_typed_ids(
+        "delta_threat_suppression_batch",
+        actual_frames,
+        ghost_frames,
+        attacking_team_id_by_frame=attacking_team_id_by_frame,
+    )
     from silly_kicks import tracking
     from silly_kicks.tracking import SpearmanParams
 

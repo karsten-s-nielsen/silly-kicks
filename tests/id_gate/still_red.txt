@@ -1,21 +1,10 @@
 silly_kicks.calibration._xt_bandwidth_objective.XtBandwidthObjective.__init__	nan-game	R:TypeError@calibration/_cv.py:56	3
 silly_kicks.calibration._xt_bandwidth_objective.XtBandwidthObjective.__init__	pdna-game	R:TypeError@calibration/_cv.py:56	3
-silly_kicks.coordination._compute.compute_team_coordination	2-game	D
-silly_kicks.coordination._windows.period_windows	2-game	D@coordination/_windows.py:148,coordination/_windows.py:142
-silly_kicks.coordination._windows.possession_windows_from_actions	2-game	D@id_compat.py:168,spadl/utils.py:1725,spadl/base.py:80,coordination/_windows.py:282,coordination/_windows.py:142
-silly_kicks.coordination._windows.possession_windows_from_frames	2-game	D@tracking/_ball_carrier.py:80,tracking/_ball_carrier.py:89,tracking/_ball_carrier.py:94,tracking/_ball_carrier.py:113,tracking/_ball_carrier.py:149,tracking/_ball_carrier.py:530
-silly_kicks.coordination._windows.possession_windows_from_frames	2-player	R:TypeError@tracking/_ball_carrier.py:63
 silly_kicks.duels._compute.compute_duel_ratings	2-game	D@duels/_extract.py:67
 silly_kicks.duels._extract.extract_duels	2-game	D@duels/_extract.py:67
 silly_kicks.duels._extract.extract_duels	2-team	D
 silly_kicks.duels._extract.extract_duels	str	D
-silly_kicks.gkdv._engine.build_ghost_frames	2-game	D@id_compat.py:168,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,gkdv/_engine.py:175,tracking/_ball_carrier.py:80,tracking/_ball_carrier.py:89
-silly_kicks.gkdv._engine.build_ghost_frames	2-player	R:TypeError@tracking/_ball_carrier.py:63
-silly_kicks.gkdv._engine.build_ghost_frames	2-team	D@id_compat.py:168,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,gkdv/_engine.py:175,gkdv/_engine.py:441
 silly_kicks.match_outcome._compute.compute_match_outcome	2-game	D
-silly_kicks.positioning._compute.compute_positioning_gap	2-game	D@positioning/_compute.py:80,positioning/_compute.py:82,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,tracking/_ball_carrier.py:80
-silly_kicks.positioning._compute.compute_positioning_gap	2-player	R:TypeError@tracking/_ball_carrier.py:63
-silly_kicks.positioning._objectives.PressureObjective.score	2-team	R:ValueError@tracking/_action_orientation.py:272
 silly_kicks.team_metrics._compute.compute_team_kpis	2-game	D
 silly_kicks.team_metrics._compute.compute_team_kpis	2-team	D
 silly_kicks.team_metrics._compute.compute_team_kpis	cat-game	R:TypeError@team_metrics/_possession.py:111

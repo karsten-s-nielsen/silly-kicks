@@ -116,7 +116,11 @@ def test_a_keeper_action_with_no_time_counts_in_the_look_back_of_a_shot(atomic, 
     out = (atomic_utils if atomic else spadl_utils).add_pre_shot_gk_context(table)
     shot = out[out["original_event_id"].eq("c")].iloc[0]
     names = ["gk_was_engaged", "gk_actions_in_possession", "gk_was_distributing", "defending_gk_player_id"]
-    assert shot[names].tolist() == [True, 1, False, 12.0] if known else shot[names[:2] + names[3:]].isna().all()
+    assert (
+        shot[names].tolist() == [True, 1, False, "12" if atomic else 12]
+        if known
+        else shot[names[:2] + names[3:]].isna().all()
+    )
     assert not shot["gk_was_distributing"]  # the same at each place
     kinds = ["bool", "int64"] if known else ["boolean", "Int64"]
     assert out[names[:2]].dtypes.astype(str).tolist() == kinds

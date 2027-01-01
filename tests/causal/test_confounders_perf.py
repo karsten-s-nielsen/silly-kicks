@@ -24,18 +24,18 @@ def _frames_and_spells(n_frames):
     frows = []
     for fid in range(10, 10 + n_frames):
         frows += [
-            dict(game_id=1, period_id=1, frame_id=fid, is_ball=True, x=50.0, y=34.0, player_id=pd.NA, team_id=pd.NA),
-            dict(game_id=1, period_id=1, frame_id=fid, is_ball=False, x=48.0, y=34.0, player_id=100, team_id=5),
-            dict(game_id=1, period_id=1, frame_id=fid, is_ball=False, x=40.0, y=34.0, player_id=101, team_id=5),
-            dict(game_id=1, period_id=1, frame_id=fid, is_ball=False, x=49.5, y=34.0, player_id=200, team_id=6),
+            dict(game_id="1", period_id=1, frame_id=fid, is_ball=True, x=50.0, y=34.0, player_id=pd.NA, team_id=pd.NA),
+            dict(game_id="1", period_id=1, frame_id=fid, is_ball=False, x=48.0, y=34.0, player_id="100", team_id="5"),
+            dict(game_id="1", period_id=1, frame_id=fid, is_ball=False, x=40.0, y=34.0, player_id="101", team_id="5"),
+            dict(game_id="1", period_id=1, frame_id=fid, is_ball=False, x=49.5, y=34.0, player_id="200", team_id="6"),
         ]
     frames = pd.DataFrame(frows)
     spells = pd.DataFrame(
         {
-            "game_id": [1] * n_frames,
+            "game_id": ["1"] * n_frames,
             "period_id": [1] * n_frames,
             "entry_frame_id": list(range(10, 10 + n_frames)),
-            "possessing_team": [5] * n_frames,
+            "possessing_team": ["5"] * n_frames,
             "entry_time": [float(i) for i in range(n_frames)],
         }
     )
@@ -64,4 +64,4 @@ def test_carrier_is_nearest_possessing_teammate_not_nearest_overall(monkeypatch)
         return out
 
     C._pressure_at_entry(spells, frames, _capture)
-    assert seen["player_id"] == [100]
+    assert seen["player_id"] == ["100"]

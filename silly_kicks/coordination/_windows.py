@@ -22,11 +22,11 @@ from silly_kicks._missing import by_number, float_value, float_values, missing_r
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW_KINDS, COORD_WINDOW_SOURCES
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
-from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.tracking._provider_visibility import dead_ball_observed
 from silly_kicks.tracking.frame_checks import rows_with_content
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
+from silly_kicks.typed_ids import require_typed_ids
 
 #: The temporary column that carries each action's position in the caller's frame through the filter and the
 #: sorts of ``possession_windows_from_actions`` (never a column of a result).
@@ -174,6 +174,7 @@ def period_windows(frames: pd.DataFrame, *, length_s: float | None = None, step_
         windows = period_windows(frames)                                # one "period" window per (game, period)
         sliding = period_windows(frames, length_s=120.0, step_s=60.0)   # 2-min windows, 1-min hop
     """
+    frames = require_typed_ids("period_windows", frames)
     # a frame row with no period or no time bounds no window, and the coverage warning counts it (ADR-141)
     frames = with_values(
         frames, "period_id", "time_seconds", where="period_windows", category=CoordinationCoverageWarning
@@ -195,24 +196,20 @@ def period_windows(frames: pd.DataFrame, *, length_s: float | None = None, step_
     return _assign_window_ids(_window_df(rows))
 
 
-def _frame_key(game: object, period: object, frame: object) -> tuple[str, int, str]:
-    """A frame's lookup key on CANONICAL ids (ADR-019), like :func:`_period_key`: a game or frame id that is a
-    string on one table and an int on the other is the same id, never a silent miss."""
-    return str(canonical_id(game)), _i(period), str(canonical_id(frame))
+def _frame_key(game: Any, period: object, frame: object) -> tuple[str, int, int]:
+    return game, _i(period), _i(frame)
 
 
-def _frame_time_lookup(frames: pd.DataFrame) -> dict[tuple[str, int, str], float]:
-    uniq = frames.dropna(subset=["period_id"]).drop_duplicates(["game_id", "period_id", "frame_id"])
+def _frame_time_lookup(frames: pd.DataFrame) -> dict[tuple[str, int, int], float]:
+    uniq = frames.dropna(subset=["period_id", "frame_id"]).drop_duplicates(["game_id", "period_id", "frame_id"])
     keys = [_frame_key(g, p, f) for g, p, f in zip(uniq["game_id"], uniq["period_id"], uniq["frame_id"], strict=True)]
     vals = uniq["time_seconds"].to_numpy(dtype=np.float64)
     return {k: float(v) for k, v in zip(keys, vals, strict=True)}
 
 
-def _period_key(game: object, period: object) -> tuple[str, int | None]:
-    """A (game, period) key that survives dtype drift: a row pulled out of a mixed-dtype frame upcasts an int
-    ``game_id`` to float, which a raw-value dict key would then miss (ADR-019)."""
+def _period_key(game: Any, period: object) -> tuple[str, int | None]:
     p = float_value(period)
-    return str(canonical_id(game)), int(p) if p == p else None  # no period: the key of no tracked period (ADR-141)
+    return "<NA>" if pd.isna(game) else game, int(p) if p == p else None
 
 
 def _actions_with_tracking(actions: pd.DataFrame, frames: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -255,6 +252,7 @@ def possession_windows_from_actions(
         windows = possession_windows_from_actions(actions, frames)
         # windows.window_kind == "possession"; each row spans one team's possession
     """
+    actions, frames, links = require_typed_ids("possession_windows_from_actions", actions, frames, links)
     from silly_kicks.spadl import add_possessions
     from silly_kicks.spadl.utils import _possession_starts
 
@@ -306,7 +304,6 @@ def possession_windows_from_actions(
     period_last = {_period_key(b.game_id, b.period_id): _f(b.last) for b in bounds}
     types = spadlconfig.actiontypes
     # per-possession summary in possession order: a possession is the rows from one start that is possible to the next.
-    # Each value is read per COLUMN (an `iloc` row of a mixed-dtype frame upcasts an int game_id to float).
     summary = []
     for _key, grp in ctx.groupby(np.cumsum(possible), sort=False):
         summary.append(
@@ -336,7 +333,7 @@ def possession_windows_from_actions(
         if s["last_type"] in SHOT_TYPES:
             end = s["last_t"] if nxt is None or nxt["sure"] else np.nan
             term_action, term_team = s["last_type"], s["att_team"]
-        elif nxt is not None and same_id(nxt["game_id"], s["game_id"]) and nxt["period_id"] == s["period_id"]:
+        elif nxt is not None and nxt["game_id"] == s["game_id"] and nxt["period_id"] == s["period_id"]:
             # the next possession's FIRST action (the regaining tackle, interception, ...) is what ended this one
             end, term_action, term_team = nxt["start"], nxt["first_type"], nxt["att_team"]
         else:
@@ -382,6 +379,7 @@ def possession_windows_from_frames(
         windows = possession_windows_from_frames(frames)
         # one row per maximal one-team spell; same-team NA gaps <= possession_gap_s are bridged
     """
+    frames, carrier = require_typed_ids("possession_windows_from_frames", frames, carrier)
     from silly_kicks.tracking import derive_team_in_possession, infer_ball_carrier
 
     check_n_phases(n_phases, where="possession_windows_from_frames")
@@ -603,6 +601,7 @@ def resolve_stoppages(
         ev = resolve_stoppages(frames, actions=actions, provider="skillcorner", max_stoppage_s=25.0)
         # ev.source is the chosen evidence; ev.n_splits counts the dead spans longer than max_stoppage_s
     """
+    frames, actions = require_typed_ids("resolve_stoppages", frames, actions)
     if mode == "none":
         return StoppageEvidence("unavailable", {}, 0.0, 0)
     if mode in ("auto", "ball_state"):

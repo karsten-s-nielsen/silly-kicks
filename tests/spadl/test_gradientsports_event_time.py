@@ -75,7 +75,7 @@ def _convert(rows, **kw):
 
 
 def _time_of(actions, eid):
-    return float(actions.loc[actions["original_event_id"] == eid, "time_seconds"].iloc[0])
+    return float(actions.loc[actions["original_event_id"] == str(eid), "time_seconds"].iloc[0])
 
 
 @pytest.mark.parametrize("period", [1, 2, 3, 4])
@@ -105,7 +105,7 @@ def test_shootout_period_5_anchors_at_first_event():
 def test_period_without_actions_needs_no_anchor():
     marker = _row(99, 0, 50.0, ge="G", pe=None)  # a period-0 game marker, excluded by the converter
     a = _convert([marker, _kick(1), _row(1, 1, 110.0)])
-    assert list(a["original_event_id"]) == [1]
+    assert list(a["original_event_id"]) == ["1"]
 
 
 def test_inversion_pair_sorts_by_event_time():
@@ -116,7 +116,7 @@ def test_inversion_pair_sorts_by_event_time():
         _row(2, 1, event_time=114.0, start_time=112.0, clock=12.0),
     ]
     a = _convert(rows)
-    assert list(a["original_event_id"]) == [2, 1]
+    assert list(a["original_event_id"]) == ["2", "1"]
     assert list(a["action_id"]) == [0, 1]
     _assert_chronological_action_id(a)
 
@@ -129,7 +129,7 @@ def test_full_tie_sorts_by_event_id():
         _row(7, 1, 120.0, start_time=115.0, possession_event_id=3),
         _row(5, 1, 120.0, start_time=115.0, possession_event_id=3),
     ]
-    assert list(_convert(rows)["original_event_id"]) == [5, 7]
+    assert list(_convert(rows)["original_event_id"]) == ["5", "7"]
 
 
 def test_tiebreak_precedence_start_time_then_possession_event_then_event_id():
@@ -137,13 +137,13 @@ def test_tiebreak_precedence_start_time_then_possession_event_then_event_id():
     # earlier on-ball sequence (start_time) goes first; at equal start_time the possession event decides (the
     # records of one game event share its event_id). Each case disagrees with event_id order.
     by_start = [_kick(1), _row(5, 1, 120.0, start_time=116.0), _row(9, 1, 120.0, start_time=112.0)]
-    assert list(_convert(by_start)["original_event_id"]) == [9, 5]
+    assert list(_convert(by_start)["original_event_id"]) == ["9", "5"]
     by_possession = [
         _kick(1),
         _row(4, 1, 130.0, start_time=125.0, possession_event_id=8),
         _row(6, 1, 130.0, start_time=125.0, possession_event_id=2),
     ]
-    assert list(_convert(by_possession)["original_event_id"]) == [6, 4]
+    assert list(_convert(by_possession)["original_event_id"]) == ["6", "4"]
 
 
 def test_duplicate_kickoff_anchors_at_the_earliest():

@@ -1,6 +1,7 @@
 import pandas as pd
 
 from silly_kicks.providers.skillcorner import parse_passing_options
+from silly_kicks.typed_ids import require_typed_ids
 
 
 def _gi():
@@ -87,6 +88,7 @@ def test_parse_passing_options_schema_and_semantics():
         "opponents_bypassed",
     ]
     assert len(out) == 3  # only passing_option rows
+    require_typed_ids("the options", out)  # the file has numbers
     assert out["decision_id"].nunique() == 1
     assert out["is_chosen"].sum() == 1  # exactly one targeted
     assert out["is_chosen"].dtype == bool

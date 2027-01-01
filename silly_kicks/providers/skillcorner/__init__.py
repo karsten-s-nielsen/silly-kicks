@@ -9,7 +9,7 @@ Public surface:
   canonical option-set rows the GK-decision metric's native tier consumes.
 
 Deliberately LIGHT: it imports ONLY ``.appearances`` + ``.gi`` (both tracking-free --
-``keeper_identity`` + pandas/stdlib), so ``import silly_kicks.providers.skillcorner`` never pulls the
+``keeper_identity`` + ``typed_ids`` + pandas/stdlib), so ``import silly_kicks.providers.skillcorner`` never pulls the
 heavy tracking / converter chain. The actions come from ``spadl/skillcorner.py``, and the frames from
 ``silly_kicks.ingest.skillcorner`` and ``silly_kicks.bridge``.
 """

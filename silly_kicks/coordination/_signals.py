@@ -26,7 +26,6 @@ from silly_kicks.coordination._detection import DetectionCounts
 from silly_kicks.coordination._kernels._phase import analytic_phase, pad_length, phase_advance_indicator, phasor
 from silly_kicks.coordination._report import CoordinationCoverageWarning
 from silly_kicks.coordination._windows import resolve_stoppages, validate_windows
-from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.tracking import GoalMap, collective_from_positions, resolve_defended_goals
 from silly_kicks.tracking._collective import back_line_batch, compact_rows  # array kernels (not public seams)
 from silly_kicks.tracking._geometry import to_goal_relative_x_array, to_goal_relative_y_array
@@ -41,6 +40,7 @@ from silly_kicks.tracking.preprocess._butterworth import (
     grid_span,
 )
 from silly_kicks.tracking.utils import resolve_link_positions
+from silly_kicks.typed_ids import require_typed_ids
 
 _REQUIRED_COLUMNS = (
     "game_id",
@@ -128,7 +128,7 @@ class PeriodSignals:
     game_id: object
     period_id: int
     t: np.ndarray
-    team_ids: tuple[object, object]
+    team_ids: tuple[str, str]
     goal_x: Mapping[object, float | None]
     reference_flip: bool
     segments: Mapping[object, np.ndarray]
@@ -140,7 +140,7 @@ class PeriodSignals:
     team_detection: Mapping[object, DetectionCounts]  # each team side's detection share (A-08)
     possession_team: np.ndarray
     window_ranges: np.ndarray
-    players: Mapping[tuple[object, object], PlayerSeries]
+    players: Mapping[tuple[Any, Any], PlayerSeries]
     #: The samples that an open dead-ball interval can change (:func:`_open_samples`); empty with no such interval.
     open_samples: Mapping[tuple[object, object], np.ndarray] = field(default_factory=dict)
 
@@ -399,7 +399,7 @@ def _prepare_period(
     t = np.arange(grid_n) / fs
 
     non_ball = gp[~_flag(gp["is_ball"]).to_numpy()]
-    teams_raw = sorted(pd.unique(non_ball["team_id"].dropna()), key=lambda x: str(canonical_id(x)))
+    teams_raw = sorted(non_ball["team_id"].dropna().unique())
     team_a, team_b = teams_raw[0], teams_raw[1]
     goal_x = {tm: gmap.get(game, period, tm) for tm in (team_a, team_b)}
     ref_goal = goal_x[team_a]
@@ -436,8 +436,8 @@ def _prepare_period(
         # share them; only a player WITH goalkeeper rows gets its outfield rows resampled on their own when one side
         # drops them. Spec 7.11 (review A-02): the player series read the DETECTED samples, the team signals every
         # present row's best-estimate position; a player detected on every row has one series serving both.
-        player_xy: dict[tuple[object, object], _PlayerXY] = {}
-        team_xy: dict[object, dict[object, _PlayerXY]] = {}
+        player_xy: dict[tuple[str, str], _PlayerXY] = {}
+        team_xy: dict[str, dict[str, _PlayerXY]] = {}
         for tm in (team_a, team_b):
             team_rows = non_ball[(non_ball["team_id"] == tm).to_numpy(dtype=bool, na_value=False)]  # NA team -> not tm
             outfield_rows = team_rows[~_flag(team_rows["is_goalkeeper"]).to_numpy()]
@@ -541,8 +541,8 @@ class _PlayerXY:
     blank: np.ndarray  # (grid_n,) the grid points a row with no position takes away (:func:`_blank_grid`)
 
 
-_ByPlayer = Mapping[tuple[object, object], _PlayerXY]  # (team, player)
-_ByTeam = Mapping[object, Mapping[object, _PlayerXY]]  # team -> player
+_ByPlayer = Mapping[tuple[str, str], _PlayerXY]  # (team, player)
+_ByTeam = Mapping[str, Mapping[str, _PlayerXY]]  # team -> player
 
 
 def _open_samples(
@@ -554,7 +554,7 @@ def _open_samples(
     grid_n: int,
 ) -> dict[tuple[object, object], np.ndarray]:
     """The samples of each part that an open dead-ball interval can change: of the runs of a player, by (team, player),
-    and of the segments of a team, by (team, ``None``); the ids are canonical.
+    and of the segments of a team, by (team, ``None``).
 
     The filter and the phase read a part at once, so a part is open as a whole. ``player_again`` and ``team_again``
     hold the positions outside the open intervals too. A run is open if they have no run with its two edges. A segment
@@ -568,21 +568,21 @@ def _open_samples(
         return mask
 
     out: dict[tuple[object, object], np.ndarray] = {
-        (canonical_id(tm), canonical_id(pid)): of_runs(xy, player_again[tm, pid]) for (tm, pid), xy in player_xy.items()
+        (tm, pid): of_runs(xy, player_again[tm, pid]) for (tm, pid), xy in player_xy.items()
     }
     for tm, by_pid in team_xy.items():
         touched = np.any([of_runs(xy, team_again[tm][pid]) for pid, xy in by_pid.items()], axis=0)
         mask = np.zeros(grid_n, dtype=bool)
         for lo, hi in segments.get(tm, ()):
             mask[lo:hi] = touched[lo:hi].any()
-        out[canonical_id(tm), None] = mask
+        out[tm, None] = mask
     return out
 
 
 def _sure_runs(ps: PeriodSignals, runs, *parts: tuple[Any, Any]) -> list[tuple[int, int]]:
     """``runs`` without each one that an open dead-ball interval can change. ``parts`` names what a run reads, by
     (team, player), or by (team, ``None``) for the segments of a team."""
-    keys = [(canonical_id(team), None if pd.isna(player) else canonical_id(player)) for team, player in parts]
+    keys = [(team, None if pd.isna(player) else player) for team, player in parts]
     masks = [ps.open_samples[key] for key in keys if key in ps.open_samples]
     return [(int(lo), int(hi)) for lo, hi in runs if not any(mask[lo:hi].any() for mask in masks)]
 
@@ -674,8 +674,8 @@ def _team_signals(team_xy, team_a, team_b, goal_x, fs, grid_n, ref_goal, params,
     team_detection: dict[object, DetectionCounts] = {}
     segments: dict[object, np.ndarray] = {}
     for tm in (team_a, team_b):
-        by_pid: dict[object, _PlayerXY] = team_xy.get(tm, {})
-        pids = sorted(by_pid, key=lambda x: str(canonical_id(x)))
+        by_pid: dict[str, _PlayerXY] = team_xy.get(tm, {})
+        pids = sorted(by_pid)
         if not pids:
             continue
         xs = np.full((grid_n, len(pids)), np.nan)
@@ -784,7 +784,7 @@ def _period_stoppages(intervals: Mapping[Any, np.ndarray], game: object, period:
     parts = [
         np.asarray(arr, dtype=np.float64).reshape(-1, 2)
         for (g, p), arr in intervals.items()
-        if same_id(g, game) and int(p) == period
+        if g == game and int(p) == period
     ]
     return np.concatenate(parts) if parts else np.empty((0, 2), dtype=np.float64)
 
@@ -839,6 +839,7 @@ def build_coordination_signals(
         signals = build_coordination_signals(frames, windows=period_windows(frames), actions=actions)
         pair, phase, report = compute_relative_phase(signals)
     """
+    frames, windows, actions, links = require_typed_ids("build_coordination_signals", frames, windows, actions, links)
     if links is not None and actions is not None:
         # W9.5 (spec 2026-11-08 tracking-batch section 4.9): caller links bind to exactly this actions frame
         resolve_link_positions(actions, links)
@@ -881,6 +882,7 @@ def _build_coordination_signals(
     team signals from every row's best-estimate position, every row's ``coord_detected_share`` from the mask.
     """
     params = params or CoordinationParams()
+    frames, windows, actions, links = require_typed_ids("build_coordination_signals", frames, windows, actions, links)
     _refuse(frames, windows)
     native_hz = float(frames["frame_rate"].iloc[0])
     cutoff = params.butterworth_cutoff_hz

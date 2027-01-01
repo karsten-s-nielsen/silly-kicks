@@ -169,6 +169,8 @@ def main() -> None:
         )
 
     et = resolved[resolved["period_id"] == _PERIOD].copy()
+    # The library gives text ids (ADR-155). The committed file and the metadata hold numbers.
+    et = et.astype({"player_id": "Int64", "team_id": "Int64"})
     if et.empty:
         raise SystemExit(f"no period-{_PERIOD} frames for match {args.match_id}.")
 

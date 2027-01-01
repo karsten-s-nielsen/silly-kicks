@@ -56,7 +56,9 @@ def test_preprocess_labels_each_speed_that_it_writes_and_the_count_stays():
 
 def test_skillcorner_dataset_converts():
     ds = build_skillcorner_tracking_dataset(n_frames=10)
+    ds.metadata.game_id, ds.metadata.teams[0].team_id = "3", "7"
     frames, report = convert_to_frames(ds)
+    assert set(frames["game_id"]) == {"3"} and "7" in set(frames["team_id"])
     assert set(frames.columns) == set(KLOPPY_TRACKING_FRAMES_COLUMNS)
     assert report.provider == "skillcorner"
 

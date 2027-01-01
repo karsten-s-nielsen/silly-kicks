@@ -417,17 +417,18 @@ reads the typed tables of both providers.
 - **The id form.** The actions and the frames of one match carry the ids of the typed tables. DFL `game_id` is
   "DFL-MAT-..." (it was the bare id). The Gradient Sports `game_id`, `team_id`, `player_id` and the four tackle id
   columns (`tackle_winner_player_id`, `tackle_winner_team_id`, `tackle_loser_player_id`, `tackle_loser_team_id`) are
-  text (they were integers). The Gradient Sports converter called directly keeps its integer ids.
+  text (they were integers). Since ADR-155 (2026-12-31) the converter called directly gives text ids too.
 - **The dtype of the DFL `team_id`.** The bridge maps the `home` and `away` labels of the DFL actions to the club ids and
   gives the column its declared dtype, `object`. Up to 4.159.0 the loader did the same map after the converter had set
-  the declared dtypes, so on pandas 3 the column was `str`. On pandas 2 nothing changes, and the values are equal.
+  the declared dtypes, so on pandas 3 the column was `str`. On pandas 2 nothing changes, and the values are equal. Since
+  ADR-155 (2026-12-31) `object` is the declared dtype of this column for each provider.
 - **The DFL times** come from the tracking where frames are given (ADR-147).
 
 ## Amendment (2026-12-23, ADR-150): the id form of StatsBomb and Wyscout
 
 `bridge.to_actions` gives the StatsBomb and Wyscout `game_id`, `team_id` and `player_id` as text, as the typed tables
-hold them. So the actions and the frames of one match have one id form for each provider. The two converters called
-directly keep integer ids. A missing player stays missing; the Wyscout player 0 is a missing player.
+hold them. So the actions and the frames of one match have one id form for each provider. Since ADR-155
+(2026-12-31) the two converters called directly give text ids too. A missing player stays missing; the Wyscout player 0 is a missing player.
 
 ## Amendment (2026-12-24): the start of a corner run, and what the corner table says of its kick
 
