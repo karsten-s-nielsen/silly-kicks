@@ -31,6 +31,7 @@ from scripts._reliability import _COMPARABILITY_ICC_TOL, icc1
 from silly_kicks.coordination import (
     COORDINATION_CLUSTER_PLAYER_METRIC_COLUMNS,
     COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS,
+    COORDINATION_COVERAGE_COLUMNS,
     COORDINATION_PAIR_METRIC_COLUMNS,
     COORDINATION_PAIR_PHASE_METRIC_COLUMNS,
     COORDINATION_RSI_METRIC_COLUMNS,
@@ -39,7 +40,6 @@ from silly_kicks.coordination import (
     circular_reliability,
     reliability_kind,
 )
-from silly_kicks.coordination._columns import COVERAGE_COLUMNS  # declared pair: D1's internals (re-derived in 3b)
 from silly_kicks.id_compat import canonical_id
 
 #: The C.1 construct grain per shard table: the keys that define WHAT a metric column measures.
@@ -91,7 +91,7 @@ HONESTY_LINES: tuple[str, str] = (
 
 def reliability_scored_columns(table: str) -> tuple[str, ...]:
     """The metric columns of ``table`` that get a reliability cell: all metrics bar coverage denominators."""
-    return tuple(c for c in _TABLE_METRIC_COLUMNS.get(table, ()) if c not in COVERAGE_COLUMNS)
+    return tuple(c for c in _TABLE_METRIC_COLUMNS.get(table, ()) if c not in COORDINATION_COVERAGE_COLUMNS)
 
 
 @dataclass(frozen=True)
@@ -295,7 +295,7 @@ def _deciles(samples: pd.DataFrame, kind: str) -> list[dict]:
     Linear: median + inter-quartile spread. Circular: circular mean + circular SD (degrees), so the wrap is
     respected (a plain median across +/-180 is wrong). Empty when the coverage axis is absent.
     """
-    from scripts.derive_coordination_params import _as_float, _obs_bin
+    from scripts._coordination_bars import DECILES, decile_of
 
     if "obs_frac" not in samples.columns:
         return []
@@ -304,8 +304,9 @@ def _deciles(samples: pd.DataFrame, kind: str) -> list[dict]:
     if not len(df):
         return []
     out: list[dict] = []
-    for binval, grp in df.assign(_d=df["obs_frac"].map(_obs_bin)).groupby("_d", sort=True, observed=True):
-        v = grp["value"].to_numpy(dtype="float64")
+    decile = decile_of(df["obs_frac"].to_numpy(dtype=np.float64))
+    for k in np.unique(decile).tolist():
+        v = df["value"].to_numpy(dtype="float64")[decile == k]
         if kind == "circular":
             # scipy.stats.circmean/circstd carry no parameter annotations; pyright infers ``low: int``
             # from the default ``low=0`` and would reject the float ``-np.pi`` these (numerically
@@ -320,7 +321,7 @@ def _deciles(samples: pd.DataFrame, kind: str) -> list[dict]:
             q25, q75 = (float(x) for x in np.percentile(v, [25, 75]))
             center = float(np.median(v))
             spread = q75 - q25
-        out.append({"bin": round(float(_as_float(binval)), 1), "n": int(v.size), "median": center, "spread": spread})
+        out.append({"bin": DECILES[k], "n": int(v.size), "median": center, "spread": spread})
     return out
 
 
@@ -371,11 +372,15 @@ def reliability_cell(
 
 
 def iter_cells(
-    tables: Mapping[str, pd.DataFrame], *, seed: int = RELIABILITY_BOOTSTRAP_SEED, half_length_s: float | None = None
+    tables: Mapping[str, pd.DataFrame],
+    *,
+    seed: int = RELIABILITY_BOOTSTRAP_SEED,
+    draws: int = RELIABILITY_BOOTSTRAP_DRAWS,
+    half_length_s: float | None = None,
 ) -> list[dict]:
     """Every observed construct's cell for one provider (cross-provider poolability attached by the assembler)."""
     hl = NOMINAL_HALF_LENGTH_S if half_length_s is None else half_length_s
-    return [reliability_cell(c, s, seed=seed, half_length_s=hl) for c, s in derive_constructs(tables)]
+    return [reliability_cell(c, s, seed=seed, draws=draws, half_length_s=hl) for c, s in derive_constructs(tables)]
 
 
 def _construct_identity(cell: Mapping) -> tuple:
@@ -445,6 +450,7 @@ def build_constructs_report(
     tables_by_provider: Mapping[str, Mapping[str, pd.DataFrame]],
     *,
     seed: int = RELIABILITY_BOOTSTRAP_SEED,
+    draws: int = RELIABILITY_BOOTSTRAP_DRAWS,
     half_length_by_provider: Mapping[str, float] | None = None,
 ) -> dict:
     """The full per-construct reliability section of metrics.json: the flat ``constructs`` list (each tagged with its
@@ -454,7 +460,7 @@ def build_constructs_report(
     cells: list[dict] = []
     for provider, tables in tables_by_provider.items():
         hl = halves.get(provider, NOMINAL_HALF_LENGTH_S)
-        for cell in iter_cells(tables, seed=seed, half_length_s=hl):
+        for cell in iter_cells(tables, seed=seed, draws=draws, half_length_s=hl):
             cell["provider"] = str(provider)
             cells.append(cell)
     _attach_poolability(cells)

@@ -21,7 +21,7 @@ import pytest
 
 from silly_kicks.coordination._catalog import PairSpec
 from silly_kicks.coordination._columns import COORD_METHOD_FAMILIES
-from silly_kicks.coordination._compute import compute_team_coordination, compute_vector_coding
+from silly_kicks.coordination._compute import compute_team_coordination, compute_vector_coding, rsi_switch_times
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._detection import DetectionCounts, insufficient_detection, row_detected_share
 from silly_kicks.coordination._report import CoordinationCoverageWarning
@@ -245,3 +245,125 @@ def test_the_possession_spectral_row_is_exempt():
     assert poss["coord_detected_share"].isna().all()
     team_rows = res.spectral[res.spectral.signal != "possession"]
     assert (team_rows["coord_spectral_source"] == "insufficient_detection").any()  # the gate itself is live
+
+
+# --------------------------------------------------------------------------- a metric with a lower bar of its own
+_WIDTH = "level=team_team|signal_a=team_width|signal_b=team_width|axis=y"
+_OWN = (
+    f"column=coord_rp_circ_sd_deg|{_WIDTH}",
+    f"column=coord_vc_pct_in_phase|{_WIDTH}",
+    "column=coord_rsi_mean_m|axis=x",
+)
+
+
+def _own_bars(bar: float, family_bar: float = 1.0) -> CoordinationParams:
+    return dataclasses.replace(_params(family_bar), min_observed_fraction_by_construct=dict.fromkeys(_OWN, bar))
+
+
+def _own_rows(res) -> list[tuple[pd.Series, str, str]]:
+    """(row, column, source column) of each construct of ``_OWN`` on the period window."""
+    width = res.pair[(res.pair.level == "team_team") & (res.pair.signal_a == "team_width")].iloc[0]
+    x = res.rsi[res.rsi.axis == "x"].iloc[0]
+    rp, vc, rsi = (name.split("|")[0].removeprefix("column=") for name in _OWN)
+    return [(width, rp, "coord_rp_source"), (width, vc, "coord_vc_source"), (x, rsi, "coord_rsi_source")]
+
+
+def _metrics(row: pd.Series, source_col: str) -> pd.Series:
+    prefix = source_col.removesuffix("source")
+    return row[[c for c in row.index if c.startswith(prefix) and not c.endswith("_source")]]
+
+
+def test_a_metric_with_a_lower_bar_of_its_own_keeps_its_value_alone(team_a_at_sixty_percent):
+    free = _run(team_a_at_sixty_percent, _params(0.0))
+    at = _run(team_a_at_sixty_percent, _own_bars(0.6))  # the share is exactly 0.6
+    above = _run(team_a_at_sixty_percent, _own_bars(np.nextafter(0.6, 1.0)))
+    for (want, column, source), (row, _c, _s), (gone, _d, _t) in zip(*map(_own_rows, (free, at, above)), strict=True):
+        assert row[source] == "partly_scored" and row[column] == want[column]
+        assert _metrics(row, source).drop(column).isna().all() and _metrics(want, source).drop(column).notna().any()
+        assert gone[source] == "insufficient_detection" and _metrics(gone, source).isna().all()
+    other = at.pair[(at.pair.level == "team_team") & (at.pair.signal_a != "team_width")]
+    assert (other["coord_rp_source"] == "insufficient_detection").all()
+    assert at.report.conservation_errors() == [] and at.report.n_windows_scored == free.report.n_windows_scored == 1
+
+
+def test_the_surrogate_columns_keep_the_family_bar(team_a_at_sixty_percent):
+    """No study judged them under a camera, so the lower bar of their metric does not open them."""
+    metric = "coord_vc_pct_in_phase"
+    drawn = {"n_surrogates": 19, "min_shift_s": dict.fromkeys(CoordinationParams().min_shift_s, 5.0)}
+    both = (dataclasses.replace(p, **drawn) for p in (_own_bars(0.6), _params(0.0)))
+    got, want = (_own_rows(_run(team_a_at_sixty_percent, p))[1][0] for p in both)
+    null = [f"{metric}_surrogate_mean", f"{metric}_percentile", f"{metric}_excess"]
+    assert got[metric] == want[metric] and want[null].notna().all()
+    assert got[null].isna().all() and got["coord_vc_surrogate_source"] == "not_scored"
+
+
+def test_a_lower_family_bar_opens_the_whole_family(team_a_at_sixty_percent):
+    free, res = (_run(team_a_at_sixty_percent, p) for p in (_params(0.5), _own_bars(0.55, family_bar=0.5)))
+    pd.testing.assert_frame_equal(res.pair, free.pair)
+    pd.testing.assert_frame_equal(res.rsi, free.rsi)
+
+
+def test_a_part_of_a_window_keeps_the_family_bar(team_a_at_sixty_percent):
+    """The bars were judged on whole windows, so a third of one has none of its own."""
+    windows = period_windows(team_a_at_sixty_percent).assign(n_phases=3)
+    free, own = (_run(team_a_at_sixty_percent, p, windows=windows).pair_phase for p in (_params(0.0), _own_bars(0.6)))
+    width = (free["level"] == "team_team") & (free["signal_a"] == "team_width")
+    assert width.any() and (free.loc[width, "coord_rp_source"] == "scored").all()
+    assert (own.loc[width, ["coord_rp_source", "coord_vc_source"]] == "insufficient_detection").all(axis=None)
+    assert own.loc[width, ["coord_rp_circ_sd_deg", "coord_vc_pct_in_phase"]].isna().all(axis=None)
+
+
+def test_a_later_change_of_the_dict_changes_no_parameter():
+    bars = {"column=coord_rsi_mean_m|axis=x": 0.3}
+    params = CoordinationParams(min_observed_fraction_by_construct=bars)
+    bars["column=coord_rsi_mean_m|axis=x"] = 0.9
+    assert params.min_observed_fraction_by_construct["column=coord_rsi_mean_m|axis=x"] == 0.3
+
+
+@pytest.mark.parametrize(
+    "name", ["coord_rp_circ_sd_deg", f"column=coord_rp_circ_sd|{_WIDTH}", "column=coord_dominant_freq_cpm|axis=x"]
+)
+def test_a_bar_for_a_metric_that_has_none_is_refused(name):
+    with pytest.raises(ValueError, match="min_observed_fraction_by_construct"):
+        dataclasses.replace(CoordinationParams(), min_observed_fraction_by_construct={name: 0.5})
+
+
+def test_the_switch_times_test_the_bar_of_the_switch_rate(team_a_at_sixty_percent):
+    def axes(params: CoordinationParams) -> set[str]:
+        frames = team_a_at_sixty_percent
+        return set(
+            rsi_switch_times(build_coordination_signals(frames, windows=period_windows(frames), params=params))["axis"]
+        )
+
+    assert axes(_params(0.6)) == {"x", "y"}  # the share is exactly 0.6
+    assert axes(_params(np.nextafter(0.6, 1.0))) == set()
+    own = {"column=coord_rsi_switch_rate_per_min|axis=x": 0.6}
+    assert axes(dataclasses.replace(_params(1.0), min_observed_fraction_by_construct=own)) == {"x"}
+
+
+_AXIS_METRICS = [
+    ("cluster_team", "coord_rho_group_mean", "coord_cluster_source", "insufficient_detection"),
+    ("cluster_team", "coord_rho_group_sampen", "coord_cluster_source", "scored"),
+    ("cluster_player", "coord_rho_k", "coord_cluster_player_source", "insufficient_detection"),
+    ("team_sync", "coord_team_sync_pearson_r", "coord_team_sync_source", "insufficient_detection"),
+]
+
+
+@pytest.mark.parametrize(("table", "metric", "source", "entropy"), _AXIS_METRICS)
+def test_the_cluster_and_the_team_synchrony_read_a_bar_of_their_own(
+    team_a_at_sixty_percent, table, metric, source, entropy
+):
+    def rows(params: CoordinationParams) -> pd.DataFrame:
+        got = getattr(_run(team_a_at_sixty_percent, params), table)
+        return got[(got["axis"] == "x") & (got["coord_detected_share"] == 0.6)].reset_index(drop=True)
+
+    own = {f"column={metric}|axis=x": 0.5}
+    free, at = rows(_params(0.0)), rows(dataclasses.replace(_params(1.0), min_observed_fraction_by_construct=own))
+    scored = free[source] == "scored"
+    assert scored.any() and (at[source][scored] == "partly_scored").all()
+    assert (at[source.replace("_source", "_sampen_source")][scored] == entropy).all()
+    pd.testing.assert_series_equal(at[metric], free[metric])
+    names = [str(c) for c in free]
+    others = [c for c in names if c.startswith(("coord_rho", "coord_phi", "coord_team_sync")) and "source" not in c]
+    others.remove(metric)
+    assert free.loc[scored, others].notna().any(axis=None) and at[others].isna().all(axis=None)

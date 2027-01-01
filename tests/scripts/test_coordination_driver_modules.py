@@ -1,15 +1,13 @@
-"""TF-58 shared coordination driver modules: pure, self-contained pieces the D1/D2/D3 drivers compose.
+"""TF-58 shared coordination modules: pure, self-contained pieces that the stages of the pipeline compose.
 
 Pins the params codegen (byte-reproduces commit-1, deterministic, applies MOVED selections), the broadcast-occlusion
-simulator, the pre-registered threshold constants, the shared corpus plumbing (``_coordination_corpus``: the CLI
-surface, the resumable source wiring, the stage timer, and ``match_tables``), and the ``_coordination_hypotheses``
-reducers -- ``boundary_f1_by_gap`` (D1) plus the seven pre-registered hypotheses H1-H7 and ``gated_pass`` (§8.5),
-each tested from both sides of its threshold.
+simulator, the pre-registered threshold constants, the tables of one match (``match_tables``), and the
+``_coordination_hypotheses`` reducers -- ``boundary_f1_by_gap`` (D1) plus the seven pre-registered hypotheses H1-H7 and
+``gated_pass`` (§8.5), each tested from both sides of its threshold.
 """
 
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import json
 import subprocess
@@ -22,7 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+_REPO = Path(__file__).resolve().parents[2]
+_SCRIPTS = _REPO / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
@@ -50,27 +49,47 @@ def test_the_shadow_ran(shadow_pre_index_oracle):
 
 
 # --------------------------------------------------------------------------- codegen
+def _committed_derivation() -> dict:
+    path = _REPO / "docs" / "research" / "tf58_team_coordination" / "derivation.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
 def test_codegen_reproduces_the_committed_derivation_module():
-    # Commit 2: the committed module is BASE_SOURCE="derivation", rendered from the authoritative DGX derivation +
-    # calibration artifacts; the codegen must reproduce it byte-for-byte from those inputs (the generator-
-    # reproduces-its-output rule). The empty-input (interim) render is still covered by
-    # test_codegen_deterministic_and_sorted + test_interim_base_matches_R4_table below.
-    repo = Path(__file__).resolve().parents[2]
-    art = repo / "docs" / "research" / "tf58_team_coordination"
-    derivation = json.loads((art / "derivation.json").read_text(encoding="utf-8"))
-    calibration = json.loads((art / "calibration.json").read_text(encoding="utf-8"))
-    committed = (repo / cg.GENERATED_PATH).read_text(encoding="utf-8")
-    assert cg.render_generated_params(derivation, calibration) == committed
+    # The committed module is BASE_SOURCE="derivation", rendered from the committed derivation.json; the codegen must
+    # reproduce it byte-for-byte (the generator-reproduces-its-output rule). The empty-input (interim) render is
+    # covered by test_codegen_deterministic_and_sorted + test_interim_base_matches_R4_table below.
+    committed = (_REPO / cg.GENERATED_PATH).read_text(encoding="utf-8")
+    assert cg.render_generated_params(_committed_derivation()) == committed
+
+
+def test_params_from_derivation_equal_for_provider():
+    derivation = _committed_derivation()
+    assert derivation["providers"]  # non-vacuity
+    for provider in derivation["providers"]:
+        assert cg.params_from_derivation(provider, derivation) == CoordinationParams.for_provider(provider), provider
 
 
 def test_codegen_deterministic_and_sorted():
-    a = cg.render_generated_params(None, None)
-    b = cg.render_generated_params(None, None)
+    a = cg.render_generated_params(None)
+    b = cg.render_generated_params(None)
     assert a == b
     # keys inside BASE_COORDINATION_PARAMS are emitted sorted
     base_block = a.split("BASE_COORDINATION_PARAMS", 1)[1]
     top_keys = [line.strip().strip('"').split('"')[0] for line in base_block.splitlines() if line.startswith('    "')]
     assert top_keys == sorted(top_keys)
+
+
+def test_the_bars_of_the_constructs_are_written_and_pass_the_line_limit():
+    area = "convex_hull_area"
+    name = f"column=coord_vc_mean_angle_deg|level=team_team|signal_a={area}|signal_b={area}|axis=scalar"
+    bars = {name: 0.4, "column=coord_rsi_mean_m|axis=x": 0.3}
+    pooled = {**cg.INTERIM_BASE, "min_observed_fraction_by_construct": bars}
+    text = cg.render_generated_params({"pooled": pooled, "providers": {}})
+    namespace: dict = {}
+    exec(compile(text, "generated", "exec"), namespace)  # noqa: S102 -- our own generated text
+    assert namespace["BASE_COORDINATION_PARAMS"]["min_observed_fraction_by_construct"] == bars
+    long = [line for line in text.splitlines() if len(line) > 120]
+    assert len(long) == 1 and long[0].endswith("  # noqa: E501")
 
 
 def test_interim_base_matches_R4_table():
@@ -79,7 +98,7 @@ def test_interim_base_matches_R4_table():
     assert (b["band_low_cpm"], b["band_high_cpm"]) == (0.22, 0.83)
     assert b["welch_segment_s"] == 400.0
     assert b["possession_gap_s"] == 2.0
-    assert set(b["min_observed_fraction"].values()) == {0.5}
+    assert set(b["min_observed_fraction"].values()) == {0.5} and b["min_observed_fraction_by_construct"] == {}
     assert set(b["vc_epsilon"].values()) == {0.0}
     assert set(b["min_shift_s"].values()) == {60.0}
 
@@ -87,7 +106,7 @@ def test_interim_base_matches_R4_table():
 def test_codegen_with_derivation_writes_pooled_base():
     pooled = {**dict(cg.INTERIM_BASE), "welch_segment_s": 120.0}
     derivation = {"pooled": pooled, "providers": {"skillcorner": pooled}}
-    text = cg.render_generated_params(derivation, None)
+    text = cg.render_generated_params(derivation)
     assert 'BASE_SOURCE: str = "derivation"' in text
     assert '"welch_segment_s": 120.0' in text
     ns: dict = {}
@@ -97,29 +116,13 @@ def test_codegen_with_derivation_writes_pooled_base():
     assert ns["PROVIDER_COORDINATION_PARAMS"]["skillcorner"]["welch_segment_s"] == 120.0
 
 
-def test_codegen_applies_only_moved_selections_to_base_and_providers():
-    pooled = dict(cg.INTERIM_BASE)
-    derivation = {"pooled": pooled, "providers": {"idsse": dict(pooled)}}
-    calibration = {"possession_gap_s": {"multiplier": 1.0, "offset": 0.5}}  # 2.0 -> 2.5
-    ns: dict = {}
-    exec(compile(cg.render_generated_params(derivation, calibration), "<gen>", "exec"), ns)  # noqa: S102
-    assert ns["BASE_COORDINATION_PARAMS"]["possession_gap_s"] == 2.5
-    assert ns["PROVIDER_COORDINATION_PARAMS"]["idsse"]["possession_gap_s"] == 2.5
-    assert ns["BASE_COORDINATION_PARAMS"]["welch_segment_s"] == 400.0  # untouched
-
-
-def _artifacts():
+def _derivation():
     pooled = {
         **dict(cg.INTERIM_BASE),
         "welch_segment_s": 120.0,
         "min_shift_s": {**cg.INTERIM_BASE["min_shift_s"], "spread": 45.0},
     }
-    derivation = {"pooled": pooled, "providers": {"idsse": {**pooled, "butterworth_cutoff_hz": 0.6}}}
-    calibration = {
-        "confirmation": {"gate_cleared": True},
-        "moved_multipliers": {"possession_gap_s": {"multiplier": 1.0, "offset": 0.5}},
-    }
-    return derivation, calibration
+    return {"pooled": pooled, "providers": {"idsse": {**pooled, "butterworth_cutoff_hz": 0.6}}}
 
 
 def _fields(params) -> dict:
@@ -132,15 +135,15 @@ def _fields(params) -> dict:
     }
 
 
-def test_params_from_artifacts_equal_for_provider_after_regeneration():
-    # M-5 artifact handoff: D3 computes from derivation.json + calibration.json, never the in-package module. The values
-    # must be EXACTLY what `for_provider` returns once commit 2 commits the regenerated module -- proven by installing
-    # the rendered text as the generated module in a fresh interpreter and reloading the config.
+def test_params_from_derivation_equal_for_provider_after_regeneration():
+    # A run computes from its own derivation, never the in-package module. The values must be EXACTLY what
+    # `for_provider` returns once the regenerated module is committed -- proven by installing the rendered text as the
+    # generated module in a fresh interpreter and reloading the config.
     import json
     import subprocess
 
-    derivation, calibration = _artifacts()
-    text = cg.render_generated_params(derivation, cg.calibration_moves(calibration))
+    derivation = _derivation()
+    text = cg.render_generated_params(derivation)
     probe = (
         "import importlib, json, sys, dataclasses\n"
         "from collections.abc import Mapping\n"
@@ -161,24 +164,16 @@ def test_params_from_artifacts_equal_for_provider_after_regeneration():
     regenerated = json.loads(done.stdout)
     for prov in ("idsse", "skillcorner"):
         handed = json.loads(
-            json.dumps(_fields(cg.params_from_artifacts(prov, derivation, calibration)), sort_keys=True, default=str)
+            json.dumps(_fields(cg.params_from_derivation(prov, derivation)), sort_keys=True, default=str)
         )
         assert handed == regenerated[prov], prov
-    assert regenerated["idsse"]["butterworth_cutoff_hz"] == 0.6 and regenerated["idsse"]["possession_gap_s"] == 2.5
+    assert regenerated["idsse"]["butterworth_cutoff_hz"] == 0.6
     assert regenerated["skillcorner"]["welch_segment_s"] == 120.0  # an unlisted provider gets the pooled base
 
 
-def test_calibration_moves_apply_only_when_the_confirm_gate_cleared():
-    derivation, calibration = _artifacts()
-    held = {**calibration, "confirmation": {"gate_cleared": False}}
-    assert cg.calibration_moves(held) is None and cg.calibration_moves(None) is None
-    assert cg.params_from_artifacts("idsse", derivation, held).possession_gap_s == 2.0  # Tier-B value stands
-    assert cg.params_from_artifacts("idsse", derivation, calibration).possession_gap_s == 2.5
-
-
-def test_params_from_artifacts_refuses_without_a_derivation():
-    with pytest.raises(SystemExit, match="derivation"):
-        cg.params_from_artifacts("idsse", None, None)
+def test_params_from_derivation_refuses_without_a_derivation():
+    with pytest.raises(ValueError, match="no derivation"):  # never the interim values in silence
+        cg.params_from_derivation("idsse", None)  # pyright: ignore[reportArgumentType]
 
 
 # --------------------------------------------------------------------------- occlusion
@@ -242,14 +237,6 @@ def test_fov_mask_clamps_to_pitch():
     assert bool(m[2]) is False  # x=45 outside
 
 
-def test_calibrate_width_hits_target_rate():
-    frames = [_mini_match(s) for s in range(2)]
-    w = occ.calibrate_width(frames, target_outfield=0.6, tol=0.01)
-    of, _gk = occ.detection_rates(frames[0], occ.fov_mask(frames[0], width_m=w))
-    assert abs(of - 0.6) <= 0.05
-    assert 5.0 <= w <= 105.0
-
-
 def test_occlusion_interpolates_masked_positions_and_flags_visibility():
     f = _mini_match(3)
     out = occ.simulate_broadcast_occlusion(f, width_m=30.0)
@@ -280,59 +267,12 @@ def test_a09_reliability_power_constants_match_spec():
     assert thr.RELIABILITY_MAX_CI_HALFWIDTH == 0.25
     assert thr.CIRCULAR_RELIABILITY_MIN_RBAR == 0.10
     assert thr.OCCLUSION_MIN_MATCHES_PER_BIN == 5
+    assert (thr.OCCLUSION_ERROR_LIMIT, thr.OCCLUSION_MIN_ROWS_PER_MATCH) == (0.5, 10)
     # the closed unmeasurable-reason vocabulary (C.7 schema)
     assert thr.UNMEASURABLE_REASONS == ("n<min", "ci_too_wide", "Rbar->0")
 
 
-# --------------------------------------------------------------------------- corpus plumbing (_coordination_corpus)
-def test_add_common_args_defaults_to_the_full_tf58_corpus():
-    ap = argparse.ArgumentParser()
-    corpus.add_common_args(ap)
-    args = ap.parse_args([])
-    assert args.providers == corpus.TF58_PROVIDERS == ("skillcorner", "gradientsports", "idsse")
-    assert args.list_matches is False and args.allow_dirty is False
-    assert (args.out, args.max_matches, args.match_ids_json) == (None, None, None)
-
-
-def test_providers_arg_splits_a_comma_list():
-    ap = argparse.ArgumentParser()
-    corpus.add_common_args(ap)
-    assert ap.parse_args(["--providers", "idsse, gradientsports"]).providers == ("idsse", "gradientsports")
-
-
-def test_corpus_source_slices_providers_and_wraps_pining(monkeypatch):
-    seen = {}
-
-    def fake_pining_source(providers, *, match_ids, max_per_provider, cache_dir, token):
-        seen.update(providers=providers, match_ids=match_ids, max_per_provider=max_per_provider, cache=cache_dir)
-        return ["ref"], (lambda r: r)
-
-    monkeypatch.setattr("scripts._loader_pining.pining_source", fake_pining_source)
-    monkeypatch.setattr("scripts._loader_pining.resolve_cache_dir", lambda d: d or "CACHE")
-    # a slice pinning only IDSSE ids must narrow the provider list to IDSSE (the _wanted_for_provider trap)
-    monkeypatch.setattr("scripts._partition.providers_for_slice", lambda provs, mids: ["idsse"] if mids else provs)
-
-    args = SimpleNamespace(
-        providers=("skillcorner", "idsse"), match_ids_json=None, max_matches=7, cache_dir=None, token="T"
-    )
-    refs, load = corpus.corpus_source(args)
-    assert refs == ["ref"] and callable(load)
-    assert seen["providers"] == ["skillcorner", "idsse"] and seen["max_per_provider"] == 7 and seen["cache"] == "CACHE"
-
-
-def test_stage_timer_accumulates_and_exposes_a_manifest_block():
-    timer = corpus.StageTimer()
-    with timer("load"):
-        pass
-    with timer("load"):
-        pass
-    with timer("signals"):
-        pass
-    d = timer.as_dict()
-    assert set(d) == {"load", "signals"} and all(v >= 0.0 for v in d.values())
-    assert timer.manifest() == {"stage_seconds": d}
-
-
+# --------------------------------------------------------------------------- the tables of one match
 def _synthetic_loaded(**kwargs):
     frames = make_coordination_match(seconds=450.0, provider="sportec", **kwargs)
     actions = make_coordination_actions(frames)
@@ -348,49 +288,6 @@ def test_match_tables_returns_a_long_frame_tagged_by_table():
     tables = set(out["table"])
     assert tables <= set(corpus.RESULT_TABLES)
     assert {"pair", "spectral", "windows"} <= tables  # the families reachable on this fixture
-
-
-def test_match_tables_reuses_signals_across_variants_and_is_non_vacuous():
-    loaded = _synthetic_loaded()
-    p = CoordinationParams()
-    loose = dataclasses.replace(p, vc_epsilon={k: 5.0 for k in p.vc_epsilon})  # post-preparation change only
-    single = corpus.match_tables(loaded, p, n_surrogates=0).reset_index(drop=True)
-    both = corpus.match_tables(loaded, p, n_surrogates=0, variants={"base": p, "loose": loose})
-    assert set(both["variant"]) == {"base", "loose"}
-    base_block = both[both["variant"] == "base"].reset_index(drop=True)
-    # REUSE correctness: the reused-signals "base" variant equals the standalone build byte-for-byte.
-    pd.testing.assert_frame_equal(base_block, single)
-    # NON-VACUITY: the loose vector-coding epsilon actually moves the output off the base.
-    loose_block = both[both["variant"] == "loose"].reset_index(drop=True)
-    assert not base_block.drop(columns="variant").equals(loose_block.drop(columns="variant"))
-
-
-def test_match_tables_records_the_per_stage_breakdown():
-    # R8: windows, signal preparation, every family, the table combine and the melt/switch-event bookkeeping each get
-    # their own counter in the driver's StageTimer (they accumulate across variants and matches).
-    loaded = _synthetic_loaded()
-    timer = corpus.StageTimer()
-    corpus.match_tables(loaded, CoordinationParams(), n_surrogates=0, include_switch_events=True, timer=timer)
-    stages = timer.as_dict()
-    families = (
-        "relative_phase",
-        "cross_correlation",
-        "vector_coding",
-        "coherence",
-        "spectral",
-        "cluster_phase",
-        "relative_stretch",
-        "combine",
-    )
-    assert {"windows", "signals", "melt", "switch_events", *(f"family.{f}" for f in families)} <= set(stages)
-    assert all(v >= 0.0 for v in stages.values())
-
-
-def test_match_tables_output_does_not_depend_on_the_timer():
-    loaded = _synthetic_loaded()
-    plain = corpus.match_tables(loaded, CoordinationParams(), n_surrogates=0)
-    timed = corpus.match_tables(loaded, CoordinationParams(), n_surrogates=0, timer=corpus.StageTimer())
-    pd.testing.assert_frame_equal(plain, timed)
 
 
 def test_match_tables_refuses_a_frameless_match():
@@ -810,9 +707,8 @@ def test_h7_share_is_the_share_of_switches_pooled_over_every_switch():
 
 
 @pytest.mark.repo_guard
-def test_h7_uses_one_preregistered_seed_and_k_in_both_drivers():
-    # review A-41 / A-53: D2's gate and D3's report ran H7 with different seeds (0 vs 20260926) and K = 200 against the
-    # spec's 199 convention -- one pre-registered seed and K now, and no driver passes its own
+def test_h7_uses_one_preregistered_seed_and_k():
+    # review A-41 / A-53: one pre-registered seed and K (the spec's 199 convention), and no caller passes its own
     import ast
     from pathlib import Path
 
@@ -820,16 +716,13 @@ def test_h7_uses_one_preregistered_seed_and_k_in_both_drivers():
 
     assert thr.H7_N_SURROGATES == 199
     scripts = Path(__file__).resolve().parents[2] / "scripts"
-    for driver in ("calibrate_coordination", "validate_team_coordination"):
-        tree = ast.parse((scripts / f"{driver}.py").read_text(encoding="utf-8"))
-        calls = [
-            n
-            for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "evaluate_hypotheses"
-        ]
-        assert calls, driver
-        for call in calls:
-            assert not [kw for kw in call.keywords if kw.arg == "seed"], (driver, call.lineno)
+    tree = ast.parse((scripts / "validate_team_coordination.py").read_text(encoding="utf-8"))
+    calls = [
+        n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "evaluate_hypotheses"
+    ]
+    assert calls
+    for call in calls:
+        assert not [kw for kw in call.keywords if kw.arg == "seed"], call.lineno
 
 
 def test_gated_pass_ignores_h6():
@@ -848,7 +741,7 @@ def test_boundary_f1_by_gap_prefers_true_gap():
     # gaps that bridge it (>= 2 s) recover the single true A->B boundary.
     assert curve[3.0] > curve[1.0]
     assert curve[3.0] == curve[5.0]  # both bridge the 2 s gap; nothing else to merge
-    from derive_coordination_params import possession_gap_argmax
+    from _coordination_derivation import possession_gap_argmax
 
     assert possession_gap_argmax(curve) == 3.0  # the smallest bridging gap on this grid (ties -> smaller)
 
@@ -878,17 +771,14 @@ def test_boundary_f1_by_gap_infers_the_carrier_once(monkeypatch):
 def test_provider_bootstrap_se_byte_identical_after_index_resample():
     # F2 (speed): the match-resample bootstrap drops the 1000x pd.concat for per-match row-index arrays
     # + a single .iloc per draw. Row order within a draw is identical (drawn-match order, rows in situ)
-    # -> byte-identical SE (the F2 refactor is unchanged). The seed entropy is input_contract()["digest"], which
-    # moved with the commit-2 derivation module + OBJECTIVE_VERSION and again in 4.151.0 (the declared quantile
-    # definition; the pinned interim base), so the goldens are re-baselined to the current digest (originally captured
-    # from the pre-refactor concat version @ 9b99003).
-    from derive_coordination_params import provider_bootstrap_se
+    # -> byte-identical SE. Both numbers come from the concat form too, with the same seed (PROVIDER_SE_SEED).
+    from _coordination_derivation import provider_bootstrap_se
 
     u = pd.DataFrame({"match": ["a", "a", "b", "c", "c", "c", "d"], "value": [1.0, 3.0, 2.0, 5.0, 4.0, 6.0, 0.5]})
     se = provider_bootstrap_se(
         u, lambda df: float(df["value"].mean()), seed_key=("relative_phase", "band_low_cpm"), n_boot=1000
     )
-    assert se == pytest.approx(1.016714179920049, rel=0.0, abs=0.0)
+    assert se == pytest.approx(0.9935643235541877, rel=0.0, abs=0.0)
     # order-sensitive reducer -> proves per-draw row order is preserved (ADR-105)
     se2 = provider_bootstrap_se(
         u,
@@ -896,16 +786,13 @@ def test_provider_bootstrap_se_byte_identical_after_index_resample():
         seed_key=("spectral", "x"),
         n_boot=500,
     )
-    assert se2 == pytest.approx(6.394811702066303, rel=0.0, abs=0.0)
+    assert se2 == pytest.approx(6.377318986459036, rel=0.0, abs=0.0)
 
 
 @pytest.mark.parametrize(
     "driver",
     [
-        "derive_coordination_params",
-        "calibrate_coordination",
         "validate_team_coordination",
-        "validate_coordination_numerics",
     ],
 )
 def test_driver_input_contract_imports_under_python_dash_m(driver):
@@ -922,78 +809,19 @@ def test_driver_input_contract_imports_under_python_dash_m(driver):
 
 @pytest.mark.parametrize("work", ["match_tables", "metrics_match", "numerics_match"])
 def test_every_corpus_pass_refuses_a_discarded_detection_flag(work):
-    # spec 8.3 / ADR-069 Layer 2 as concretised (ADR-111): the per-match work of D2 (match_tables), D3 and the
-    # numerics gate refuses a detection-aware match whose `visibility` was discarded, before any signal is computed;
-    # for_each records the match as failed and every combine refuses a failed key (B-1), so no artifact covers it.
-    import validate_coordination_numerics as nf
-    import validate_team_coordination as d3
+    # spec 8.3 / ADR-069 Layer 2 as concretised (ADR-111): the per-match work of the metrics and of the numerics gate
+    # refuses a detection-aware match whose `visibility` was discarded, before any signal is computed; the engine
+    # records the match as failed and the reduce refuses a failed unit, so no artifact covers it.
+    import scripts._coordination_numerics as nf
+    import scripts.validate_team_coordination as d3
 
     frames = make_coordination_match(seconds=60.0, provider="skillcorner")
     frames["visibility"] = None
     loaded = SimpleNamespace(provider="skillcorner", match_id="x", frames=frames, actions=None)
     call = {
         "match_tables": lambda: corpus.match_tables(loaded, CoordinationParams(), n_surrogates=0),
-        "metrics_match": lambda: d3.metrics_match(loaded),
-        "numerics_match": lambda: nf.numerics_match(loaded),
+        "metrics_match": lambda: d3.metrics_match(loaded, CoordinationParams(), 0),
+        "numerics_match": lambda: nf.numerics_match(loaded, CoordinationParams(), 0),
     }[work]
     with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         call()
-
-
-# --------------------------------------------------------------------------- occlusion per-bin CI (ADR-112 follow-up)
-def _occ_ci(values, weights, matches):
-    from scripts.derive_coordination_params import _bootstrap_weighted_median_ci
-
-    return _bootstrap_weighted_median_ci(
-        np.asarray(values, dtype=float), np.asarray(weights, dtype=float), np.asarray(matches, dtype=object)
-    )
-
-
-def test_occlusion_ci_is_match_grain_not_row_grain():
-    # the per-bin CI resamples MATCHES, not rows: a bin whose rows all come from ONE match has no between-match
-    # variation to bootstrap -> NaN, however many rows it holds; two matches -> a finite, ordered CI.
-    rng = np.random.default_rng(0)
-    vals = rng.normal(size=400)
-    w = np.ones(400)
-    assert np.all(np.isnan(_occ_ci(vals, w, ["m1"] * 400)))
-    lo, hi = _occ_ci(vals, w, (["m1"] * 200) + (["m2"] * 200))
-    assert np.isfinite(lo) and np.isfinite(hi) and lo <= hi
-
-
-def test_occlusion_ci_fewer_than_two_values_is_nan():
-    assert np.all(np.isnan(_occ_ci([1.0], [1.0], ["m1"])))
-    assert np.all(np.isnan(_occ_ci([np.nan, np.nan], [1.0, 1.0], ["m1", "m2"])))
-
-
-def test_occlusion_ci_caps_every_draw_sort(monkeypatch):
-    # the D1-reduce hotspot bound: a million-row bin must never sort a million rows 400x. Every weighted_quantile the
-    # bootstrap calls sees at most _OCCLUSION_CI_MAX_ROWS rows (the per-match cap balances clusters so even resampling
-    # an uneven cluster repeatedly cannot blow the bound), while the CI still comes back finite.
-    import scripts.derive_coordination_params as derive
-
-    n = 600_000
-    rng = np.random.default_rng(1)
-    vals = rng.normal(size=n)
-    w = np.ones(n)
-    matches = rng.integers(0, 37, size=n)  # 37 uneven clusters
-    seen: list[int] = []
-    real = derive.weighted_quantile
-
-    def _spy(v, q, ww):
-        seen.append(int(np.asarray(v).size))
-        return real(v, q, ww)
-
-    monkeypatch.setattr(derive, "weighted_quantile", _spy)
-    lo, hi = derive._bootstrap_weighted_median_ci(vals, w, matches.astype(object))
-    cap = derive._OCCLUSION_CI_MAX_ROWS
-    assert seen, "bootstrap never scored a draw"
-    assert max(seen) <= cap, f"a draw sorted {max(seen)} > cap {cap}"
-    assert np.isfinite(lo) and np.isfinite(hi)
-
-
-def test_occlusion_ci_is_seeded_deterministic():
-    rng = np.random.default_rng(2)
-    vals = rng.normal(size=5000)
-    w = rng.uniform(0.5, 1.5, size=5000)
-    matches = rng.integers(0, 8, size=5000)
-    assert _occ_ci(vals, w, matches) == _occ_ci(vals, w, matches)

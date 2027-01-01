@@ -1,84 +1,74 @@
 #!/usr/bin/env python
-"""D3 (spec 8.5): the in-cycle coordination validation artifact -- REPORTED, never gated.
+"""The coordination pipeline (TF-58): it derives the parameters, and it validates the measures -- REPORTED, never gated.
 
-Runs the FINAL per-provider parameters -- built from D1's ``derivation.json`` and D2's ``calibration.json``
-(``--derivation``/``--calibration``: the artifact handoff, owner ruling 2026-10-02, so every pass runs on the clean
-commit-1 tree; ``--in-package-params`` for a dev run on the committed module) -- on the full TF-58 corpus and writes
-``<--out>/{metrics.json,report.md}`` (copied into ``docs/research/tf58_team_coordination/`` at commit 2): the seven
-pre-registered hypotheses
-(H1-H7, spec 8.5), per-metric/per-provider reliability (ICC(1) / split-half / Type-II slope), cross-provider
-poolability, the SkillCorner coverage stratification, the D20 stoppage leg, the occlusion error curves and the
-real-data liveness of every metric column. A failed hypothesis is a RECORDED finding for the owner to rule on
-(ADR); nothing is auto-dropped, nothing here changes a library default.
+Stages (one unit for each staged match, but for the three with the one unit ``only``):
+  ``cutoffs`` -> ``camera`` -> ``gap`` -> ``signals`` -> ``parameters`` -> ``occlusion`` -> ``derivation``
+      the parameters of each provider and the pooled base (``scripts._coordination_derivation``, spec 8.2)
+  ``metrics``    with these parameters, all family tables, the windows and the two tables of H7
+  ``stoppage``   the providers with a true ``ball_state`` (D20): the tables under each of ``STOPPAGE_MODES`` and the
+                 agreement of the event-derived stoppages with the true ones
+  ``numerics``   the production numerics against the reference numerics (``scripts._coordination_numerics``, ADR-111)
+  ``report``     the files: ``derivation.json``, ``metrics.json``, ``numerics_noflip.json`` and ``report.md``
 
-Four shardable passes (ADR-052; each is one ``for_each`` with its own generation):
-  --pass metrics     final params, ``n_surrogates=D3_N_SURROGATES`` -> all 7 family tables + windows + the H7
-                     switch-event blocks (``include_switch_events=True``), per match.
-  --pass stoppage    GS + IDSSE (true ``ball_state``, D20): each match's tables under stoppage_evidence in
-                     ``STOPPAGE_MODES`` plus the event-vs-ball_state interval agreement (precision/recall/IoU).
-  --pass occlusion   GS + IDSSE: the final occlusion error curves at the calibrated FOV width W, read from
-                     ``--derivation`` (D1's occlusion block).
-  --pass reduce      combines EVERY worker's share of the three passes (refusing a missing worker, a failed match
-                     or a partial corpus: ``--corpus-json``, spec 8.3) and writes ``metrics.json`` (with
-                     ``input_contract`` and the population it judged) and ``report.md``.
+``metrics.json`` holds the seven pre-registered hypotheses (H1-H7, spec 8.5), per-construct reliability, cross-provider
+poolability, the stoppage leg, the occlusion error curves and the real-data liveness of every metric column. A failed
+hypothesis is a RECORDED finding for the owner to rule on (ADR); nothing is auto-dropped, nothing here changes a library
+default. Hypothesis thresholds live ONLY in ``scripts._coordination_thresholds`` (referenced, never inlined -- an AST
+guard holds this file to it).
 
-Every corpus pass runs per worker over a disjoint ``--match-ids-json`` slice and writes its own share
-(``scripts._coordination_corpus.write_worker_partial``); the reduce combines them (``combine_workers``).
-
-Shared corpus flags come from ``_coordination_corpus.add_common_args`` (``--out``/``--token``/``--max-matches``/
-``--cache-dir``/``--match-ids-json``/``--providers``/``--allow-dirty``/``--list-matches``); the tree is checked with
-``require_clean_tree(git_provenance())`` FIRST (ADR-037). Hypothesis thresholds live ONLY in
-``scripts._coordination_thresholds`` (referenced, never inlined -- ``test_reduce_reports_every_hypothesis_
-with_threshold_refs`` AST-guards this driver against a hardcoded threshold value).
+    python -m scripts.validate_team_coordination --run-all --store <store> --data-root <root> --dataset coordination \\
+        --corpus-visibility sc_extended --out <folder>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
-import pathlib
-from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from types import SimpleNamespace
+from typing import Literal, NamedTuple
 
 import numpy as np
 import pandas as pd
 
-if TYPE_CHECKING:
-    from scripts._driver import CorpusPassResult
-
+from scripts import _coordination_derivation as derivation
+from scripts import _coordination_numerics as numerics
 from scripts import _coordination_thresholds as thr
-
-# Sibling driver modules imported in package form so ``python -m scripts.validate_team_coordination`` resolves
-# them; tests import this driver and patch the names bound HERE (``match_tables`` / ...).
+from scripts._coordination_bars import judge_all
 from scripts._coordination_corpus import (
-    PARAMS_PROVENANCE_FIELDS,
-    StageTimer,
-    add_common_args,
-    add_params_args,
-    combine_workers,
-    corpus_visibility_label,
-    expected_corpus,
-    list_matches,
+    TF58_PROVIDERS,
+    StoredTables,
+    by_provider,
     match_tables,
-    params_resolver,
-    read_artifact,
-    run_pass,
+    params_token,
     split_tables,
-    table_pairs,
+    store_tables,
 )
-from scripts._coordination_hypotheses import evaluate_hypotheses, gated_pass
-from scripts._coordination_reliability import CONSTRUCT_KEY_COLS, build_constructs_report
-
-# The representative family metric map and the occlusion kernel are single-sourced in D1 (shared driver
-# discipline, ADR-052): D3 reports the SAME representative metric per family and the SAME occlusion error.
-from scripts.derive_coordination_params import (
+from scripts._coordination_derivation import (
     _FAMILY_METRIC,
+    CAMERAS,
     OCCLUSION_PROVIDERS,
-    _as_float,
-    occlusion_metrics,
+    _interim_params,
+    occlusion_match,
+    reduce_cutoffs,
 )
-from silly_kicks.coordination import CoordinationParams
-from silly_kicks.coordination._columns import (
+from scripts._coordination_gaps import detection_gap_rule
+from scripts._coordination_hypotheses import evaluate_hypotheses, gated_pass
+from scripts._coordination_numerics import numerics_match, reduce_numerics
+from scripts._coordination_occlusion import reduce_camera
+from scripts._coordination_params_codegen import params_from_derivation
+from scripts._coordination_reliability import (
+    CONSTRUCT_KEY_COLS,
+    RELIABILITY_BOOTSTRAP_DRAWS,
+    build_constructs_report,
+)
+from scripts._coordination_report import render_report
+from scripts._driver_sources import StagedRef, dataset_dir, read_dataset_parquet, staged_flat_refs
+from scripts._input_contract import declare_inputs
+from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, done_results
+from scripts._stages import main as stages_main
+from silly_kicks.coordination import (
     COORDINATION_CLUSTER_PLAYER_METRIC_COLUMNS,
     COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS,
     COORDINATION_PAIR_METRIC_COLUMNS,
@@ -86,21 +76,20 @@ from silly_kicks.coordination._columns import (
     COORDINATION_RSI_METRIC_COLUMNS,
     COORDINATION_SPECTRAL_METRIC_COLUMNS,
     COORDINATION_TEAM_SYNC_METRIC_COLUMNS,
+    CoordinationParams,
 )
 from silly_kicks.coordination._windows import resolve_stoppages
+from silly_kicks.tracking import dead_ball_observed
 from silly_kicks.tracking._geometry import GEOMETRY_VERSION
 
-#: Bumping this invalidates every D3 shard generation (it is in each pass's ``token_inputs``).
-_SHARD_SCHEMA_VERSION = "tf58-d3-1"
 #: The metrics.json top-level ``schema_version`` (A-09 per-construct contract); bump on a schema change.
-_METRICS_SCHEMA_VERSION = "tf58-metrics-2"
-#: The final validation surrogate count (spec 8.5): a full baseline draw, not the D2 layer-a 0. Single-sourced in
+_METRICS_SCHEMA_VERSION = "tf58-metrics-3"
+#: The final validation surrogate count (spec 8.5): a full baseline draw. Single-sourced in
 #: _coordination_thresholds (referenced, never inlined, so the threshold-literal gate stays green; review A-41/A-56).
 D3_N_SURROGATES = thr.D3_N_SURROGATES
-#: The H7 switch-surrogate seed (reproducible across runs / platforms; not a hypothesis threshold).
-#: The D20 stoppage leg runs only where a true ``ball_state`` exists (GS + IDSSE): the leg measures the
-#: event-derived approximation's error against it.
-STOPPAGE_PROVIDERS = ("gradientsports", "idsse")
+#: The D20 stoppage leg runs only where the file shows when the ball is dead: the leg measures the error of the
+#: event-derived approximation against it.
+STOPPAGE_PROVIDERS = tuple(p for p in TF58_PROVIDERS if dead_ball_observed(p))
 #: The three window-splitting regimes the stoppage leg compares (C12): true dead-ball, event-derived, none.
 STOPPAGE_MODES = ("ball_state", "events", "none")
 
@@ -188,12 +177,11 @@ def liveness_block(tables: Mapping[str, pd.DataFrame]) -> dict:
     return {"columns": columns, "dead": dead, "n_dead": len(dead)}
 
 
-def stoppage_leg(stoppage_df: pd.DataFrame) -> dict:
-    """Reduce the stoppage shards (D20): mean interval agreement over matches + each representative metric's mean
+def stoppage_leg(tables: Mapping[str, pd.DataFrame]) -> dict:
+    """Reduce the stoppage tables (D20): mean interval agreement over matches + each representative metric's mean
     under the three splitting regimes (the effect of splitting choice on the numbers, spec 8.5)."""
-    agree = (
-        stoppage_df[stoppage_df["table"] == "stoppage_agreement"] if "table" in stoppage_df.columns else pd.DataFrame()
-    )
+    empty = pd.DataFrame()
+    agree = tables.get("stoppage_agreement", empty)
     agreement = {
         "precision_mean": _nanmean(agree, "precision"),
         "recall_mean": _nanmean(agree, "recall"),
@@ -201,46 +189,25 @@ def stoppage_leg(stoppage_df: pd.DataFrame) -> dict:
         "n_matches": len(agree),
     }
     by_mode: dict[str, dict] = {}
-    if "stoppage_mode" in stoppage_df.columns:
-        for family, (table, col) in _FAMILY_METRIC.items():
-            fam_rows = (
-                stoppage_df[(stoppage_df["table"] == table)] if "table" in stoppage_df.columns else pd.DataFrame()
-            )
-            if not len(fam_rows) or col not in fam_rows.columns:
-                continue
-            means = {}
-            for mode in STOPPAGE_MODES:
-                v = pd.to_numeric(fam_rows.loc[fam_rows["stoppage_mode"] == mode, col], errors="coerce").to_numpy()
-                v = v[np.isfinite(v)]
-                means[mode] = float(np.mean(v)) if v.size else float("nan")
-            finite = [m for m in means.values() if np.isfinite(m)]
-            means["spread"] = float(max(finite) - min(finite)) if len(finite) > 1 else float("nan")
-            by_mode[family] = means
+    for family, (table, col) in _FAMILY_METRIC.items():
+        fam_rows = tables.get(table, empty)
+        if not len(fam_rows) or col not in fam_rows.columns:
+            continue
+        means = {mode: _nanmean(fam_rows[fam_rows["stoppage_mode"] == mode], col) for mode in STOPPAGE_MODES}
+        finite = [m for m in means.values() if np.isfinite(m)]
+        means["spread"] = float(max(finite) - min(finite)) if len(finite) > 1 else float("nan")
+        by_mode[family] = means
     return {"interval_agreement": agreement, "metric_by_split_mode": by_mode}
 
 
 def occlusion_curves(occ_df: pd.DataFrame) -> dict:
-    """The final occlusion error curve PER CONSTRUCT (median absolute error by observed-fraction decile) for the
-    report (A-09 / C.8.6, spec section 8.5). Keyed ``family -> construct -> {bin: median error}``; a producer that
-    predates the per-construct schema (no ``construct`` column) still reports per family."""
-    if not len(occ_df):
-        return {}
-    err = occ_df[occ_df["quantity"] == "occ_err"]
-    has_construct = "construct" in err.columns
-    group_cols = ["family", "construct"] if has_construct else ["family"]
+    """The occlusion error PER CONSTRUCT for the report (A-09 / C.8.6, spec section 8.5): ``camera -> family ->
+    construct -> {decile of the share: median size of the error}``, by the rule of the bars and its deciles."""
     out: dict[str, dict] = {}
-    for key, g in err.groupby(group_cols, observed=True):
-        family = str(key[0] if has_construct else key)
-        curve = {}
-        for ob, gg in g.groupby("obs_bin", observed=True):
-            v = gg["value"].to_numpy(dtype=np.float64)
-            v = v[np.isfinite(v)]
-            if v.size:
-                curve[f"{_as_float(ob):.1f}"] = float(np.median(v))
-        if has_construct:
-            out.setdefault(family, {})[str(key[1])] = curve
-        else:
-            out[family] = curve
+    for camera, own in occ_df.groupby("camera", sort=True, observed=True) if len(occ_df) else ():
+        for name, judged in judge_all(own).items():
+            curve = {decile: row["error"] for decile, row in judged["rows"].items() if "error" in row}
+            out.setdefault(str(camera), {}).setdefault(judged["family"], {})[name] = curve
     return out
 
 
@@ -253,13 +220,17 @@ def _nanmean(df: pd.DataFrame, col: str) -> float:
 
 
 # =============================================================================== input contract (declare_inputs)
-def input_contract() -> dict:
-    """The declared symbols D3's numbers depend on (ADR-056); written into ``metrics.json`` beside provenance."""
-    from scripts._input_contract import declare_inputs
-
+def input_contract(
+    n_surrogates: int = D3_N_SURROGATES,
+    n_boot: int = derivation.THIN_PROVIDER_N_BOOT,
+    n_draws: int = RELIABILITY_BOOTSTRAP_DRAWS,
+) -> dict:
+    """What the numbers of each file of the run depend on (ADR-056)."""
     return declare_inputs(
         driver="validate_team_coordination",
-        n_surrogates=D3_N_SURROGATES,
+        n_surrogates=n_surrogates,
+        n_boot=n_boot,
+        n_draws=n_draws,
         h7_seed=thr.H7_SEED,
         stoppage_leg_min_s=thr.STOPPAGE_LEG_MIN_S,
         stoppage_modes=list(STOPPAGE_MODES),
@@ -271,200 +242,59 @@ def input_contract() -> dict:
         circular_reliability_min_rbar=thr.CIRCULAR_RELIABILITY_MIN_RBAR,
         gated_hypotheses=list(thr.GATED_HYPOTHESES),
         geometry_version=GEOMETRY_VERSION,
+        **derivation.contract_inputs(),
+        **numerics.contract_inputs(),
     )
 
 
-# =============================================================================== corpus passes + reduce
-def _timed(timer: StageTimer, work):
-    """Wrap a ``for_each`` work function so per-match COMPUTE accumulates in the ``compute`` stage (R8), separate
-    from the outer ``corpus`` stage (which also carries per-match load/download). ``load ~= corpus - compute``."""
-
-    def wrapped(loaded):
-        with timer("compute"):
-            return work(loaded)
-
-    return wrapped
-
-
-def metrics_match(
-    loaded,
-    *,
-    params_for: Callable[[str], CoordinationParams] = CoordinationParams.for_provider,
-    timer: StageTimer | None = None,
-) -> pd.DataFrame:
-    """One match's final family tables + the H7 switch-event blocks (``n_surrogates=D3_N_SURROGATES``).
-
-    ``params_for`` resolves the provider's params (:func:`params_resolver`); ``timer`` receives ``match_tables``'
-    per-stage breakdown (R8); the tables never depend on it.
-    """
-    return match_tables(
-        loaded,
-        params_for(loaded.provider),
-        n_surrogates=D3_N_SURROGATES,
-        include_switch_events=True,
-        timer=timer,
+# =============================================================================== the unit functions and the report
+def metrics_match(loaded, params: CoordinationParams, n_surrogates: int) -> pd.DataFrame:
+    """One match's family tables and the two H7 switch-event tables, each stored apart."""
+    return store_tables(
+        split_tables(match_tables(loaded, params, n_surrogates=n_surrogates, include_switch_events=True))
     )
 
 
-def _pass_metrics(args, prov) -> CorpusPassResult:
-    params_for, params_src = params_resolver(args)
-    timer = StageTimer()
-    return run_pass(
-        args,
-        prov,
-        "metrics",
-        _timed(timer, lambda loaded: metrics_match(loaded, params_for=params_for, timer=timer)),
-        token={
-            "pass": "metrics",
-            "n_surrogates": D3_N_SURROGATES,
-            "geometry_version": GEOMETRY_VERSION,
-            "schema": _SHARD_SCHEMA_VERSION,
-            **params_src,  # M-5: the artifact pair's digests in every token
-        },
-        params_for=params_for,
-        timer=timer,
-        extra=params_src,
-    )
-
-
-def stoppage_match(
-    loaded,
-    *,
-    params_for: Callable[[str], CoordinationParams] = CoordinationParams.for_provider,
-    timer: StageTimer | None = None,
-) -> pd.DataFrame:
-    """One match's tables under each of ``STOPPAGE_MODES`` (tagged ``stoppage_mode``) plus the event-vs-ball_state
-    interval agreement row (the D20 leg). Runs at ``n_surrogates=0`` -- the leg measures splitting effect, not the
-    surrogate baseline. ``timer`` receives ``match_tables``' per-stage breakdown (R8), summed over the modes."""
-    params = params_for(loaded.provider)
-    parts: list[pd.DataFrame] = []
+def stoppage_match(loaded, params: CoordinationParams) -> pd.DataFrame:
+    """The tables that :func:`stoppage_leg` reads, each stored apart: the representative metric tables of one match
+    under each of ``STOPPAGE_MODES`` (column ``stoppage_mode``), and the event-vs-ball_state interval agreement (the D20
+    leg). No surrogate: the leg measures the effect of the splitting alone."""
+    read = {table for table, _column in _FAMILY_METRIC.values()}
+    parts: dict[str, list[pd.DataFrame]] = {}
     for mode in STOPPAGE_MODES:
-        tbl = match_tables(loaded, params, n_surrogates=0, stoppage_evidence=mode, timer=timer)
-        parts.append(tbl.assign(stoppage_mode=mode))
-    ev = resolve_stoppages(
-        loaded.frames,
-        actions=loaded.actions,
-        provider=loaded.provider,
-        max_stoppage_s=thr.STOPPAGE_LEG_MIN_S,
-        mode="events",
-    ).intervals
-    bs = resolve_stoppages(
-        loaded.frames,
-        actions=loaded.actions,
-        provider=loaded.provider,
-        max_stoppage_s=thr.STOPPAGE_LEG_MIN_S,
-        mode="ball_state",
-    ).intervals
-    ag = stoppage_interval_agreement(ev, bs)
-    parts.append(
-        pd.DataFrame(
-            [
-                {
-                    "provider": loaded.provider,
-                    "match_id": str(loaded.match_id),
-                    "table": "stoppage_agreement",
-                    "stoppage_mode": "n/a",
-                    **ag,
-                }
-            ]
-        )
-    )
-    return pd.concat(parts, ignore_index=True)
+        for name, table in split_tables(match_tables(loaded, params, n_surrogates=0, stoppage_evidence=mode)).items():
+            if name in read:
+                parts.setdefault(name, []).append(table.assign(stoppage_mode=mode))
 
+    def intervals(mode: Literal["events", "ball_state"]) -> Mapping:
+        return resolve_stoppages(
+            loaded.frames,
+            actions=loaded.actions,
+            provider=loaded.provider,
+            max_stoppage_s=thr.STOPPAGE_LEG_MIN_S,
+            mode=mode,
+        ).intervals
 
-def _stoppage_args(args):
-    providers = tuple(p for p in args.providers if p in STOPPAGE_PROVIDERS)
-    return argparse.Namespace(**{**vars(args), "providers": providers or STOPPAGE_PROVIDERS})
-
-
-def _pass_stoppage(args, prov) -> CorpusPassResult:
-    params_for, params_src = params_resolver(args)
-    timer = StageTimer()
-    return run_pass(
-        _stoppage_args(args),
-        prov,
-        "stoppage",
-        _timed(timer, lambda loaded: stoppage_match(loaded, params_for=params_for, timer=timer)),
-        token={
-            "pass": "stoppage",
-            "modes": list(STOPPAGE_MODES),
-            "min_s": thr.STOPPAGE_LEG_MIN_S,
-            "geometry_version": GEOMETRY_VERSION,
-            "schema": _SHARD_SCHEMA_VERSION,
-            **params_src,  # M-5: the artifact pair's digests in every token
-        },
-        params_for=params_for,
-        timer=timer,
-        extra=params_src,
-    )
-
-
-def _calibrated_width(args) -> float:
-    """The FOV width W calibrated by D1, read from ``--derivation`` (its ``occlusion.width_m``)."""
-    derivation, _sha = read_artifact(args, "derivation")
-    width = derivation.get("occlusion", {}).get("width_m")
-    if width is None:
-        raise SystemExit(f"{args.derivation} has no occlusion.width_m (re-run D1 --pass occlusion + reduce)")
-    return float(width)
-
-
-def _occlusion_args(args):
-    """``args`` restricted to the fully-observed occlusion providers (D1's OCCLUSION_PROVIDERS)."""
-    providers = tuple(p for p in args.providers if p in OCCLUSION_PROVIDERS) or OCCLUSION_PROVIDERS
-    return argparse.Namespace(**{**vars(args), "providers": providers})
-
-
-def _pass_occlusion(args, prov) -> CorpusPassResult:
-    width_m = _calibrated_width(args)
-    params_for, params_src = params_resolver(args)  # the FINAL params, like every other D3 pass (review A-10)
-    timer = StageTimer()
-    return run_pass(
-        _occlusion_args(args),
-        prov,
-        "occlusion",
-        _timed(timer, lambda loaded: occlusion_metrics(loaded, width_m, params=params_for(loaded.provider))),
-        token={
-            "pass": "occlusion",
-            "width_m": round(width_m, 4),
-            "geometry_version": GEOMETRY_VERSION,
-            "schema": _SHARD_SCHEMA_VERSION,
-            **params_src,  # M-5: the artifact pair's digests in every token
-        },
-        params_for=params_for,
-        timer=timer,
-        extra={"width_m": width_m, **params_src},
-    )
-
-
-def _stage_timing(summaries: Mapping[str, dict]) -> dict:
-    """Per pass, its summed ``stage_seconds`` (every worker) and per-match seconds -- the report's stage-timing summary
-    against the spec 7.15 cost model. ``n_matches`` counts ATTEMPTED matches (a resumed skip did no work)."""
-    out: dict[str, dict] = {}
-    for pass_name, summary in summaries.items():
-        stage_seconds = summary.get("stage_seconds", {})
-        n = int(summary.get("n_attempted", 0) or 0)
-        corpus_s = float(stage_seconds.get("corpus", 0.0))
-        compute_s = float(stage_seconds.get("compute", 0.0))
-        out[pass_name] = {
-            "stage_seconds": stage_seconds,
-            "n_matches": n,
-            "seconds_per_match": (corpus_s / n) if n else float("nan"),  # incl. load/download
-            "compute_seconds_per_match": (compute_s / n) if n else float("nan"),  # the spec 7.15 budget comparand
-        }
-    return out
+    agreement = stoppage_interval_agreement(intervals("events"), intervals("ball_state"))
+    lead = {"provider": loaded.provider, "match_id": str(loaded.match_id)}
+    tables = {name: pd.concat(tables, ignore_index=True) for name, tables in parts.items()}
+    return store_tables({**tables, "stoppage_agreement": pd.DataFrame([{**lead, **agreement}])})
 
 
 def build_report(
-    metrics_df: pd.DataFrame, stoppage_df: pd.DataFrame, occ_df: pd.DataFrame, prov, *, stage_timing: dict | None = None
+    tables: Mapping[str, pd.DataFrame],
+    tables_by_provider: Mapping[str, Mapping[str, pd.DataFrame]],
+    stoppage_tables: Mapping[str, pd.DataFrame],
+    occ_rows: pd.DataFrame,
+    *,
+    draws: int = RELIABILITY_BOOTSTRAP_DRAWS,
 ) -> dict:
-    """The full D3 report: hypotheses (recorded, never dropped), the per-construct reliability + poolability section
-    (A-09), the stoppage leg, the occlusion curves, real-data liveness and the stage-timing summary (spec 8.5)."""
-    tables = split_tables(metrics_df)
+    """The report of the measures: hypotheses (recorded, never dropped), the per-construct reliability + poolability
+    section (A-09), the stoppage leg, the occlusion curves and real-data liveness (spec 8.5). Each argument holds the
+    tables by name. The stoppage tables are read after the others."""
     hypotheses = evaluate_hypotheses(tables)
-    tables_by_provider = (
-        {str(p): split_tables(g) for p, g in metrics_df.groupby("provider", observed=True)} if len(metrics_df) else {}
-    )
-    constructs = build_constructs_report(tables_by_provider)
+    liveness = liveness_block(tables)
+    constructs = build_constructs_report(tables_by_provider, draws=draws)
     return {
         "schema_version": _METRICS_SCHEMA_VERSION,
         "hypotheses": hypotheses,
@@ -474,111 +304,224 @@ def build_report(
         "constructs": constructs["constructs"],
         "column_summary": constructs["column_summary"],
         "honesty": constructs["honesty"],
-        # A-35: H1-H7 are evaluated on the D2-gated population; the gate decides which params produced these tables.
-        "d2_gate_population": (
-            "H1-H7 and every construct cell are computed on the D2-gated parameter selection; a different gate "
-            "outcome (Tier-B vs calibrated) would move the population these numbers are measured on."
-        ),
-        # A-35 (P-2): the ruled reconciliation between D2's selection objective and this report's reliability.
-        "d2_objective_reconciliation": (
-            "D2 selects parameters on held-out TEAM-DISCRIMINATION reliability (its calibration purpose), computed "
-            "with the SAME per-construct estimator this report uses (circular reliability for circular-mean "
-            "constructs, linear ICC(1) otherwise). Its grain (team discrimination across matches) differs from the "
-            "binding reliability reported here (within-match split-half internal consistency); that difference is a "
-            "ruled reconciliation, not a definition mismatch. D2's swept parameters affect only linear "
-            "magnitude/fraction constructs, so no circular-mean construct enters D2's objective."
-        ),
-        "stoppage_leg": stoppage_leg(stoppage_df),
-        "occlusion": occlusion_curves(occ_df),
-        "liveness": liveness_block(tables),
-        "stage_timing": stage_timing or {},
-        "input_contract": input_contract(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
-        "run_tree_hash": prov.get("tree_hash"),  # A-55
+        "stoppage_leg": stoppage_leg(stoppage_tables),
+        "occlusion": occlusion_curves(occ_rows),
+        "liveness": liveness,
     }
 
 
-def _render_report_md(report: dict) -> str:
-    """A terse human-readable ``report.md`` from the metrics report (the owner reads this first)."""
-    lines = ["# TF-58 team coordination -- D3 validation", ""]
-    lines.append(f"Gated hypotheses pass: **{report['gated_pass']}** (H6 is descriptive).")
-    lines.append("")
-    lines.append("## Hypotheses (recorded findings; nothing dropped)")
-    for h in ("H1", "H2", "H3", "H4", "H5", "H6", "H7"):
-        res = report["hypotheses"].get(h, {})
-        verdict = "descriptive" if res.get("pass") is None else ("PASS" if res.get("pass") else "FAIL")
-        lines.append(f"- **{h}**: {verdict}")
-    lines.append("")
-    lines.append("## Reliability per column (DESCRIPTIVE: median + range across the column's constructs)")
-    lines.append("")
-    lines.append("> Not the column's reliability -- each column spans many constructs (A-09). An `unmeasurable`")
-    lines.append("> cell is terminal and is never pooled up a level to rescue power.")
-    lines.append("")
-    summary = report.get("column_summary", {})
-    for col in sorted(summary):
-        s = summary[col]
-        med = s["reliability_median"]
-        med_str = f"{med:.2f}" if med is not None else "n/a"
-        rng = (
-            f"[{s['reliability_min']:.2f}, {s['reliability_max']:.2f}]" if s["reliability_min"] is not None else "[n/a]"
-        )
-        lines.append(
-            f"- `{col}`: median {med_str} {rng} over {s['n_measured']}/{s['n_constructs']} measured constructs"
-            f" ({s['n_unmeasurable']} unmeasurable)"
-        )
-    lines.append("")
-    lines.append("## Honesty (bounds on what these reliabilities mean)")
-    for line in report.get("honesty", []):
-        lines.append(f"- {line}")
-    lines.append("")
-    lines.append(f"Dead metric columns: {report['liveness']['n_dead']}.")
-    lines.append("")
-    lines.append(f"Provenance: commit `{report['run_commit']}` (dirty={report['run_tree_dirty']}).")
-    return "\n".join(lines) + "\n"
+# =============================================================================== the pipeline
+def _load(ref, ctx) -> SimpleNamespace:
+    root = dataset_dir(ctx.data_root, ctx.params["dataset"])
+    frames, actions = (read_dataset_parquet(root / f) for f in ref.files)
+    return SimpleNamespace(provider=ref.provider, match_id=ref.game, frames=frames, actions=actions)
 
 
-def _reduce(args, prov) -> None:
-    dest = pathlib.Path(args.out)
-    # B-1: every worker's share of each pass, proven complete against the listed corpus (or refused, spec 8.3); the
-    # metrics + stoppage shares must also agree on WHICH params they computed with (one artifact pair, M-5).
-    tables, summaries = {}, {}
-    for name, providers, consistent in (
-        ("metrics", args.providers, PARAMS_PROVENANCE_FIELDS),
-        ("stoppage", _stoppage_args(args).providers, PARAMS_PROVENANCE_FIELDS),
-        ("occlusion", _occlusion_args(args).providers, ("width_m", *PARAMS_PROVENANCE_FIELDS)),
-    ):
-        tables[name], summaries[name] = combine_workers(
-            dest, name, expected=expected_corpus(args, providers), consistent=consistent, categorical=True
-        )
-    report = build_report(
-        tables["metrics"], tables["stoppage"], tables["occlusion"], prov, stage_timing=_stage_timing(summaries)
+class _CameraRef(NamedTuple):
+    """One match under the camera of one provider. It names the files of its match, so a job fetches them."""
+
+    match: StagedRef
+    camera: str
+
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return (*self.match.key, self.camera)
+
+    @property
+    def files(self) -> tuple[str, ...]:
+        return self.match.files
+
+
+def _load_for_camera(ref: _CameraRef, ctx) -> SimpleNamespace:
+    return SimpleNamespace(**vars(_load(ref.match, ctx)), camera=ref.camera)
+
+
+def _rows(ctx, stage: str) -> pd.DataFrame:
+    """The rows of all done units of ``stage`` that have some, in the order of the keys."""
+    parts = [rows for rows in done_results(ctx, stage).values() if rows is not None]
+    return combine_frames(parts, ids=derivation.ID_COLUMNS)
+
+
+def _signals(loaded, ctx) -> pd.DataFrame:
+    """The signals at the cutoff of the provider, or the interim one where it has none, and with the one gap."""
+    cutoff = ctx.upstream("cutoffs")["cutoff_hz"].get(loaded.provider, _interim_params().butterworth_cutoff_hz)
+    return derivation.signals_match(loaded, cutoff, ctx.upstream("gap")["max_detection_gap_s"])
+
+
+def _gap(results: Mapping[str, pd.DataFrame | None], ctx) -> dict:
+    """The one gap for all, from the matches in which each player is seen."""
+    rows = [own for own in results.values() if own is not None]
+    no_width = {c: width["why"] for c, width in ctx.upstream("camera").items() if width["width_m"] is None}
+    return detection_gap_rule(combine_frames(rows, ids=derivation.ID_COLUMNS), no_width)
+
+
+def _cameras(results: Mapping[str, pd.DataFrame], ctx) -> dict:
+    """The width of the camera of each provider that the run has."""
+    seen = ctx.upstream("cutoffs")["seen"]
+    rows = combine_frames(list(results.values()), ids=derivation.ID_COLUMNS)
+    return reduce_camera(rows, {p: seen[p] for p in CAMERAS if p in seen})
+
+
+def _occlusion(loaded, ctx) -> pd.DataFrame | None:
+    """The camera test with the final parameters of the provider whose camera it is. Each row names both. A camera with
+    no width has no test."""
+    camera = loaded.camera
+    width = ctx.upstream("camera")[camera]["width_m"]
+    if width is None:
+        return None
+    params = params_from_derivation(camera, ctx.upstream("parameters"))
+    rows = occlusion_match(loaded, width, params)
+    return rows.assign(camera=camera, params_token=params_token((camera,), lambda _p: params))
+
+
+def _parameters(_key: str, ctx) -> dict:
+    return derivation.parameters_record(
+        _rows(ctx, "cutoffs"), _rows(ctx, "signals"), ctx.upstream("gap"), n_boot=ctx.params["n_boot"]
     )
-    report["population"] = {name: {k: v for k, v in s.items() if k != "stage_seconds"} for name, s in summaries.items()}
-    pairs = table_pairs(tables["metrics"], tables["stoppage"], tables["occlusion"])
-    report["corpus_visibility"] = corpus_visibility_label(pairs, token=getattr(args, "token", None))  # ADR-038
-    (dest / "metrics.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
-    (dest / "report.md").write_text(_render_report_md(report), encoding="utf-8")
-    print(json.dumps({"gated_pass": report["gated_pass"], "n_dead": report["liveness"]["n_dead"]}, indent=2))
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--pass", dest="which", required=True, choices=["metrics", "stoppage", "occlusion", "reduce"])
-    add_params_args(ap)
-    add_common_args(ap)
-    args = ap.parse_args()
-
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    if list_matches(args):
-        return
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    {"metrics": _pass_metrics, "stoppage": _pass_stoppage, "occlusion": _pass_occlusion, "reduce": _reduce}[args.which](
-        args, prov
+def _derivation(_key: str, ctx) -> dict:
+    return derivation.derivation_record(
+        ctx.upstream("parameters"), _rows(ctx, "occlusion"), cameras=ctx.upstream("camera")
     )
+
+
+def _params(loaded, ctx) -> CoordinationParams:
+    return params_from_derivation(loaded.provider, ctx.upstream("derivation"))
+
+
+def _metrics(loaded, ctx) -> pd.DataFrame:
+    return metrics_match(loaded, _params(loaded, ctx), ctx.params["n_surrogates"])
+
+
+def _stoppage(loaded, ctx) -> pd.DataFrame:
+    return stoppage_match(loaded, _params(loaded, ctx))
+
+
+def _numerics(loaded, ctx) -> pd.DataFrame:
+    return numerics_match(loaded, _params(loaded, ctx), ctx.params["n_surrogates"])
+
+
+def _json(value: Mapping) -> bytes:
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _report(_key: str, ctx) -> FileSet:
+    """The files of the run. Each JSON file has the one input contract, the label of the matches (ADR-038: a parameter,
+    never read in a job), the population and the commit."""
+    prov = require_clean_tree(git_provenance(), allow_dirty=True)
+    units = {name: done_results(ctx, name) for name in ("metrics", "stoppage", "occlusion", "numerics")}
+    measures = build_report(
+        StoredTables(units["metrics"]),
+        by_provider(units["metrics"]),
+        StoredTables(units["stoppage"]),
+        _rows(ctx, "occlusion"),
+        draws=ctx.params["n_draws"],
+    )
+    stamp = {
+        "corpus_visibility": ctx.params["corpus_visibility"],
+        "population": {name: _population(of) for name, of in units.items()},
+        "input_contract": input_contract(*(ctx.params[n] for n in ("n_surrogates", "n_boot", "n_draws"))),
+        "run_commit": prov["commit"],
+        "run_tree_dirty": bool(prov["dirty"]),
+        "run_tree_state": prov.get("tree_state"),
+    }
+    return FileSet(
+        {
+            "derivation.json": _json({**ctx.upstream("derivation"), **stamp}),
+            "metrics.json": _json({**measures, **stamp}),
+            "numerics_noflip.json": _json({**reduce_numerics(_rows(ctx, "numerics")), **stamp}),
+            "report.md": render_report(measures).encode("utf-8"),
+        }
+    )
+
+
+def _population(units: Mapping[str, object]) -> dict[str, int]:
+    """The matches of each provider that gave a result. A unit key starts with ``<provider>__<match>``."""
+    matches = {tuple(key.split("__")[:2]) for key, result in units.items() if result is not None}
+    return dict(sorted(Counter(provider for provider, _match in matches).items()))
+
+
+def _match_stage(
+    name: str, work, *, providers: Sequence[str] | None = None, cameras: bool = False, **kwargs
+) -> ItemStage:
+    """A stage with one unit for each staged match of ``providers``, or of every provider. With ``cameras`` it has one
+    for each match and each camera of a provider that has a match in the run."""
+
+    def refs(ctx) -> list:
+        staged = staged_flat_refs(ctx.data_root, ctx.params["dataset"])
+        own, have = [r for r in staged if providers is None or r.provider in providers], {r.provider for r in staged}
+        return [_CameraRef(r, c) for r in own for c in CAMERAS if c in have] if cameras else own
+
+    return ItemStage(
+        name=name,
+        refs=refs,
+        key=lambda ref: ref.key,
+        load=_load_for_camera if cameras else _load,
+        work=work,
+        declare=lambda p: {"metric": f"coordination_{name}", "schema": 1},
+        uses_dataset=True,
+        **kwargs,
+    )
+
+
+def _only(name: str, work, **kwargs) -> Stage:
+    """A stage with one unit, and its result is the output."""
+    return Stage(name=name, units=lambda ctx: ["only"], work=work, reduce=lambda r, ctx: r["only"], **kwargs)
+
+
+PIPELINE = Pipeline(
+    name="validate_team_coordination",
+    module="scripts.validate_team_coordination",
+    params=(
+        Param("dataset", str, required=True, help="the staged flat dataset (scripts/hf_jobs/datasets.toml)"),
+        Param("corpus_visibility", str, required=True, choices=("public", "sc_extended")),
+        Param("n_surrogates", type=int, default=D3_N_SURROGATES, help="the draws of each surrogate null"),
+        Param(
+            "n_boot",
+            type=int,
+            default=derivation.THIN_PROVIDER_N_BOOT,
+            help="the resamplings of the standard error of each provider",
+        ),
+        Param("n_draws", type=int, default=RELIABILITY_BOOTSTRAP_DRAWS, help="the draws of each reliability interval"),
+    ),
+    stages=(
+        _match_stage(
+            "cutoffs", lambda m, ctx: derivation.cutoffs_match(m), reduce=lambda results, ctx: reduce_cutoffs(results)
+        ),
+        _match_stage(
+            "camera",
+            lambda m, ctx: derivation.camera_match(m),
+            providers=OCCLUSION_PROVIDERS,
+            needs=("cutoffs",),
+            reduce=_cameras,
+        ),
+        _match_stage(
+            "gap",
+            lambda m, ctx: derivation.gap_match(m, ctx.upstream("cutoffs")["cutoff_hz"], ctx.upstream("camera")),
+            providers=OCCLUSION_PROVIDERS,
+            needs=("cutoffs", "camera"),
+            reduce=_gap,
+        ),
+        _match_stage("signals", _signals, needs=("cutoffs", "gap")),
+        _only("parameters", _parameters, needs=("cutoffs", "gap", "signals"), params=("n_boot",)),
+        _match_stage(
+            "occlusion", _occlusion, providers=OCCLUSION_PROVIDERS, cameras=True, needs=("camera", "parameters")
+        ),
+        _only("derivation", _derivation, needs=("camera", "parameters", "occlusion")),
+        _match_stage("metrics", _metrics, needs=("derivation",), params=("n_surrogates",)),
+        _match_stage("stoppage", _stoppage, providers=STOPPAGE_PROVIDERS, needs=("derivation",)),
+        _match_stage("numerics", _numerics, needs=("derivation",), params=("n_surrogates",)),
+        _only(
+            "report",
+            _report,
+            needs=("derivation", "occlusion", "metrics", "stoppage", "numerics"),
+            params=("corpus_visibility", "n_surrogates", "n_boot", "n_draws"),
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(stages_main(PIPELINE))

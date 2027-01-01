@@ -157,6 +157,14 @@ DRIVERS: dict[str, DriverSpec] = {
         "docs/research/corner_gk_construct_validity",
         ("metrics.json",),
     ),
+    "validate_team_coordination": DriverSpec(
+        "validate_team_coordination",
+        "scripts.validate_team_coordination",
+        "rebaseline",
+        "docs/research/tf58_team_coordination",
+        ("derivation.json", "metrics.json", "numerics_noflip.json", "report.md"),
+        base_args=("--corpus-visibility", "sc_extended"),  # the label of the matches in the data set (ADR-038)
+    ),
     # --- scaffold: drivers above ---
 }
 

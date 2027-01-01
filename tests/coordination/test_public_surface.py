@@ -27,6 +27,7 @@ _EXPECTED = {
     "compute_relative_stretch",
     # raw series + orchestrator
     "compute_coordination_series",
+    "detection_gap_errors",
     "compute_team_coordination",
     "CoordinationResult",
     # report
@@ -47,6 +48,9 @@ _EXPECTED = {
     "reliability_kind",
     "circular_reliability",
     "rsi_switch_times",
+    # ports of the training layer: one scoring of prepared signals, and the columns that are no signal
+    "score_coordination_signals",
+    "COORDINATION_COVERAGE_COLUMNS",
     # per-family contract constants (7 families x KEYS/METRIC_COLUMNS/COLUMNS)
     *(
         f"COORDINATION_{fam}_{suffix}"

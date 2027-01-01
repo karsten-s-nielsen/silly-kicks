@@ -9,18 +9,47 @@ asserted exactly. Follows the ``RestDefenseParams`` default/for_provider/is_defa
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Literal
 
 from silly_kicks.coordination import _provider_params_generated
-from silly_kicks.coordination._columns import COORD_METHOD_FAMILIES, TEAM_SIGNALS
+from silly_kicks.coordination._columns import (
+    COORD_METHOD_FAMILIES,
+    COORDINATION_CLUSTER_PLAYER_COLUMNS,
+    COORDINATION_CLUSTER_TEAM_COLUMNS,
+    COORDINATION_PAIR_COLUMNS,
+    COORDINATION_RSI_COLUMNS,
+    COORDINATION_TEAM_SYNC_COLUMNS,
+    TEAM_SIGNALS,
+)
 
 _BASE = _provider_params_generated.BASE_COORDINATION_PARAMS
 _MIN_OBSERVED_KEYS = frozenset(COORD_METHOD_FAMILIES)
 _VC_EPSILON_KEYS = frozenset(TEAM_SIGNALS)
 _MIN_SHIFT_KEYS = frozenset(TEAM_SIGNALS) | {"player_x", "player_y", "cluster_amplitude"}
+#: The source columns whose metrics can have a bar of their own, each with its family and the start of their names.
+OWN_BAR_FAMILIES = {
+    "coord_rp_source": ("relative_phase", ("coord_rp_",)),
+    "coord_xc_source": ("cross_correlation", ("coord_xc_",)),
+    "coord_vc_source": ("vector_coding", ("coord_vc_",)),
+    "coord_coh_source": ("coherence", ("coord_coh_",)),
+    "coord_rsi_source": ("rsi", ("coord_rsi_",)),
+    "coord_cluster_source": ("cluster", ("coord_rho_group_", "coord_n_players_")),
+    "coord_cluster_player_source": ("cluster", ("coord_phi_", "coord_rho_k")),
+    "coord_team_sync_source": ("team_sync", ("coord_team_sync_",)),
+}
+#: The columns of the tables with one row for each axis, and the two forms of a construct's name.
+_AXIS_COLUMNS = {
+    **COORDINATION_RSI_COLUMNS,
+    **COORDINATION_CLUSTER_TEAM_COLUMNS,
+    **COORDINATION_CLUSTER_PLAYER_COLUMNS,
+    **COORDINATION_TEAM_SYNC_COLUMNS,
+}
+_PAIR_CONSTRUCT = re.compile(r"column=(\w+)\|(level=[^|]+\|signal_a=[^|]+\|signal_b=[^|]+\|axis=[^|]+)")
+_AXIS_CONSTRUCT = re.compile(r"column=(\w+)\|(axis=[xy])")
 
 
 def _base_map(name: str) -> dict[str, float]:
@@ -31,27 +60,6 @@ def _base_map(name: str) -> dict[str, float]:
 def _default_include_goalkeeper() -> dict[str, bool]:
     # team signals: outfield (Moura); dyad: outfield (Folgado); cluster: 11 incl. GK (Duarte).
     return {"team_signals": False, "dyad": False, "cluster": True}
-
-
-def _merge_override(base: CoordinationParams, override: Mapping[str, object]) -> CoordinationParams:
-    """``base`` with a per-provider ``override`` merged KEY-WISE (a map value updates the base map, a scalar replaces).
-
-    The ONE merge rule: :meth:`CoordinationParams.for_provider` applies it to the generated module's override, and the
-    coordination drivers' artifact handoff (``scripts/_coordination_params_codegen.params_from_artifacts``) applies it
-    to the same override read from ``derivation.json`` -- so both give identical params (ADR-111, M-5).
-    """
-    if not override:
-        return base
-    kwargs: dict[str, object] = {}
-    for key, value in override.items():
-        current = getattr(base, key)
-        if isinstance(value, Mapping) and isinstance(current, Mapping):
-            merged = dict(current)
-            merged.update(value)
-            kwargs[key] = merged
-        else:
-            kwargs[key] = value
-    return dataclasses.replace(base, **kwargs)
 
 
 @dataclass(frozen=True)
@@ -86,8 +94,17 @@ class CoordinationParams:
     coverage_warn_fraction: float = 0.25
     # Tier B -- base values single-sourced from the generated file (A3); no literal lives here.
     butterworth_cutoff_hz: float = _BASE["butterworth_cutoff_hz"]  # type: ignore[assignment]
+    # The longest time (s) that a player can be out of the picture before the run of the player ends. Within it the
+    # position is a straight line, and the run is filtered as one. A longer gap also changes a row that is fully seen:
+    # the filter and the phase then read a longer run. So a phase of two players, a cluster amplitude and the
+    # correlation of the two teams come nearer to the truth, and the two sample entropies get other rows.
     max_detection_gap_s: float = _BASE["max_detection_gap_s"]  # type: ignore[assignment]
     min_observed_fraction: Mapping[str, float] = field(default_factory=lambda: _base_map("min_observed_fraction"))
+    # The lower bar of one metric of one pair or axis, by the name of the construct in D1's derivation.json. It counts
+    # only below the bar of its family. {} gives each metric the bar of its family.
+    min_observed_fraction_by_construct: Mapping[str, float] = field(
+        default_factory=lambda: _base_map("min_observed_fraction_by_construct")
+    )
     vc_epsilon: Mapping[str, float] = field(default_factory=lambda: _base_map("vc_epsilon"))
     min_shift_s: Mapping[str, float] = field(default_factory=lambda: _base_map("min_shift_s"))
     band_low_cpm: float = _BASE["band_low_cpm"]  # type: ignore[assignment]
@@ -155,12 +172,39 @@ class CoordinationParams:
                 if is_bad(v):
                     raise ValueError(f"{name}[{k!r}] {why}; got {v}")
             object.__setattr__(self, name, MappingProxyType(m))
+        self._freeze_own_bars()
         gk = dict(self.include_goalkeeper)
         if set(gk) != {"team_signals", "dyad", "cluster"}:
             raise ValueError(
                 f"include_goalkeeper keys must be exactly ['cluster', 'dyad', 'team_signals']; got {sorted(gk)}"
             )
         object.__setattr__(self, "include_goalkeeper", MappingProxyType(gk))
+
+    def _freeze_own_bars(self) -> None:
+        bars = dict(self.min_observed_fraction_by_construct)
+        own: dict[tuple[str, str], dict[str, float]] = {}
+        for name, bar in bars.items():
+            pair, axis = _PAIR_CONSTRUCT.fullmatch(name), _AXIS_CONSTRUCT.fullmatch(name)
+            hit, columns = pair or axis, COORDINATION_PAIR_COLUMNS if pair else _AXIS_COLUMNS
+            family = next((f for f, starts in OWN_BAR_FAMILIES.values() if hit and hit[1].startswith(starts)), None)
+            if hit is None or family is None or hit[1] not in columns or not (0 <= bar <= 1):
+                raise ValueError(
+                    f"min_observed_fraction_by_construct: no metric has the name {name!r}, or {bar} is no share"
+                )
+            if bar < self.min_observed_fraction[family]:
+                own.setdefault((family, hit[2]), {})[hit[1]] = bar
+        object.__setattr__(self, "min_observed_fraction_by_construct", MappingProxyType(bars))
+        object.__setattr__(self, "_own_bars", own)
+
+    def own_bars(self, family: str, construct: str) -> Mapping[str, float]:
+        """The metrics of ``construct`` with a bar below the one of their ``family``, each with its bar.
+
+        >>> from silly_kicks.coordination._config import CoordinationParams
+        >>> name = "column=coord_rsi_mean_m|axis=x"
+        >>> CoordinationParams(min_observed_fraction_by_construct={name: 0.3}).own_bars("rsi", "axis=x")
+        {'coord_rsi_mean_m': 0.3}
+        """
+        return self._own_bars.get((family, construct), {})  # type: ignore[attr-defined]
 
     def __hash__(self) -> int:
         def canon(value: object) -> object:
@@ -191,7 +235,25 @@ class CoordinationParams:
         >>> CoordinationParams.for_provider("skillcorner") == CoordinationParams()
         True
         """
-        return _merge_override(cls(), _provider_params_generated.PROVIDER_COORDINATION_PARAMS.get(provider, {}))
+        return cls().with_override(_provider_params_generated.PROVIDER_COORDINATION_PARAMS.get(provider, {}))
+
+    def with_override(self, override: Mapping[str, object]) -> CoordinationParams:
+        """These parameters with ``override`` merged KEY-WISE (a map value updates the map, a scalar replaces).
+
+        The ONE merge rule: :meth:`for_provider` applies it to the generated module's override, and the pipeline applies
+        it to the same override read from ``derivation.json`` -- so both give identical params (ADR-111, M-5). The
+        result is the caller's choice of values, so its :meth:`is_default` is False.
+
+        Examples
+        --------
+        >>> CoordinationParams().with_override({"max_stoppage_s": 20.0}).max_stoppage_s
+        20.0
+        """
+        kwargs: dict[str, object] = {}
+        for key, value in override.items():
+            current = getattr(self, key)
+            kwargs[key] = {**current, **value} if isinstance(value, Mapping) and isinstance(current, Mapping) else value
+        return dataclasses.replace(self, _is_universal_default=False, **kwargs)
 
     def is_default(self) -> bool:
         """True iff built by :meth:`default` without ``force_universal=True``.

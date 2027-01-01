@@ -18,7 +18,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_values, whole_micros, with_values
+from silly_kicks._missing import by_number, float_values, frame_rate, require_rate, whole_micros, with_values
 from silly_kicks.coordination._catalog import PairSpec  # noqa: F401  (re-exported convenience for consumers)
 from silly_kicks.coordination._columns import TEAM_SIGNALS
 from silly_kicks.coordination._config import CoordinationParams
@@ -189,7 +189,7 @@ def _refuse(frames: pd.DataFrame, windows: pd.DataFrame) -> None:
         raise ValueError("duplicate (game, period, frame, player_id) among non-ball rows (spec 7.3)")
     if frames.loc[is_ball, ["game_id", "period_id", "frame_id"]].duplicated().any():
         raise ValueError("more than one ball row per frame (spec 7.3)")
-    if frames["frame_rate"].nunique() != 1:
+    if frames["frame_rate"].nunique() > 1:
         raise ValueError("frame_rate is not single-valued for the call (spec 7.3)")
     validate_windows(windows)
 
@@ -276,6 +276,19 @@ def _bridge_detection_gaps(seg_t: np.ndarray, seg_v: np.ndarray, fs_native: floa
     return t_new, v_new
 
 
+def _read_run(
+    seg_t: np.ndarray, seg_v: np.ndarray, fs_native: float, cutoff: float, order: int, *, apply_filter: bool = True
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """One run as the signals read it: its gaps bridged (:func:`_bridge_detection_gaps`), then each coordinate filtered.
+    None when the BRIDGED run -- the array the filter sees -- is shorter than the filter's pad length."""
+    seg_t, seg_v = _bridge_detection_gaps(seg_t, seg_v, fs_native)
+    if seg_t.size < butterworth_min_length(fs_native, cutoff, order):
+        return None
+    # the run's coordinates filtered in one pass: each row equals its own 1-D butterworth_lowpass bit for bit.
+    # prewarp=True so the combined dual-pass -3 dB lands exactly at `cutoff` even at a high derived cutoff (A-48)
+    return seg_t, butterworth_lowpass_rows(seg_v, fs_native, cutoff, order, prewarp=True) if apply_filter else seg_v
+
+
 def _resample_runs(
     t_present: np.ndarray,
     columns: tuple[np.ndarray, ...],
@@ -313,20 +326,18 @@ def _resample_runs(
     """
     outs = tuple(np.full(grid_n, np.nan) for _ in columns)
     run_bounds_grid: list[tuple[int, int]] = []
-    min_len = butterworth_min_length(fs_native, cutoff, order)
     for s, e in _split_at_blanks(t_present, blank, fs_native, gap_s):
-        seg_t, seg_v = _bridge_detection_gaps(t_present[s:e], np.stack([values[s:e] for values in columns]), fs_native)
-        if seg_t.size < min_len:
+        xy = np.stack([values[s:e] for values in columns])
+        run = _read_run(t_present[s:e], xy, fs_native, cutoff, order, apply_filter=apply_filter)
+        if run is None:
             counters["n_runs_too_short"] += 1
             continue
+        seg_t, filtered = run
         lo, hi = grid_span(float(seg_t[0]), float(seg_t[-1]), fs)
         lo, hi = max(lo, 0), min(hi, grid_n)
         if hi <= lo:
             continue
         grid_t = np.arange(lo, hi) / fs
-        # the run's coordinates filtered in one pass: each row equals its own 1-D butterworth_lowpass bit for bit.
-        # prewarp=True so the combined dual-pass -3 dB lands exactly at `cutoff` even at a high derived cutoff (A-48)
-        filtered = butterworth_lowpass_rows(seg_v, fs_native, cutoff, order, prewarp=True) if apply_filter else seg_v
         for out, row in zip(outs, filtered, strict=True):
             out[lo:hi] = np.interp(grid_t, seg_t, row)
         run_bounds_grid.append((lo, hi))
@@ -384,6 +395,7 @@ def _prepare_period(
     windows_gp: pd.DataFrame,
     params: CoordinationParams,
     fs: float,
+    fs_native: float,
     gmap: GoalMap,
     provider: str,
     stoppage: Any,
@@ -392,7 +404,6 @@ def _prepare_period(
 ) -> PeriodSignals:
     game = gp["game_id"].iloc[0]
     period = int(gp["period_id"].iloc[0])
-    fs_native = float(gp["frame_rate"].iloc[0])
     cutoff, order = params.butterworth_cutoff_hz, params.butterworth_order
     t_max = float(pd.Series(float_values(gp["time_seconds"])).max())  # the largest number, not the largest text
     grid_n = grid_span(0.0, t_max, fs)[1]  # the grid covers t_max under the same float-tolerant edge rule (F7)
@@ -873,7 +884,7 @@ def _build_coordination_signals(
 
     ``apply_filter=False`` yields RAW-resampled signals aligned element-wise to the filtered build (same run
     split, ``butterworth_min_length`` admission, orientation, resample grid, validity and stoppage segments) --
-    the D1 Tier-B ``vc_epsilon`` seam (§8.2), consumed only by ``scripts/derive_coordination_params``. The
+    the D1 Tier-B ``vc_epsilon`` seam (§8.2), consumed only by ``scripts/_coordination_derivation.py``. The
     default reproduces :func:`build_coordination_signals` bit for bit.
 
     ``detected_override`` (one bool per frames row) scores the build DETECTION-AWARE with that mask as the detection
@@ -884,7 +895,7 @@ def _build_coordination_signals(
     params = params or CoordinationParams()
     frames, windows, actions, links = require_typed_ids("build_coordination_signals", frames, windows, actions, links)
     _refuse(frames, windows)
-    native_hz = float(frames["frame_rate"].iloc[0])
+    native_hz = require_rate(frame_rate(frames), "build_coordination_signals")
     cutoff = params.butterworth_cutoff_hz
     # the signal-prep filter prewarps (A-48), so the combined -3 dB is at `cutoff`: it must be below the native
     # Nyquist (a prewarped design frequency is always representable, so the cutoff itself is the binding guard).
@@ -961,6 +972,7 @@ def _build_coordination_signals(
             windows_gp=windows_gp,
             params=params,
             fs=fs,
+            fs_native=native_hz,
             gmap=gmap,
             provider=provider,
             stoppage=stoppage,

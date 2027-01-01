@@ -46,7 +46,9 @@ def compute_coordination_series(
     """A long time-series table for one ``kind`` (raw primitive; no output contract, spec 7.12).
 
     A part that an action with no time can change gives no row, as in :func:`rsi_switch_times`, which says where a
-    caller finds these samples. A ``segment_id`` is equal only within one call.
+    caller finds these samples. A ``segment_id`` is equal only within one call. The series is raw: it has the samples of
+    each row, also where the family withholds the row because too little of its signal was seen. Two of them read
+    ``max_detection_gap_s`` and have no bar: the relative phase of two players and the amplitude of the cluster.
 
     Examples
     --------

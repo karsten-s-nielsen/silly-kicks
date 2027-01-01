@@ -65,7 +65,7 @@ def boundary_f1_by_gap(
     frames-only spells are rebuilt with ``possession_gap_s = g``; both segmentations are mapped to a per-frame
     possession id over one shared frame order, and ``boundary_metrics`` scores where their boundaries agree. The
     gap maximising this F1 is the derived ``possession_gap_s``
-    (:func:`derive_coordination_params.possession_gap_argmax` breaks ties toward the smaller gap). ``params`` is the
+    (:func:`_coordination_derivation.possession_gap_argmax` breaks ties toward the smaller gap). ``params`` is the
     caller's base (D1 pass B hands its own: the interim base), never ``CoordinationParams()`` (Tier B).
     """
     from silly_kicks.tracking import infer_ball_carrier

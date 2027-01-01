@@ -256,6 +256,8 @@ _AF = "silly_kicks.atomic.tracking.features"
 #: exactly.
 LINK_POPULATION: frozenset[str] = frozenset(
     {
+        "scripts._coordination_derivation:occlusion_match",
+        "scripts._coordination_derivation:signals_match",
         "scripts._das_path_timing:_main",
         "scripts._das_path_timing:time_add_das_and_xfns",
         "scripts._das_path_timing:time_add_das_and_xfns.<locals>._add",
@@ -287,10 +289,6 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts._sb_battery:with_xt_keyword.<locals>.call",
         "scripts.build_rq_pass_scores:main",
         "scripts.build_rq_pass_scores:score_match",
-        "scripts.derive_coordination_params:_pass_b",
-        "scripts.derive_coordination_params:_pass_b.<locals>.work",
-        "scripts.derive_coordination_params:main",
-        "scripts.derive_coordination_params:pass_b_match",
         "scripts.measure_cover_shadow_argmax_agreement:main",
         "scripts.measure_cover_shadow_argmax_agreement:measure_match",
         "scripts.measure_f1b_feature_delta:_feat_receiver",
@@ -310,6 +308,8 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts.validate_das_native_parity:run_corpus.<locals>._work",
         "scripts.validate_sb360_licensed_corpus:main",
         "scripts.validate_sb360_licensed_corpus:measure_match",
+        "scripts.validate_team_coordination:_occlusion",
+        "scripts.validate_team_coordination:_signals",
         "scripts.validate_territorial_defense:_measure_match",
         "scripts.validate_territorial_defense:main",
         "silly_kicks.atomic.spadl.utils:add_pre_shot_gk_context",

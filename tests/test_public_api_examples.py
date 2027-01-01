@@ -193,6 +193,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/coordination/_signals.py",
     "silly_kicks/coordination/_compute.py",
     "silly_kicks/coordination/_series.py",
+    "silly_kicks/coordination/_gaps.py",
     "silly_kicks/coordination/_report.py",
     "silly_kicks/vaep/labels.py",
     "silly_kicks/vaep/formula.py",

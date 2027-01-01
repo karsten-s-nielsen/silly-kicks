@@ -93,5 +93,5 @@ def test_drop_reason_precedence():
 
 def test_each_token_of_a_row_with_no_score_is_a_drop_reason():
     """Fails when a source token has no place in the order: the report then counts its windows as ``too_short``."""
-    assert set(DROP_REASON_PRECEDENCE) == set(COORD_SOURCE_VALUES) - {"scored"}
+    assert set(DROP_REASON_PRECEDENCE) == set(COORD_SOURCE_VALUES) - {"scored", "partly_scored"}
     assert first_drop_reason({"incomplete_frame"}) == "incomplete_frame"

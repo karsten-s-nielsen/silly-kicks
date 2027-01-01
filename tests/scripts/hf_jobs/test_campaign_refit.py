@@ -33,6 +33,7 @@ _REST = {
     "xg-public/women",
     "build_territory_ranking_census-public/default",
     "validate_corner_gk-owner/default",
+    "validate_team_coordination-owner/default",
 }
 
 
@@ -59,7 +60,7 @@ def test_the_file_states_no_default():
 def test_instances_carry_dataset_args_and_derived_run_keys():
     c = C.load_campaign(ONE)
     insts = C.instances(c, "abcdef1" + "0" * 33)
-    assert len(insts) == 25
+    assert len(insts) == 26
     xc = next(i for i in insts if i.job == "xcross_attempt" and i.tier == "sc_extended" and i.variant == "default")
     assert ["--dataset", "xshot115"] == list(xc.args[xc.args.index("--dataset") : xc.args.index("--dataset") + 2])
     assert "--probe-dataset" in xc.args and "--arms-json" in xc.args
@@ -95,7 +96,25 @@ def test_a_staged_dataset_instance_fails_loud_without_its_dataset():
         ("corner_routines", "--dataset"),
         ("gk_retention", "--dataset"),
         ("validate_corner_gk", "--dataset"),
+        ("validate_team_coordination", "--dataset"),
     }
+
+
+def test_the_label_of_the_coordination_run_is_that_of_its_data_set():
+    """A job never reads the visibility of a match, so the run gets the label of its matches (ADR-038)."""
+    run = next(i for i in C.instances(C.load_campaign(ONE), "0" * 40) if i.job == "validate_team_coordination")
+    label, data = (run.args[run.args.index(flag) + 1] for flag in ("--corpus-visibility", "--dataset"))
+    assert label == {"public": "public", "extended": "sc_extended"}[declared()[data].provenance]
+
+
+def test_the_coordination_run_has_the_draws_of_its_constants():
+    """400 draws make each interval, 1,000 each standard error and 199 each null. No entry sets another count."""
+    from scripts.validate_team_coordination import PIPELINE
+
+    run = next(i for i in C.instances(C.load_campaign(ONE), "0" * 40) if i.job == "validate_team_coordination")
+    assert not [a for a in run.args if a.startswith("--n-")]
+    counts = {p.name: p.default for p in PIPELINE.params if p.name.startswith("n_")}
+    assert counts == {"n_draws": 400, "n_boot": 1000, "n_surrogates": 199}
 
 
 def test_the_longest_fit_is_the_first_instance():

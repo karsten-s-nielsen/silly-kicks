@@ -262,45 +262,6 @@ def resample_uniform(
     return out
 
 
-def _residual_curve(values: np.ndarray, fs: float, grid: np.ndarray, order: int) -> tuple[np.ndarray, np.ndarray]:
-    """Winter's residual curve ``R(f) = RMS(values - butterworth_lowpass(values, f))`` over the evaluable grid (C18:
-    only grid frequencies whose design frequency is below Nyquist)."""
-    grid = np.sort(np.asarray(grid, dtype=np.float64))
-    grid = grid[grid / winter_correction(order) < fs / 2.0]
-    resid = np.array([np.sqrt(np.mean((values - butterworth_lowpass(values, fs, f, order)) ** 2)) for f in grid])
-    return grid, resid
-
-
-def _winter_intercept(grid: np.ndarray, resid: np.ndarray, tail_fraction: float) -> float:
-    """The intercept of the line fit to the residual curve's linear high-frequency tail -- Winter's noise-floor RMS."""
-    tail = grid >= grid.max() * tail_fraction
-    _slope, intercept = np.polyfit(grid[tail], resid[tail], 1)
-    return float(intercept)
-
-
-def residual_analysis_noise_rms(
-    values: np.ndarray, fs: float, grid: np.ndarray, *, order: int = 3, tail_fraction: float = 0.5
-) -> float:
-    """The Winter (2009) residual-analysis NOISE-FLOOR RMS: the intercept of the line fit to the residual curve's
-    linear high-frequency tail (review A-14; spec 8.2 wants ``max_detection_gap_s`` compared against *this*, not the
-    residual at a fixed interim cutoff). Same ill-posed guard as :func:`residual_analysis_cutoff`.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> rng = np.random.default_rng(0)
-    >>> t = np.arange(6000) / 25.0
-    >>> noisy = np.sin(2 * np.pi * 0.3 * t) + rng.normal(0, 0.1, t.size)
-    >>> bool(0.06 < residual_analysis_noise_rms(noisy, 25.0, np.arange(0.1, 5.0, 0.05)) < 0.14)
-    True
-    """
-    grid, resid = _residual_curve(values, fs, grid, order)
-    intercept = _winter_intercept(grid, resid, tail_fraction)
-    if intercept <= 0.0 or intercept < 0.02 * float(resid.max()):
-        raise ValueError("residual analysis: no noise floor detected -- the signal appears noise-free")
-    return intercept
-
-
 def residual_analysis_cutoff(
     values: np.ndarray, fs: float, grid: np.ndarray, *, order: int = 3, tail_fraction: float = 0.5
 ) -> float:
@@ -321,8 +282,11 @@ def residual_analysis_cutoff(
     >>> bool(0.3 < c < 1.2)
     True
     """
-    grid, resid = _residual_curve(values, fs, grid, order)
-    intercept = _winter_intercept(grid, resid, tail_fraction)
+    grid = np.sort(np.asarray(grid, dtype=np.float64))
+    grid = grid[grid / winter_correction(order) < fs / 2.0]
+    resid = np.array([np.sqrt(np.mean((values - butterworth_lowpass(values, fs, f, order)) ** 2)) for f in grid])
+    tail = grid >= grid.max() * tail_fraction
+    intercept = float(np.polyfit(grid[tail], resid[tail], 1)[1])
     if intercept <= 0.0 or intercept < 0.02 * float(resid.max()):
         # The high-frequency residual is ~0 relative to the peak: the signal appears noise-free, so there is
         # no noise floor to intersect and no cutoff is identifiable (residual analysis is ill-posed here).
@@ -338,7 +302,6 @@ def residual_analysis_cutoff(
 
 
 _RESAMPLE_ENTITY = ["game_id", "period_id", "is_ball", "player_id"]  # one entity never spans two games
-_RESAMPLE_OVERWRITE = {"frame_id", "time_seconds", "frame_rate", "x", "y", "speed", "vx", "vy"}
 
 
 def _cast_stored(arr: np.ndarray, dtype_str: str):

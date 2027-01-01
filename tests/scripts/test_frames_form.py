@@ -14,7 +14,6 @@ import pathlib
 import pandas as pd
 import pytest
 
-import scripts._coordination_corpus as cc
 import scripts._events_admission as ea
 import scripts._loader_pining as lp
 import scripts._sb_open_data as od
@@ -87,19 +86,6 @@ def test_an_events_only_load_has_the_form_too():
     assert ea.events_only_loader([lp.MatchRef("gradientsports", "1")])[0].frames_form == lp.FRAMES_FORM
 
 
-def test_a_pass_through_the_coordination_source_must_name_the_form(monkeypatch, tmp_path):
-    monkeypatch.setattr(lp, "list_match_refs", lambda **k: [lp.MatchRef("skillcorner", "1")])
-    monkeypatch.setattr(cc, "load_match_ids", lambda args: None)
-
-    class Args:
-        providers = ("skillcorner",)
-        max_matches = cache_dir = token = None
-
-    _refs, load = cc.corpus_source(Args())
-    with pytest.raises(ValueError, match="the token does not name it"):
-        _pass(tmp_path, load)
-
-
 # --------------------------------------------------------------------------------------
 # A pipeline stage
 # --------------------------------------------------------------------------------------
@@ -163,9 +149,8 @@ def test_a_reader_stops_on_a_tree_of_two_forms(tmp_path):
 # The drivers
 # --------------------------------------------------------------------------------------
 #: Each script that imports one of ``_SOURCES`` and calls ``for_each``.
-_SOURCES = {"pining_source", "corpus_source", "events_only_loader"}
+_SOURCES = {"pining_source", "events_only_loader"}
 _DRIVERS_WITH_FRAMES = {
-    "_coordination_corpus",
     "_loader_pining_to_cache",
     "build_gkdv_arm_values",
     "build_layer2_spells",

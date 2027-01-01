@@ -36,11 +36,10 @@ from scipy.signal import argrelextrema, find_peaks
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import _places, by_number, float_columns, float_values, numeric_key, time_range
+from silly_kicks._missing import _places, by_number, float_columns, float_values, frame_step, numeric_key, time_range
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
-from silly_kicks.tracking._ball_contact import _frame_step
 
 #: A physically-plausible ball-touch candidate frame: ``players`` is the tuple of canonical
 #: player ids within ``touch_distance_m`` of the ball at that frame (the paper's set P_c).
@@ -104,7 +103,7 @@ _Clock = namedtuple("_Clock", "step rate")
 def _period_clocks(frames: pd.DataFrame, params: ElasticSyncParams) -> dict[tuple, _Clock]:
     """The clock of each ``(canonical game_id, period_id)`` of ``frames`` (ADR-148).
 
-    The frames' step is the one reading of :func:`_frame_step` over one row per frame: the ``frame_rate`` column, else
+    The frames' step is the one reading of :func:`frame_step` over one row per frame: the ``frame_rate`` column, else
     the median positive step of ``time_seconds``. ``params.frame_rate`` of ``None`` takes it. A given rate is taken
     where it agrees with the frames' rate within ``_RATE_AGREEMENT``, or where the frames give no step.
 
@@ -129,7 +128,7 @@ def _period_clocks(frames: pd.DataFrame, params: ElasticSyncParams) -> dict[tupl
         key = (gid, int(pid))  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
         rates = float_values(grp["frame_rate"]) if "frame_rate" in grp.columns else np.array([])
         times = float_values(grp["time_seconds"]) if "time_seconds" in grp.columns else np.array([])
-        step = _frame_step(rates, times)
+        step = frame_step(rates, times)
         if given is None:
             if np.isnan(step):
                 raise ValueError(
