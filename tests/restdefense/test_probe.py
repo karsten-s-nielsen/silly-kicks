@@ -76,7 +76,7 @@ def test_ladder_dose_moves_only_rearguard_toward_own_goal():
     imposed, targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="ladder",
         displacement=3.0,
         model=_outfield_model(),
@@ -101,7 +101,7 @@ def test_saturating_goalline_puts_rearguard_on_own_goal_line_keeping_lateral_spr
     imposed, _targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="saturating_goalline",
         model=_outfield_model(),
         carrier=_carrier(),
@@ -117,7 +117,7 @@ def test_keeper_dose_moves_only_As_keeper():
     imposed, targets = impose_rearguard_dose(
         frames,
         which="keeper",
-        home_team_id=1,
+        home_team_id="1",
         dose="saturating_goalline",
         model=_gk_model(),
         carrier=_carrier(),
@@ -137,7 +137,7 @@ def test_realistic_dose_uses_the_ghost_position_and_filters_small_moves():
     _imposed, targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="realistic",
         model=_outfield_model(),
         carrier=_carrier(),
@@ -155,7 +155,7 @@ def test_no_op_ladder_dose_leaves_frames_unchanged():
     imposed, _targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="ladder",
         displacement=0.0,
         model=_outfield_model(),
@@ -175,7 +175,7 @@ def test_paired_controls_move_exactly_one_A_outfielder_each():
     _imposed, targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="ladder",
         displacement=3.0,
         model=_outfield_model(),
@@ -199,7 +199,7 @@ def test_paired_controls_displace_by_the_frame_mean_dose_vector():
     _imposed, targets = impose_rearguard_dose(
         frames,
         which="rearguard",
-        home_team_id=1,
+        home_team_id="1",
         dose="ladder",
         displacement=3.0,
         model=_outfield_model(),
@@ -239,7 +239,7 @@ def test_an_estimated_keeper_is_in_the_targets_with_a_true_mark(dose):
     frames = _committed_frame()
     frames.loc[frames["player_id"] == "h_gk", "visibility"] = False
     _imposed, targets = impose_rearguard_dose(
-        frames, which="keeper", home_team_id=1, dose=dose, model=_gk_model(), carrier=_carrier()
+        frames, which="keeper", home_team_id="1", dose=dose, model=_gk_model(), carrier=_carrier()
     )
     assert targets["actual_reads_estimate"].tolist() == [True] * len(targets)
     assert len(targets) or dose == "realistic"
@@ -249,6 +249,6 @@ def test_targets_with_no_row_have_the_column_of_the_mark():
     frames = _committed_frame()
     frames.loc[frames["is_ball"], "x"] = 20.0  # the ball is not in the half that A attacks: no frame is scored
     _imposed, targets = impose_rearguard_dose(
-        frames, which="keeper", home_team_id=1, dose="saturating_goalline", model=_gk_model(), carrier=_carrier()
+        frames, which="keeper", home_team_id="1", dose="saturating_goalline", model=_gk_model(), carrier=_carrier()
     )
     assert len(targets) == 0 and "actual_reads_estimate" in targets.columns

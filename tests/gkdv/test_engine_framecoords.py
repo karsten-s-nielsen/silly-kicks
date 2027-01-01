@@ -30,10 +30,10 @@ def test_engine_provenance_ghost_equals_serve_frame_coords() -> None:
     # in_domain_frames: defending keeper at flip=False; its mirror: defending keeper at flip=True
     # (where the legacy x-only y was wrong).
     for frames in (in_domain_frames(), _mirror(in_domain_frames())):
-        _cf, prov, _rep = build_ghost_frames(frames, model=model, home_team_id=1)
+        _cf, prov, _rep = build_ghost_frames(frames, model=model, home_team_id="1")
         scored = prov[prov["drop_reason"].isna()]
         assert len(scored) >= 1
-        served = serve_ghost_gk_positions(frames, model=model, home_team_id=1)
+        served = serve_ghost_gk_positions(frames, model=model, home_team_id="1")
         m = scored.merge(
             served[["game_id", "period_id", "frame_id", "gk_team_id", "ghost_x", "ghost_y"]],
             on=["game_id", "period_id", "frame_id", "gk_team_id"],

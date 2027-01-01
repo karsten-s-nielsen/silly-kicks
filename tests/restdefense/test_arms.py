@@ -5,7 +5,11 @@ import pandas as pd
 import pytest
 
 from silly_kicks.restdefense import compute_rest_defense, summarize_rest_defense
-from silly_kicks.restdefense._arms import merge_rest_defense, rest_defense_outfield_deterrent
+from silly_kicks.restdefense._arms import (
+    merge_rest_defense,
+    rest_defense_gk_deterrent,
+    rest_defense_outfield_deterrent,
+)
 from silly_kicks.restdefense._columns import (
     RD_ARM_SOURCE_VALUES,
     RD_OUTFIELD_DETER_SPACE,
@@ -13,6 +17,7 @@ from silly_kicks.restdefense._columns import (
     RD_OUTFIELD_SOURCE,
     RD_SAMPLE_KEYS,
 )
+from silly_kicks.typed_ids import to_typed_ids
 from tests.restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
 from tests.tracking.test_ghost_outfield_model import _fit_toy
 
@@ -20,7 +25,7 @@ from tests.tracking.test_ghost_outfield_model import _fit_toy
 def _outfield(actions, frames, **kw):
     model, _ = _fit_toy()
     return rest_defense_outfield_deterrent(
-        actions, frames, xt=make_fitted_xt(), ghost_outfield_model=model, home_team_id=1, **kw
+        actions, frames, xt=make_fitted_xt(), ghost_outfield_model=model, home_team_id="1", **kw
     )
 
 
@@ -50,7 +55,7 @@ def test_outfield_arm_honest_nan_on_unresolvable_goal_not_crash():
     from silly_kicks.tracking import GhostOutfieldModel
     from tests.sb360._fixture import HOME_TEAM_ID, build_leg_b
 
-    a, frames, links = build_leg_b(roster="gk_absent")
+    a, frames, links = (to_typed_ids(table) for table in build_leg_b(roster="gk_absent"))
     # The assertion IS that this returns rather than raising GoalEndUnresolvedError.
     arm, _rep = rest_defense_outfield_deterrent(
         a,
@@ -58,7 +63,7 @@ def test_outfield_arm_honest_nan_on_unresolvable_goal_not_crash():
         links=links,
         xt=make_fitted_xt(),
         ghost_outfield_model=GhostOutfieldModel.from_variant("default"),
-        home_team_id=HOME_TEAM_ID,
+        home_team_id=str(HOME_TEAM_ID),
     )
     assert len(arm) > 0, "gk_absent must still produce (all-NaN) arm rows, else the guard is vacuous"
     # Every unresolvable-goal frame NaNs the threat -- never a fabricated deterrent value.
@@ -87,7 +92,7 @@ def test_outfield_ghost_never_repositions_As_keeper():
     scored = select_rest_defense_samples(actions, frames, goal_map=gm)
     scored = scored[scored["gate_drop_reason"].isna()]
     cf, _prov, _rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_sample_carrier(scored)
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_sample_carrier(scored)
     )
     key = ["game_id", "period_id", "frame_id", "player_id"]
     keeper_key = frames[frames["is_goalkeeper"].astype(bool)][key]
@@ -135,7 +140,7 @@ def test_ghost_frames_measurably_differ_from_the_factual_twin():
     samples = select_rest_defense_samples(actions, frames, goal_map=gm)
     scored = samples[samples["gate_drop_reason"].isna()]
     cf, prov, rep = build_restdefense_ghost_frames(
-        frames, which="rearguard", model=model, home_team_id=1, carrier=_sample_carrier(scored)
+        frames, which="rearguard", model=model, home_team_id="1", carrier=_sample_carrier(scored)
     )
     assert rep.n_frames_scored >= 1
     key = ["game_id", "period_id", "frame_id", "player_id"]
@@ -157,10 +162,10 @@ def test_opponent_by_frame_selects_B_not_A():
 
     _actions, frames = make_rest_defense_fixture()
     scored_prov = pd.DataFrame(
-        {"game_id": [1], "period_id": [1], "frame_id": [100], "team_id": pd.array([1], dtype="Int64")}
+        {"game_id": ["1"], "period_id": [1], "frame_id": [100], "team_id": pd.array(["1"], dtype=object)}
     )
     b = _opponent_by_frame(frames, scored_prov)
-    assert int(b.loc[(1, 1, 100)]) == 2  # A is team 1 -> opponent B is team 2
+    assert b.loc[("1", 1, 100)] == "2"  # A is team 1 -> opponent B is team 2
 
 
 def test_outfield_threat_arm_is_mirror_invariant():
@@ -190,9 +195,9 @@ def test_arms_do_not_mutate_their_inputs():
     actions, frames = make_rest_defense_fixture()
     a_before, f_before = actions.copy(deep=True), frames.copy(deep=True)
     rest_defense_outfield_deterrent(
-        actions, frames, xt=make_fitted_xt(), ghost_outfield_model=_fit_toy()[0], home_team_id=1
+        actions, frames, xt=make_fitted_xt(), ghost_outfield_model=_fit_toy()[0], home_team_id="1"
     )
-    rest_defense_gk_deterrent(actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id=1)
+    rest_defense_gk_deterrent(actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id="1")
     pd.testing.assert_frame_equal(actions, a_before)
     pd.testing.assert_frame_equal(frames, f_before)
 
@@ -211,6 +216,19 @@ def test_merge_left_joins_all_samples():
     assert RD_OUTFIELD_SOURCE in merged.columns
 
 
+@pytest.mark.parametrize("call", ["outfield", "keeper", "merge"])
+def test_an_arm_and_the_merge_refuse_number_ids(call):
+    actions, frames = make_rest_defense_fixture()
+    numbers = frames.assign(team_id=1)
+    with pytest.raises(TypeError, match="to_typed_ids"):
+        if call == "outfield":
+            _outfield(actions, numbers)
+        elif call == "keeper":
+            rest_defense_gk_deterrent(actions, numbers, xt=None, ghost_gk_model=None, home_team_id="1")
+        else:
+            merge_rest_defense(actions, actions.assign(team_id=1))
+
+
 def test_merge_raises_on_arm_key_absent_from_samples():
     import pytest
 
@@ -221,7 +239,7 @@ def test_merge_raises_on_arm_key_absent_from_samples():
             {
                 "game_id": "ZZZ",
                 "period_id": 9,
-                "team_id": 99,
+                "team_id": "99",
                 "action_id": 999999,
                 RD_OUTFIELD_DETER_THREAT: -0.1,
                 RD_OUTFIELD_DETER_SPACE: -0.2,
@@ -264,9 +282,9 @@ def test_layer3_arm_columns_non_null_and_non_constant():
     actions, frames = make_rest_defense_fixture()
     xt = make_fitted_xt()
     of_arm, _ = rest_defense_outfield_deterrent(
-        actions, frames, xt=xt, ghost_outfield_model=_fit_toy()[0], home_team_id=1
+        actions, frames, xt=xt, ghost_outfield_model=_fit_toy()[0], home_team_id="1"
     )
-    gk_arm, _ = rest_defense_gk_deterrent(actions, frames, xt=xt, ghost_gk_model=_fitted_model()[0], home_team_id=1)
+    gk_arm, _ = rest_defense_gk_deterrent(actions, frames, xt=xt, ghost_gk_model=_fitted_model()[0], home_team_id="1")
     for arm, cols, source in (
         (of_arm, RD_OUTFIELD_ARM_COLUMNS, RD_OUTFIELD_SOURCE),
         (gk_arm, RD_GK_ARM_COLUMNS, RD_GK_SOURCE),
@@ -286,11 +304,11 @@ def test_the_keeper_arm_gives_the_same_value_with_the_mark_of_its_keeper(seen):
 
     actions, frames = make_rest_defense_fixture()
     marked = frames.assign(source_provider="skillcorner", visibility=True)
-    marked.loc[marked["player_id"].isin([101, 201]), "visibility"] = seen
+    marked.loc[marked["player_id"].isin(["101", "201"]), "visibility"] = seen
     model, mark = _fitted_model()[0], "rd_gk_deter_reads_estimate"
 
     def arm(table):
-        return rest_defense_gk_deterrent(actions, table, xt=make_fitted_xt(), ghost_gk_model=model, home_team_id=1)[0]
+        return rest_defense_gk_deterrent(actions, table, xt=make_fitted_xt(), ghost_gk_model=model, home_team_id="1")[0]
 
     plain, out = arm(frames), arm(marked)
     pd.testing.assert_frame_equal(plain.drop(columns=mark), out.drop(columns=mark))
@@ -311,7 +329,7 @@ def test_a_keeper_arm_with_no_value_has_no_mark():
     actions, frames = make_rest_defense_fixture()
     frames.loc[frames["is_goalkeeper"], ["vx", "vy"]] = np.nan
     arm, report = rest_defense_gk_deterrent(
-        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id=1
+        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id="1"
     )
     assert report.n_frames_scored == len(arm) > 0
     assert arm[["rd_gk_deter_threat", "rd_gk_deter_space", "rd_gk_deter_reads_estimate"]].isna().all(axis=None)
@@ -325,6 +343,6 @@ def test_a_keeper_arm_with_no_sample_has_the_column_of_the_mark():
     frames.loc[frames["is_ball"], "x"] = 1.0
     frames.loc[frames["is_ball"] & (frames["frame_id"] == 102), "x"] = 104.0  # no team is in the half that it attacks
     arm, _ = rest_defense_gk_deterrent(
-        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id=1
+        actions, frames, xt=make_fitted_xt(), ghost_gk_model=_fitted_model()[0], home_team_id="1"
     )
     assert "rd_gk_deter_reads_estimate" in arm.columns

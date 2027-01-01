@@ -152,7 +152,7 @@ def test_no_place_of_a_keeper_gives_no_value_and_no_mark(case):
         if case == "no row":
             return frames[~keepers].reset_index(drop=True)
         if case == "two":
-            return pd.concat([frames, frames[keepers].assign(player_id=lambda k: k["player_id"] + 900, y=30.0)])
+            return pd.concat([frames, frames[keepers].assign(player_id=lambda k: k["player_id"] + "b", y=30.0)])
         frames.loc[keepers, ["x", "y"]] = np.nan
         return frames
 

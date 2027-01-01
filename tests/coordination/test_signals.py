@@ -230,7 +230,7 @@ def test_late_substitute_handover_both_sides_of_max_stoppage(gap_s, n_segments):
     # last row): team 1's count dips 10 -> 9 for gap_s. Under max_stoppage_s (25 s) it is a handover (one segment);
     # over it, a real count change (three segments).
     f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec", substitution=(60.0, 3))
-    late = (f["player_id"] == 1 * 100 + 900 + 3).to_numpy(dtype=bool, na_value=False) & (
+    late = (f["player_id"] == str(1 * 100 + 900 + 3)).to_numpy(dtype=bool, na_value=False) & (
         f["time_seconds"] < 60.0 + gap_s
     ).to_numpy()
     assert late.sum() == round(gap_s * 10)  # fixture precondition (ADR-032): the incoming player is gap_s late
@@ -279,7 +279,7 @@ def test_detection_gap_split_both_sides(extra_missing, n_runs):
     hz = 10.0
     gap_steps = round(params.max_detection_gap_s * hz)
     f = make_coordination_match(seconds=120.0, hz=hz, provider="skillcorner")
-    pid, lo = 103, 600  # team 1, slot 3; the gap opens after frame 600 (t = 60 s)
+    pid, lo = "103", 600  # team 1, slot 3; the gap opens after frame 600 (t = 60 s)
     hidden = (
         (f["player_id"] == pid).to_numpy(dtype=bool, na_value=False)
         & (f["frame_id"] > lo).to_numpy()
@@ -505,7 +505,7 @@ def test_observed_fraction():
     assert abs(np.nanmean(cssk.periods[0].observed_fraction[ask]) - 0.7) < 2.0 / n
 
 
-def _undetected_stretch(t0: float, t1: float, pid: int = 103):
+def _undetected_stretch(t0: float, t1: float, pid: str = "103"):
     """A 120 s SkillCorner match where one outfield player stays on the pitch -- every row present, its best-estimate
     position extrapolated -- but is NOT detected (``visibility`` False) over ``(t0, t1)``."""
     f = make_coordination_match(seconds=120.0, hz=10.0, provider="skillcorner")
@@ -530,7 +530,7 @@ def test_team_signals_use_best_estimate_positions_on_a_detection_aware_provider(
     assert np.isfinite(ps.team_signal[(team, "centroid_x")][stretch]).all()  # the team sample survives
     assert len(ps.segments[team]) == 1  # ... with no split at the undetected stretch
     assert ps.observed_fraction[team][stretch] == pytest.approx(0.9)  # 9 of 10 outfield players detected
-    series = next(s for (_tm, p), s in ps.players.items() if same_id(p, 103))
+    series = next(s for (_tm, p), s in ps.players.items() if p == "103")
     assert len(series.runs) == 2  # the player's OWN series splits there (observed samples only)
 
 

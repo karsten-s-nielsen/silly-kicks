@@ -10,6 +10,7 @@ import pytest
 from restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
 
 from silly_kicks.restdefense import compute_rest_defense
+from silly_kicks.typed_ids import to_typed_ids
 
 _GOLDEN = Path(__file__).parent / "golden_rest_defense_layer2.parquet"
 
@@ -19,7 +20,7 @@ def test_rest_defense_byte_identical_to_pre_batch_golden():
     # default is now batch_size=64 (chunked + batched surf_a/gk_influence + threat legs); it must match.
     actions, frames = make_rest_defense_fixture()
     samples, _ = compute_rest_defense(actions, frames, xt=make_fitted_xt())
-    golden = pd.read_parquet(_GOLDEN)
+    golden = to_typed_ids(pd.read_parquet(_GOLDEN))  # the capture holds the number form of its day
     assert list(samples.columns) == [*golden.columns, "rd_gk_reads_estimate"]  # the mark came after the capture
     pd.testing.assert_frame_equal(
         samples[list(golden.columns)].reset_index(drop=True),

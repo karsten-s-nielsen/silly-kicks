@@ -51,7 +51,7 @@ class TestFinalizeOutput:
         df = _make_valid_spadl_df()
         df["game_id"] = df["game_id"].astype(float)
         result = _finalize_output(df)
-        assert result["game_id"].dtype == "int64"
+        assert result["game_id"].dtype == object and isinstance(result["game_id"].iloc[0], str)
 
     def test_original_event_id_is_object(self):
         df = _make_valid_spadl_df()
@@ -142,7 +142,7 @@ class TestFinalizeOutputExtraColumns:
         df["my_extra"] = ["a", "b", "c"]
         result = _finalize_output(df, extra_columns=["my_extra"])
         # Schema dtype still enforced even when extras are present.
-        assert result["game_id"].dtype == "int64"
+        assert result["game_id"].dtype == object and isinstance(result["game_id"].iloc[0], str)
 
 
 class TestValidateInputColumns:

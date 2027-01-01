@@ -155,3 +155,5 @@ bit-identity), ADR-096 (atomic interception dedup). Next cycle: native DAS reimp
 > finds the ball by the `is_ball` mask, never a `player_id` write). `player_id → category` is therefore
 > now UNBLOCKED; it was not taken in the DAS cycle (still Int64/object), but the sentinel obstruction
 > this ADR recorded no longer applies.
+
+**Amendment (2026-12-31, ADR-155).** The categories of `team_id` are texts. `player_id` is text in an `object` column, and it stays no category.

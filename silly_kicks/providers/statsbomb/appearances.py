@@ -39,7 +39,7 @@ when frames are available -- e.g. the exact frame an emergency keeper first appe
 ``Tactical Shift`` that names them in the events feed.
 
 Imports are deliberately confined to :mod:`silly_kicks.keeper_identity` (the port) +
-:mod:`silly_kicks.id_compat` (ADR-019 dtype-safe ids) + pandas/stdlib -- NOT
+:mod:`silly_kicks.typed_ids` + pandas/stdlib -- NOT
 :mod:`silly_kicks.tracking`.
 
 See NOTICE for the StatsBomb Public Data License (non-commercial).
@@ -52,11 +52,11 @@ from typing import Any
 
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.keeper_identity import (
     KeeperSegment,
     build_keeper_appearances_from_segments,
 )
+from silly_kicks.typed_ids import to_typed_id
 
 __all__ = ["extract_keeper_appearances"]
 
@@ -83,7 +83,7 @@ def _event_period(event: dict) -> int:
     return int(event.get("period", _DEFAULT_PERIOD))
 
 
-def _lineup_keeper_id(event: dict) -> object | None:
+def _lineup_keeper_id(event: dict) -> str | None:
     """The ``player.id`` of the ``Goalkeeper`` slot in an event's ``tactics.lineup``, or ``None``.
 
     Both ``Starting XI`` and ``Tactical Shift`` carry a full ``tactics.lineup`` whose ``Goalkeeper``
@@ -95,7 +95,7 @@ def _lineup_keeper_id(event: dict) -> object | None:
     lineup = event.get("tactics", {}).get("lineup", [])
     for entry in lineup:
         if entry.get("position", {}).get("name") == _GOALKEEPER_POSITION:
-            return entry.get("player", {}).get("id")
+            return to_typed_id(entry.get("player", {}).get("id"))
     return None
 
 
@@ -109,10 +109,8 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
     :func:`~silly_kicks.keeper_identity.validate_keeper_appearances` frame (columns in
     :data:`~silly_kicks.keeper_identity.KEEPER_APPEARANCE_COLUMNS` order) with keeper rows only.
 
-    Ids (``game_id`` passed by the caller; team / player ids read from the events) are consumed
-    AS-IS -- StatsBomb ids are ints, and the port's id columns are ``object``, so they are stored
-    un-coerced; the ``current keeper`` bookkeeping compares ids through :func:`id_compat.same_id`
-    (ADR-019), never raw ``==``. PURE -- ``events`` is never mutated.
+    Ids (``game_id`` passed by the caller; team / player ids read from the events) are given as text
+    (ADR-155). PURE -- ``events`` is never mutated.
 
     Examples
     --------
@@ -152,18 +150,17 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
     # segment opens with `to = (last_period, +inf)` ("still on at match end") and a later keeper sub
     # overwrites the outgoing segment's `to`.
     segments: list[dict[str, Any]] = []
-    #: canonical team_id -> the currently-open (mutable) segment dict for that team's keeper.
-    open_segment: dict[object, dict[str, Any]] = {}
-    #: canonical team_id -> the raw id of the team's CURRENT keeper (tracked forward from Starting XI).
-    current_keeper: dict[object, object] = {}
+    #: team_id -> the currently-open (mutable) segment dict for that team's keeper.
+    open_segment: dict[str, dict[str, Any]] = {}
+    #: team_id -> the id of the team's CURRENT keeper (tracked forward from Starting XI).
+    current_keeper: dict[str, str] = {}
 
     # 1) Starting XI -> a starter segment per team, opened at (period 1, 0.0).
     for event in events:
         if event.get("type", {}).get("name") != "Starting XI":
             continue
-        team_id = event.get("team", {}).get("id")
-        team_key = canonical_id(team_id)
-        if team_key is pd.NA or team_key in open_segment:
+        team_id = to_typed_id(event.get("team", {}).get("id"))
+        if team_id is None or team_id in open_segment:
             continue  # no team id, or this team already seeded (only the first Starting XI counts)
         keeper_id = _lineup_keeper_id(event)
         if keeper_id is None:
@@ -178,8 +175,8 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
             "source": "starting_xi",
         }
         segments.append(segment)
-        open_segment[team_key] = segment
-        current_keeper[team_key] = keeper_id
+        open_segment[team_id] = segment
+        current_keeper[team_id] = keeper_id
 
     # 2) Keeper-tenure events chronologically. `timestamp` is period-relative, so (period, seconds) IS
     #    chronological order; a keeper `Substitution`, a `Tactical Shift` naming a new keeper, and a
@@ -188,17 +185,15 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
     def _tenure_sort_key(event: dict) -> tuple[int, float]:
         return (_event_period(event), _timestamp_to_seconds(event.get("timestamp", "00:00:00.000")))
 
-    def _end_current(team_key: object, period: int, time: float) -> None:
+    def _end_current(team_id: str, period: int, time: float) -> None:
         """Close the team's open keeper segment at ``(period, time)`` (the keeper left the pitch)."""
-        seg = open_segment.pop(team_key, None)
+        seg = open_segment.pop(team_id, None)
         if seg is not None:
             seg["to_period"] = period
             seg["to_time"] = time
-        current_keeper.pop(team_key, None)
+        current_keeper.pop(team_id, None)
 
-    def _start_keeper(
-        team_id: object, team_key: object, keeper_id: object, period: int, time: float, source: str
-    ) -> None:
+    def _start_keeper(team_id: str, keeper_id: str, period: int, time: float, source: str) -> None:
         """Open a new keeper segment at ``(period, time)``, open to the last period until superseded."""
         segment: dict[str, Any] = {
             "team_id": team_id,
@@ -210,38 +205,36 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
             "source": source,
         }
         segments.append(segment)
-        open_segment[team_key] = segment
-        current_keeper[team_key] = keeper_id
+        open_segment[team_id] = segment
+        current_keeper[team_id] = keeper_id
 
     _tenure_types = {"Substitution", "Tactical Shift", "Player Off"}
     tenure_events = [e for e in events if e.get("type", {}).get("name") in _tenure_types]
     for event in sorted(tenure_events, key=_tenure_sort_key):
         etype = event.get("type", {}).get("name")
-        team_id = event.get("team", {}).get("id")
-        team_key = canonical_id(team_id)
-        if team_key is pd.NA:
+        team_id = to_typed_id(event.get("team", {}).get("id"))
+        if team_id is None:
             continue  # no team id -> not attributable
         period = _event_period(event)
         time = _timestamp_to_seconds(event.get("timestamp", "00:00:00.000"))
+        current, player_id = current_keeper.get(team_id), to_typed_id(event.get("player", {}).get("id"))
 
         if etype == "Substitution":
             # A KEEPER sub: the outgoing player IS the team's current keeper. Ends the tenure and (when a
             # replacement is named, as a formal sub always is) opens the replacement's there.
-            if team_key not in current_keeper or not same_id(
-                event.get("player", {}).get("id"), current_keeper[team_key]
-            ):
+            if current is None or player_id != current:
                 continue  # a non-keeper substitution, or a team with no tracked keeper
-            replacement_id = event.get("substitution", {}).get("replacement", {}).get("id")
-            _end_current(team_key, period, time)
+            replacement_id = to_typed_id(event.get("substitution", {}).get("replacement", {}).get("id"))
+            _end_current(team_id, period, time)
             if replacement_id is not None:
-                _start_keeper(team_id, team_key, replacement_id, period, time, "sub_events")
+                _start_keeper(team_id, replacement_id, period, time, "sub_events")
 
         elif etype == "Player Off":
             # A `Player Off` of the CURRENT keeper (a red card / injury with NO `Substitution`) ends the
             # tenure. No replacement is named on a Player Off, so none is fabricated -- the emergency
             # keeper is identified by a subsequent `Tactical Shift`, if the feed carries one.
-            if team_key in current_keeper and same_id(event.get("player", {}).get("id"), current_keeper[team_key]):
-                _end_current(team_key, period, time)
+            if current is not None and player_id == current:
+                _end_current(team_id, period, time)
 
         elif etype == "Tactical Shift":
             # A `Tactical Shift` carries a full tactics.lineup; its `Goalkeeper` slot names the team's
@@ -252,10 +245,10 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
             new_keeper = _lineup_keeper_id(event)
             if new_keeper is None:
                 continue  # lineup names no goalkeeper -> no keeper information, keep the current one
-            if team_key in current_keeper and same_id(new_keeper, current_keeper[team_key]):
+            if new_keeper == current:
                 continue  # keeper unchanged
-            _end_current(team_key, period, time)
-            _start_keeper(team_id, team_key, new_keeper, period, time, "emergency_keeper")
+            _end_current(team_id, period, time)
+            _start_keeper(team_id, new_keeper, period, time, "emergency_keeper")
 
     # 3) Hand the finished tenures to the shared per-period decomposition (spec §5.5, Part A). Each
     #    mutable segment dict (its `to_*` may have been overwritten by a later keeper sub in step 2)
@@ -273,4 +266,4 @@ def extract_keeper_appearances(events: list[dict], *, game_id: object) -> pd.Dat
         )
         for segment in segments
     ]
-    return build_keeper_appearances_from_segments(keeper_segments, periods, game_id=game_id)
+    return build_keeper_appearances_from_segments(keeper_segments, periods, game_id=to_typed_id(game_id))

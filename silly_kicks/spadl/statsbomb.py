@@ -2,10 +2,13 @@
 
 import warnings
 from collections import Counter
+from collections.abc import Iterable
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
+
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import _sb_coordinates as _sb_coords
 from . import config as spadlconfig
@@ -118,12 +121,12 @@ def _flatten_extra(events: pd.DataFrame) -> pd.DataFrame:
 
 def convert_to_actions(
     events: pd.DataFrame,
-    home_team_id: int,
+    home_team_id: int | str,
     xy_fidelity_version: int | None = None,
     shot_fidelity_version: int | None = None,
     *,
     preserve_native: list[str] | None = None,
-    goalkeeper_ids: set[int] | None = None,
+    goalkeeper_ids: Iterable[int | str] | None = None,
 ) -> tuple[pd.DataFrame, ConversionReport]:
     """
     Convert StatsBomb events to SPADL actions.
@@ -132,7 +135,7 @@ def convert_to_actions(
     ----------
     events : pd.DataFrame
         DataFrame containing StatsBomb events from a single game.
-    home_team_id : int
+    home_team_id : int or str
         ID of the home team in the corresponding game.
     xy_fidelity_version : int, optional
         Whether low or high fidelity coordinates are used in the event data.
@@ -148,7 +151,7 @@ def convert_to_actions(
         StatsBomb's possession-sequence metadata). Each field must be present
         on the input ``events`` DataFrame and must not overlap with the SPADL
         schema. Synthetic actions inserted by ``_add_dribbles`` get NaN.
-    goalkeeper_ids : set[int] or None, default ``None``
+    goalkeeper_ids : iterable of int or str, or None, default ``None``
         Accepted for cross-provider API symmetry with the
         ``sportec`` / ``metrica`` converters (silly-kicks 1.10.0+); has
         no effect on StatsBomb output because StatsBomb's source events
@@ -241,8 +244,7 @@ def convert_to_actions(
         if shot_fidelity_version not in (1, 2):
             raise ValueError("shot_fidelity_version must be 1 or 2")
 
-    events = events.copy()
-    events = _insert_interception_passes(events)
+    events = _insert_interception_passes(to_typed_ids(events))
     events["extra"] = events["extra"].fillna({})
     events = _flatten_extra(events)
 
@@ -476,11 +478,9 @@ def _cross_blocked_flag(events: pd.DataFrame) -> "pd.arrays.BooleanArray":
     found a single same-team block -- a labelled offensive block -- and ZERO opposing blocks flagged
     offensive, so this guard is a no-op on real data but pins the intent.
     """
-    from silly_kicks.id_compat import same_id
-
     applicable = _open_play_cross_mask(events)
     # uuid -> (type_name, team_id, is_offensive_block) over the full events. event_id is a genuine
-    # string uuid; team_id is numeric -> compared via same_id, never stringified (ADR-019 dict-key trap).
+    # string uuid; team_id is text (ADR-155).
     lookup = {
         eid: (tname, tid, bool(off) if pd.notna(off) else False)
         for eid, tname, tid, off in zip(
@@ -502,7 +502,7 @@ def _cross_blocked_flag(events: pd.DataFrame) -> "pd.arrays.BooleanArray":
             if info is None:
                 continue
             rtype, rteam, r_offensive = info
-            if rtype == "Block" and not r_offensive and pd.notna(rteam) and not same_id(my_team, rteam):
+            if rtype == "Block" and not r_offensive and pd.notna(rteam) and my_team != rteam:
                 blocked[i] = True
                 break
     return _blocked_flag(len(events), applicable=applicable, blocked=blocked)

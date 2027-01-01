@@ -7,8 +7,7 @@ that SEMANTICS (count players goal-side of the ball) but takes its orientation f
 1-D-along-the-attacking-axis count ``compute_packing_metrics`` uses, and it inherits the documented
 far-touchline caveat (a wide player inside the x-band is counted).
 
-Ids are compared via ``id_compat.ids_match`` (ADR-019), never raw ``==``; a ball row carries NA
-``team_id`` and is excluded for free. The batched form builds the frame grouping ONCE with
+A ball row carries NA ``team_id`` and is excluded for free. The batched form builds the frame grouping ONCE with
 ``group_rows`` (ADR-068) and is scale-guarded (ADR-073).
 """
 
@@ -20,7 +19,6 @@ from pandas.api.typing import NAType
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
-from silly_kicks.id_compat import ids_match
 
 from ._columns import RD_FRAME_KEYS
 
@@ -49,7 +47,7 @@ def count_goalside(
     or a ball with no ``x``, makes the count ``pd.NA``, never the count of the other rows (ADR-143 point 7). A NaN
     ``goal_x`` also makes it ``pd.NA``.
     """
-    own = frame_rows[ids_match(frame_rows["team_id"], team_id)]  # NA-team ball rows excluded (ADR-058)
+    own = frame_rows[frame_rows["team_id"] == team_id]  # NA-team ball rows excluded (ADR-058)
     if not include_gk and "is_goalkeeper" in own.columns:
         own = own.loc[~bool_flag(own["is_goalkeeper"])]
     xs = own["x"].to_numpy(dtype=float)

@@ -46,11 +46,11 @@ def _frames_two_defenders():
     # keeper (100) + two defending outfielders (101 near, 102 far) + one opponent (200) + ball.
     return pd.DataFrame(
         {
-            "game_id": [1, 1, 1, 1, 1],
+            "game_id": ["1", "1", "1", "1", "1"],
             "period_id": [1, 1, 1, 1, 1],
             "frame_id": [10, 10, 10, 10, 10],
-            "team_id": [1, 1, 1, 2, None],
-            "player_id": [100, 101, 102, 200, None],
+            "team_id": ["1", "1", "1", "2", None],
+            "player_id": ["100", "101", "102", "200", None],
             "is_ball": [False, False, False, False, True],
             "is_goalkeeper": [True, False, False, False, False],
             "x": [4.0, 20.0, 60.0, 50.0, 40.0],
@@ -63,10 +63,10 @@ def _targets_one_frame():
     # keeper displaced by (imp - actual) = (-4, +4).
     return pd.DataFrame(
         {
-            "game_id": [1],
+            "game_id": ["1"],
             "period_id": [1],
             "frame_id": [10],
-            "defending_team_id": [1],
+            "defending_team_id": ["1"],
             "actual_x": [4.0],
             "actual_y": [30.0],
             "imp_x": [0.0],
@@ -78,9 +78,9 @@ def _targets_one_frame():
 def _moved_defenders(control, frames):
     """player_ids of DEFENDING (team-1) outfielders whose (x,y) changed vs `frames`."""
     orig = frames.set_index("player_id")[["x", "y"]]
-    d = control[(control["team_id"] == 1) & ~control["is_goalkeeper"].astype(bool)]
+    d = control[(control["team_id"] == "1") & ~control["is_goalkeeper"].astype(bool)]
     return {
-        int(pid)
+        pid
         for pid in d["player_id"]
         if (d[d["player_id"] == pid]["x"].iloc[0], d[d["player_id"] == pid]["y"].iloc[0])
         != (orig.loc[pid, "x"], orig.loc[pid, "y"])
@@ -96,14 +96,14 @@ def test_paired_vector_controls_move_ONE_player_each_by_the_keeper_vector():
     assert set(controls) == {"nearest", "placebo_0", "placebo_1"}
 
     near = controls["nearest"]
-    assert float(near[near["player_id"] == 101]["x"].iloc[0]) == 16.0  # 20 - 4 (nearest defender moved)
-    assert float(near[near["player_id"] == 101]["y"].iloc[0]) == 44.0  # 40 + 4
-    assert _moved_defenders(near, frames) == {101}  # ONLY the nearest, not 102
-    assert float(near[near["player_id"] == 100]["x"].iloc[0]) == 4.0  # keeper untouched
-    assert float(near[near["player_id"] == 200]["x"].iloc[0]) == 50.0  # opponent untouched
+    assert float(near[near["player_id"] == "101"]["x"].iloc[0]) == 16.0  # 20 - 4 (nearest defender moved)
+    assert float(near[near["player_id"] == "101"]["y"].iloc[0]) == 44.0  # 40 + 4
+    assert _moved_defenders(near, frames) == {"101"}  # ONLY the nearest, not 102
+    assert float(near[near["player_id"] == "100"]["x"].iloc[0]) == 4.0  # keeper untouched
+    assert float(near[near["player_id"] == "200"]["x"].iloc[0]) == 50.0  # opponent untouched
 
     for k in (0, 1):
         assert len(_moved_defenders(controls[f"placebo_{k}"], frames)) == 1  # exactly ONE outfielder
 
     # PURE -- `frames` never mutated.
-    assert float(frames[frames["player_id"] == 101]["x"].iloc[0]) == 20.0
+    assert float(frames[frames["player_id"] == "101"]["x"].iloc[0]) == 20.0

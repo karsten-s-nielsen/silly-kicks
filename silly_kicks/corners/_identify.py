@@ -112,7 +112,7 @@ def identify_corners(
     missing = [c for c in _REQUIRED if c not in actions.columns]
     if missing:
         raise KeyError(f"identify_corners: actions is missing required column(s) {missing}.")
-    require_typed_ids("identify_corners", actions, gi, possessions)
+    actions, gi, possessions = require_typed_ids("identify_corners", actions, gi, possessions)
 
     # SkillCorner's own corner rows; DFL actions carry the mark too, and it changes nothing for them (ADR-147)
     own_rows = provider == "skillcorner" and "time_source" in actions.columns

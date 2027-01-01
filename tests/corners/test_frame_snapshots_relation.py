@@ -89,7 +89,7 @@ def test_the_frames_hold_text_ids(dtype):
     if dtype in ("text", "category"):
         snapshots = FrameSnapshots(frames.assign(team_id=ids.astype(object if dtype == "text" else dtype)))
         _same(snapshots.nearest(1, 1.5, "7"), _scan(frames, 1, 1.5, "7"))
-        with pytest.raises(TypeError, match=r"team_id is not text.* silly_kicks\.typed_ids\.to_typed_ids"):
+        with pytest.raises(TypeError, match=r"team_id is not text.* silly_kicks\.typed_ids\.to_typed_id first"):
             snapshots.nearest(1, 1.5, 7)
     else:
         with pytest.raises(TypeError, match="team_id is not in the one text form"):

@@ -76,7 +76,7 @@ class FrameSnapshots:
     """
 
     def __init__(self, frames: pd.DataFrame) -> None:
-        require_typed_ids("FrameSnapshots", frames)
+        frames = require_typed_ids("FrameSnapshots", frames)
         ball = _flag(frames["is_ball"]).to_numpy() if "is_ball" in frames.columns else np.zeros(len(frames), dtype=bool)
         rows = np.flatnonzero(~ball)
         period, self._time = np.full(len(frames), np.nan), np.full(len(frames), np.nan)
@@ -331,7 +331,7 @@ def compute_corner_run_encoding(
         from silly_kicks.corners import compute_corner_run_encoding
         encoding = compute_corner_run_encoding(windowed_corners, frames, model=run_zone_model)
     """
-    require_typed_ids("compute_corner_run_encoding", corners, frames)
+    corners, frames = require_typed_ids("compute_corner_run_encoding", corners, frames)
     run_cols = model.run_column_names()
     cols = [*CORNER_KEYS, *CORNER_ENCODING_MARKS, *run_cols]
     if corners.empty:

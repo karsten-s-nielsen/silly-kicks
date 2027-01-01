@@ -21,6 +21,7 @@ from silly_kicks.spadl._sb_coordinates import sb_xy_to_spadl
 from silly_kicks.spadl.statsbomb import convert_to_actions
 from silly_kicks.tracking import add_visible_area_coverage, link_actions_to_frames
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
+from silly_kicks.typed_ids import require_typed_ids
 from tests._sb_raw import flatten_events
 from tests._typed_matches import tables as typed_tables
 
@@ -82,7 +83,7 @@ def _one_moment(first, second, *, marks="its"):
 
 
 def test_each_record_gives_the_sides_the_places_and_the_marks_of_its_players():
-    frames = to_frames(_tables())
+    frames = require_typed_ids("to_frames", to_frames(_tables()))
     for event, record in zip(_file("events"), _file("frames"), strict=True):
         shown, own, players = record["freeze_frame"], str(event["team"]["id"]), _players(frames, event)
         other = _AWAY if own == _HOME else _HOME
@@ -219,7 +220,7 @@ def test_each_shot_gives_a_frame_of_its_own_freeze_frame(stated, shift):
     match = _file("metadata") | {"match_id": 7298, "metadata": stated}
     match["home_team"]["home_team_id"], match["away_team"]["away_team_id"] = 746, 971
     tables = map_match(match, events, None, None).tables
-    frames, fine = to_shot_frames(tables), 2 if stated or shift else 1
+    frames, fine = require_typed_ids("to_shot_frames", to_shot_frames(tables)), 2 if stated or shift else 1
     assert frames["original_event_id"].nunique() == len(shots) == 34
     assert not frames["is_actor"].any()  # the list of a shot does not hold the shooter
     for event in shots:

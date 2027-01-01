@@ -14,7 +14,7 @@ from tests.territorial_defense._fixtures import make_e2e_fixture, make_fitted_xt
 
 
 def _option_set(actions: pd.DataFrame, frames: pd.DataFrame, **kwargs) -> object:
-    return ReconstructedOptionSet(actions, frames, xpass=None, params=GkDecisionParams(), keeper_ids=[99], **kwargs)
+    return ReconstructedOptionSet(actions, frames, xpass=None, params=GkDecisionParams(), keeper_ids=["99"], **kwargs)
 
 
 def _territorial(actions: pd.DataFrame, frames: pd.DataFrame, **kwargs) -> object:

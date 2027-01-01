@@ -91,7 +91,7 @@ def _match(provider: str = "skillcorner", seconds: float = 300.0, **kw) -> pd.Da
 def _undetect(f: pd.DataFrame, pids, lo: float = -np.inf, hi: float = np.inf) -> pd.DataFrame:
     f = f.copy()
     t = f["time_seconds"].to_numpy(dtype=np.float64)
-    rows = f["player_id"].isin(list(pids)).fillna(False).to_numpy(dtype=bool) & (t >= lo) & (t < hi)
+    rows = f["player_id"].isin([str(p) for p in pids]).to_numpy(dtype=bool) & (t >= lo) & (t < hi)
     vis = f["visibility"].astype(object).to_numpy(copy=True)
     vis[rows] = False
     f["visibility"] = vis

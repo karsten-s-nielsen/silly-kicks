@@ -17,6 +17,7 @@ from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._series import compute_coordination_series
 from silly_kicks.coordination._signals import build_coordination_signals
 from silly_kicks.coordination._windows import period_windows
+from silly_kicks.typed_ids import to_typed_ids
 from tests.coordination._fixtures import make_coordination_match
 from tests.invariants._no_time import actions, places
 
@@ -134,10 +135,11 @@ def test_a_reader_of_the_prepared_signals_leaves_the_open_parts_out(read):
         seconds=120.0, hz=5.0, provider="sportec", phase_offset_deg=40.0, n_outfield=6, with_gk=False
     )
     params = dataclasses.replace(_FAST, max_stoppage_s=5.0)
+    windows = period_windows(frames)
 
     def rows(table) -> tuple[set[tuple[Any, ...]], Any]:
         signals = build_coordination_signals(
-            frames, windows=period_windows(frames), params=params, actions=table, stoppage_evidence="events"
+            frames, windows=windows, params=params, actions=to_typed_ids(table), stoppage_evidence="events"
         )
         out = read(signals).drop(columns="segment_id", errors="ignore").astype(object)
         return {tuple(None if pd.isna(v) else v for v in row) for row in out.itertuples(index=False)}, signals

@@ -127,7 +127,7 @@ def test_a_defender_with_no_position_leaves_the_nearest_unknown():
     target = (5.0, 34.0)
     assert nearest_defender_pos(frame, target, defending_team_id=DEFENDING_TEAM_ID) >= 0
     blank = frame.copy()
-    blank.loc[blank["player_id"] == 105, "x"] = np.nan
+    blank.loc[blank["player_id"] == "105", "x"] = np.nan
     assert nearest_defender_pos(blank, target, defending_team_id=DEFENDING_TEAM_ID) == -1
     val, removed = arm_b_threat_suppressed(
         blank,
@@ -143,7 +143,7 @@ def test_a_defender_with_no_position_leaves_the_nearest_unknown():
     )
     # an attacker with no position: the nearest defender is known, the threat (so the delta) is NaN
     att_blank = frame.copy()
-    att_blank.loc[att_blank["player_id"] == 203, "x"] = np.nan
+    att_blank.loc[att_blank["player_id"] == "203", "x"] = np.nan
     val, removed = arm_b_threat_suppressed(
         att_blank,
         target_xy=target,

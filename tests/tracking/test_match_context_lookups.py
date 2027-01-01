@@ -176,7 +176,7 @@ def test_causal_opportunities_pass_the_spell_period(monkeypatch):
     monkeypatch.setattr(_ghost_gk, "_build_score_lookup", score_builder)
     f = frames({10.0: 5, 10.2: 5}, {10.0: WIDE, 10.2: WIDE}, period=2)
     a = simple_actions([("cross", 10.1)]).assign(period_id=2)
-    build_opportunities(f, a, home_team_id=5, model_metadata=META)
+    build_opportunities(f, a, home_team_id="5", model_metadata=META)
     _assert_period_arrived(calls, 2, {"score"})
 
 

@@ -18,10 +18,9 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._missing import missing_rows
 
-# Public seams only (compute_threat_pc computes the surface DIRECTLY, never via PitchControlCache;
-# id_compat is the repo-wide dtype-safe id seam, ADR-019).
-from silly_kicks.id_compat import canonical_id, ids_match
+# Public seams only (compute_threat_pc computes the surface DIRECTLY, never via PitchControlCache).
 from silly_kicks.tracking import compute_threat_pc, get_das, pressure_on_target
+from silly_kicks.typed_ids import require_typed_ids
 
 
 @runtime_checkable
@@ -89,6 +88,7 @@ class ThreatObjective:
 
             conceded = ThreatObjective(xt=xt, goal_map=goal_map, attacking_team_id=opp).score(frame)
         """
+        frame = require_typed_ids("ThreatObjective.score", frame, attacking_team_id=self._attacking_team_id)
         return float(
             compute_threat_pc(
                 frame,
@@ -117,7 +117,7 @@ def _nearest_to_ball_player_id(frame: pd.DataFrame):
     bx = float(ball.iloc[0]["x"])
     by = float(ball.iloc[0]["y"])
     d2 = (players["x"].astype(float) - bx) ** 2 + (players["y"].astype(float) - by) ** 2
-    return players.loc[d2.idxmin(), "player_id"]
+    return players["player_id"].iloc[int(d2.to_numpy().argmin())]  # by place: a row label can stand two times
 
 
 class PressureObjective:
@@ -152,6 +152,7 @@ class PressureObjective:
 
             score = PressureObjective(method="bekkers_pi").score(frame)  # negative of the carrier's pressure
         """
+        frame = require_typed_ids("PressureObjective.score", frame)
         pid = _nearest_to_ball_player_id(frame)
         if pid is None:
             return float("nan")
@@ -190,6 +191,7 @@ class DasObjective:
 
             conceded = DasObjective().score(frame)  # attacking team's DAS scalar
         """
+        frame = require_typed_ids("DasObjective.score", frame)
         # Explicit kwargs (not **kw): keeps get_das's typed signature checkable. When no carrier
         # column is configured, OMIT player_in_possession_col so get_das uses its default resolution.
         if self._ppc is not None:
@@ -235,7 +237,7 @@ class WeightedSum:
 
 
 def _non_ball_player_ids(frame, *, agents: Collection | None) -> list:
-    """Non-ball player ids in *frame*, optionally restricted to *agents* (canonical match).
+    """Non-ball player ids in *frame*, optionally restricted to *agents*.
 
     Returns ``[]`` for ``None`` / an empty / column-less frame, so the caller degrades to the
     whole-value clip rather than fabricating a decomposition.
@@ -245,8 +247,7 @@ def _non_ball_player_ids(frame, *, agents: Collection | None) -> list:
     players = frame[~_flag(frame["is_ball"])] if "is_ball" in frame.columns else frame
     ids = list(players["player_id"].dropna())
     if agents is not None:
-        wanted = {canonical_id(a) for a in agents}
-        ids = [pid for pid in ids if canonical_id(pid) in wanted]
+        ids = [pid for pid in ids if pid in set(agents)]
     return ids
 
 
@@ -286,6 +287,7 @@ class CappedContribution:
         self._obj = objective
         self._cap = float(cap)
         self._agents = None if agents is None else list(agents)
+        require_typed_ids("CappedContribution", agents=self._agents)
 
     def _clip(self, v: float) -> float:
         return float(min(max(v, -self._cap), self._cap))
@@ -304,6 +306,6 @@ class CappedContribution:
         agents = _non_ball_player_ids(frame, agents=self._agents)
         if not agents:
             return self._clip(total)
-        marginals = [total - float(self._obj.score(frame[~ids_match(frame["player_id"], pid)])) for pid in agents]
+        marginals = [total - float(self._obj.score(frame[frame["player_id"] != pid])) for pid in agents]
         residual = total - sum(marginals)
         return float(residual + sum(self._clip(m) for m in marginals))

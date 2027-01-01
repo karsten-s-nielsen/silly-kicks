@@ -51,7 +51,7 @@ def compute_corner_chance_quality(
         from silly_kicks.corners import compute_corner_chance_quality
         quality = compute_corner_chance_quality(windowed_corners, actions, xg_column="xg")
     """
-    require_typed_ids("compute_corner_chance_quality", corners, actions)
+    corners, actions = require_typed_ids("compute_corner_chance_quality", corners, actions)
     if xg_column is not None and xg_column not in actions.columns:
         raise KeyError(
             f"xg_column {xg_column!r} is not in actions. Inject an xG column (the provider's own, or "
@@ -104,7 +104,7 @@ def aggregate_chance_quality_by_feature(features: pd.DataFrame, chance_quality: 
 
         by_feature = aggregate_chance_quality_by_feature(routine_features, chance_quality)
     """
-    require_typed_ids("aggregate_chance_quality_by_feature", features, chance_quality)
+    features, chance_quality = require_typed_ids("aggregate_chance_quality_by_feature", features, chance_quality)
     feat_cols = [c for c in features.columns if c.startswith("routine_feat_")]
     joined = features.merge(chance_quality, on=CORNER_KEYS, how="inner")
     metrics = [CC_N_SHOTS, CC_N_GOALS, CC_SUM_XG]

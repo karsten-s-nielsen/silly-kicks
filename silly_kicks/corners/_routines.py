@@ -230,7 +230,7 @@ def cluster_corner_routines(features: pd.DataFrame, *, params: RoutineParams = _
     """
     from scipy.cluster.hierarchy import fcluster, linkage
 
-    require_typed_ids("cluster_corner_routines", features)
+    features = require_typed_ids("cluster_corner_routines", features)
     feat_cols = [c for c in features.columns if c.startswith("routine_feat_")]
     out = features[CORNER_KEYS].copy()
     coeffs = features[feat_cols].to_numpy(dtype=np.float64)
@@ -261,7 +261,7 @@ def compute_corner_routine_features(encoding: pd.DataFrame, *, model: CornerRout
 
         features = compute_corner_routine_features(encoding, model=routine_model)
     """
-    require_typed_ids("compute_corner_routine_features", encoding)
+    encoding = require_typed_ids("compute_corner_routine_features", encoding)
     feat_cols = _routine_feature_names(model)
     run_cols = [c for c in encoding.columns if c.startswith("run_")]
     out = encoding[CORNER_KEYS].copy()

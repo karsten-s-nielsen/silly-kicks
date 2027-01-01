@@ -68,7 +68,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import ids_match
+from silly_kicks.typed_ids import to_typed_id, to_typed_ids
 
 from ..tracking import direction
 from . import config as spadlconfig
@@ -263,6 +263,7 @@ def convert_to_actions(
     """
     _validate_input_columns(events, EXPECTED_INPUT_COLUMNS, provider="Metrica")
     _validate_preserve_native(events, preserve_native, provider="Metrica", schema=KLOPPY_SPADL_COLUMNS)
+    events = events.assign(player=to_typed_ids(events[["player"]].add_suffix("_id"))["player_id"])
 
     event_type_counts = Counter(events["type"])
 
@@ -387,7 +388,7 @@ def _apply_card_pairs(actions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFra
         period, time = foul_period[pos], foul_time[pos]
         candidates = cards[
             (card_period == period)
-            & ids_match(cards["player"], foul_row["player_id"]).to_numpy()  # a missing player pairs with none
+            & (cards["player"] == foul_row["player_id"]).to_numpy()  # a missing player pairs with none
             & (card_time >= time)
             & (card_time <= time + 3.0)
         ]
@@ -431,8 +432,8 @@ def _build_raw_actions(
     # markers; this is the only mechanism that surfaces GK actions.
     is_gk_player = np.zeros(n, dtype=bool)
     if goalkeeper_ids:
-        gk_str_set = {str(g) for g in goalkeeper_ids}
-        is_gk_player = rows["player"].astype(str).isin(gk_str_set).to_numpy()
+        keepers = set(map(to_typed_id, goalkeeper_ids)) - {None}
+        is_gk_player = rows["player"].isin(keepers).to_numpy()
 
     # A header: the subtype is HEAD or starts with it (HEAD-CLEARANCE, HEAD-ON TARGET-GOAL)
     is_header = np.isin(typ, ("PASS", "BALL LOST", "SHOT")) & np.array([s.startswith("HEAD") for s in sub_raw])
@@ -529,6 +530,7 @@ def _build_raw_actions(
     # → upgrade SHOT to shot_freekick AND drop the SET PIECE row.
     drop_mask = np.zeros(n, dtype=bool)
     if is_sp_freekick.any() and is_shot.any():
+        same_player = (rows["player"] == rows["player"].shift(-1)).to_numpy()  # a missing player is nobody
         for i in np.where(is_sp_freekick)[0]:
             if i + 1 >= n:
                 continue
@@ -537,7 +539,7 @@ def _build_raw_actions(
             if (
                 typ[i + 1] == "SHOT"
                 and next_row["period"] == cur_row["period"]
-                and next_row["player"] == cur_row["player"]
+                and same_player[i]
                 and (next_row["start_time_s"] - cur_row["start_time_s"]) <= 5.0
             ):
                 type_ids[i + 1] = spadlconfig.actiontype_id["shot_freekick"]

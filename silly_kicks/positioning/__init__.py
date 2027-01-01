@@ -9,7 +9,7 @@ Two layers on one engine:
 2. A measured metric -- :func:`compute_positioning_gap` scores, per defensive frame,
    ``positioning_gap = threat(actual shape) - threat(reachable optimum) >= 0``.
 
-Hexagonal: imports ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.id_compat`` /
+Hexagonal: imports ``silly_kicks.tracking`` PUBLIC seams + ``silly_kicks.typed_ids`` /
 ``silly_kicks.reflection`` ONLY -- never a ``tracking._*`` private. ``xt`` is INJECTED.
 Nothing imports ``positioning``.
 

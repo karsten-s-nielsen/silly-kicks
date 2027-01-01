@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.tracking import link_actions_to_frames, snapshot_to_tracking_frames
+from silly_kicks.typed_ids import to_typed_ids
 
 FIXTURE_VERSION = "sb360-fixture-3"
 
@@ -343,60 +344,6 @@ def _cast_ids(df: pd.DataFrame, id_dtype: str) -> pd.DataFrame:
     return out
 
 
-@functools.cache
-def frame_id_dtype(id_dtype: str) -> str:
-    """What the REAL producer makes of a frame's id columns, for a given action id dtype.
-
-    DERIVED by asking ``snapshot_to_tracking_frames``, never hardcoded -- because the answer
-    is **pandas-version-dependent** and a hardcoded table passes on one interpreter and fails
-    on the other. Measured:
-
-    ==========  ================  ================
-    input       pandas 2.3.3      pandas 3.0.3
-    ==========  ================  ================
-    ``int64``   ``float64``       ``float64``
-    ``Int64``   ``Int64``         ``Float64``
-    ``object``  ``object``        ``object``
-    ==========  ================  ================
-
-    A frame set carries a ball row whose ids are NA, so the producer's concat must widen; what
-    it widens a NULLABLE integer to changed in pandas 3 (the ``FutureWarning`` that call emits
-    about concat with all-NA entries, materialised). An earlier draft hardcoded the pandas-2
-    row and failed the full suite on ``.venv312`` with ``assert 'Float64' == 'Int64'``.
-
-    The invariant that matters is that BOTH legs land on the same dtype, so both ask here.
-    """
-    probe_actions = pd.DataFrame(
-        {
-            "action_id": [0],
-            "game_id": [_GAME_ID],
-            "period_id": [_PERIOD],
-            "time_seconds": [0.0],
-            "start_x": [52.5],
-            "start_y": [34.0],
-        }
-    )
-    probe_snapshots = _cast_ids(
-        pd.DataFrame(
-            {
-                "action_id": [0],
-                "team_id": [HOME_TEAM_ID],
-                "player_id": [10],
-                "is_goalkeeper": [False],
-                "x": [50.0],
-                "y": [30.0],
-            }
-        ),
-        id_dtype,
-    )
-    probe_frames, _ = snapshot_to_tracking_frames(probe_snapshots, probe_actions)
-    return str(probe_frames["player_id"].dtype)
-
-
-def _cast_frame_ids(df: pd.DataFrame, id_dtype: str) -> pd.DataFrame:
-    return _cast_ids(df, frame_id_dtype(id_dtype))
-
-
 def build_leg_a(*, roster: str = "full", id_dtype: str = "int64", variant: str | None = None):
     """Freeze-frame leg: one synthetic frame per action, via the real producer."""
     # Cast BEFORE the producer sees it, not after. Casting only on the way out means the
@@ -518,14 +465,14 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64", variant: str |
             )
             frame_id += 1
 
-    frames = _cast_frame_ids(pd.DataFrame(rows), id_dtype)
+    frames = to_typed_ids(pd.DataFrame(rows))  # the producer of Leg A gives text ids (ADR-155)
 
     # F1b (ADR-106): Leg A goes through `snapshot_to_tracking_frames`, whose coordinate STORAGE is
     # float32. Leg B is hand-assembled (float64), so mirror that dtype here -- else a POSITION-only
     # metric (nearest_defender_distance, defensive_line_x) would observe 'differs' purely on the
     # float32-vs-float64 storage rounding (~1e-5 m), confounding the VELOCITY signal this audit exists
     # to isolate. team_id dtype is deliberately NOT matched: id_compat is value-neutral across category
-    # vs Int64 (proven by the ADR-019 category-axis gate), so it cannot move a feature value.
+    # vs object (proven by the ADR-019 category-axis gate), so it cannot move a feature value.
     for _c in ("x", "y", "z", "vx", "vy", "speed", "x_smoothed", "y_smoothed"):
         if _c in frames.columns:
             frames[_c] = frames[_c].astype("float32")

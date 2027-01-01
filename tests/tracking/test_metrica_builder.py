@@ -78,6 +78,11 @@ def test_rescale_0_1_to_spadl_no_flip():
     assert fw.x == pytest.approx(0.40 * 105.0) and fw.y == pytest.approx(0.55 * 68.0)
 
 
+def test_a_number_in_the_roster_becomes_text():
+    frames, _ = mt.convert_to_frames(_bronze(), jersey_to_player_id={"Home": {"1": 1, "9": 9.0}})
+    assert set(frames["player_id"].dropna()) == {"1", "9", "Away_2", "Away_9"}
+
+
 def test_ball_z_is_nan():
     frames, _ = mt.convert_to_frames(_bronze(), jersey_to_player_id=_roster(), output_convention="absolute_frame")
     assert np.isnan(frames[frames.is_ball].iloc[0].z)

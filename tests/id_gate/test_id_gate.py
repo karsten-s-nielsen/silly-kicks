@@ -31,7 +31,7 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 58
+STILL_RED_CEILING = 47
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
 NOT_YET_CEILING = 139
@@ -356,11 +356,16 @@ def test_rule_3_catches_a_stale_entry_a_stale_name_and_a_raised_ceiling() -> Non
 STRICT = [e.key for e in RUNS if P.is_strict(e.key)]
 
 
+def _refuses_nothing(_where, *tables, **_ids):
+    """The check without its refusal: the tables come back."""
+    return tables[0] if len(tables) == 1 else tables
+
+
 @pytest.mark.parametrize("key", STRICT)
 def test_the_gate_sees_a_strict_function_that_lost_its_check(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
     refused = {v for v, o in V.run_entry(BY_KEY[key], only=REFUSED).cases.items() if by_contract(key, v, o)}
     for module in {e.module for e in POPULATION.entries if P.is_strict(e.key)}:  # one can call another with a check
-        monkeypatch.setattr(importlib.import_module(module), "require_typed_ids", lambda *_, **__: None, raising=False)
+        monkeypatch.setattr(importlib.import_module(module), "require_typed_ids", _refuses_nothing, raising=False)
     cases = V.run_entry(BY_KEY[key], only=REFUSED).cases
     assert refused == set(cases) and len(case_violations(key, cases, {})) == len(refused) > 0, cases
 

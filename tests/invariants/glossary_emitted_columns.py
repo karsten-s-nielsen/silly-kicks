@@ -365,8 +365,8 @@ def _gk_decision_columns() -> set[str]:
             game_id="1",
             period_id=1,
             decision_id="p1",
-            possessor_id=99,
-            team_id=10,
+            possessor_id="99",
+            team_id="10",
             target_player_id=target_player_id,
             target_x=target_x,
             target_y=target_y,
@@ -377,12 +377,12 @@ def _gk_decision_columns() -> set[str]:
 
     parsed = pd.DataFrame(
         [
-            _opt(11, -20.0, 5.0, False, 0.98, 1.0),
-            _opt(12, -6.0, -21.0, True, 0.66, 8.0),
-            _opt(13, -40.0, -12.0, False, 0.99, 1.0),
+            _opt("11", -20.0, 5.0, False, 0.98, 1.0),
+            _opt("12", -6.0, -21.0, True, 0.66, 8.0),
+            _opt("13", -40.0, -12.0, False, 0.99, 1.0),
         ]
     )
-    samples, _ = compute_gk_decision_value(SkillCornerGIOptionSet(parsed, keeper_ids=[99]))
+    samples, _ = compute_gk_decision_value(SkillCornerGIOptionSet(parsed, keeper_ids=["99"]))
     return {*GK_DECISION_METRIC_COLUMNS, "gk_reads_estimate"} & set(samples.columns)
 
 
@@ -504,6 +504,7 @@ def _positioning_columns() -> set[str]:
     import numpy as np
 
     from silly_kicks.positioning import POSITIONING_METRIC_COLUMNS, PositioningParams, SAParams, compute_positioning_gap
+    from silly_kicks.typed_ids import to_typed_ids
     from silly_kicks.xthreat import ExpectedThreat
     from tests.tracking._gk_test_helpers import _make_two_team_frame
 
@@ -525,7 +526,7 @@ def _positioning_columns() -> set[str]:
     frame["speed_source"] = "derived"
     frame["speed"] = np.hypot(frame["vx"].astype(float), frame["vy"].astype(float))
     params = PositioningParams(sa=SAParams(num_iterations=10, patience=10))
-    samples, _ = compute_positioning_gap(frame, xt=xt, params=params)
+    samples, _ = compute_positioning_gap(to_typed_ids(frame), xt=xt, params=params)
     return set(POSITIONING_METRIC_COLUMNS) & set(samples.columns)
 
 

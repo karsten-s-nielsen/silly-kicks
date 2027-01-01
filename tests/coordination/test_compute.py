@@ -81,7 +81,7 @@ def test_vector_coding_fractions_sum_to_one(signals):
 def _stepped_match(dead_intervals) -> pd.DataFrame:
     """Team 1's whole side sits 20 m further up the pitch from t = 60 s: a planted step inside (40, 80)."""
     f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec", dead_intervals=dead_intervals)
-    step = (~f["is_ball"] & (f["team_id"] == 1) & (f["time_seconds"] >= 60.0)).to_numpy(dtype=bool, na_value=False)
+    step = (~f["is_ball"] & (f["team_id"] == "1") & (f["time_seconds"] >= 60.0)).to_numpy(dtype=bool, na_value=False)
     f.loc[step, "x"] += 20.0
     return f
 
@@ -119,7 +119,7 @@ def _vc_phase_statuses(steps: np.ndarray) -> list[str]:
     ctx = _compute._Ctx(
         np.arange(m), [(0, m)], va, va.copy(), empty, empty, empty, empty, det, det, empty, empty, 1.0, 1.0
     )
-    ps = SimpleNamespace(game_id=1, period_id=1)
+    ps = SimpleNamespace(game_id="1", period_id=1)
     signals = SimpleNamespace(detection_source="all_rows", stoppage=SimpleNamespace(source="none"))
     spec = PairSpec("team_team", "centroid_x", "centroid_x", "canonical")
     b = _compute._Binding(1, 2, pd.NA, pd.NA, False)
@@ -581,7 +581,7 @@ def test_possession_spectrum_consumes_the_count_cut_split(monkeypatch):
     pattern[cut:] = np.tile([1.0] * 5 + [0.0] * 5, (n - cut) // 10)  # slower alternation (period 10) in the second run
     possession = np.array([ta if p == 1.0 else tb for p in pattern], dtype=object)
     ps = SimpleNamespace(
-        game_id=1, period_id=1, possession_team=possession, team_ids=(ta, tb), segments={ta: seg, tb: seg}
+        game_id="1", period_id=1, possession_team=possession, team_ids=(ta, tb), segments={ta: seg, tb: seg}
     )
     signals = SimpleNamespace(detection_source="fully_observed", stoppage=SimpleNamespace(source="ball_state"))
     wrow = pd.Series({"window_kind": "period", "window_id": 0})
@@ -806,7 +806,7 @@ def _one_possession_window(f, attacking_team_id) -> pd.DataFrame:
     w = period_windows(f).iloc[[0]].copy()
     w["window_kind"] = "possession"
     w["window_source"] = "possession_tracking"
-    w["attacking_team_id"] = pd.array([attacking_team_id], dtype="object")
+    w["attacking_team_id"] = pd.array([str(attacking_team_id)], dtype="object")
     w["n_phases"] = pd.array([3], dtype="Int64")
     return w.reset_index(drop=True)
 
@@ -817,7 +817,7 @@ def test_rsi_pair_order_is_attacking_first_on_possession_windows(attacking, othe
     # sits twice as deep as team 1 (more stretched on x), so SI_2 > SI_1: with team 2 attacking the mean is positive,
     # with team 1 attacking it is the negative of that. The emitted team_a_id is the attacking team.
     f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec")
-    rows = (~f["is_ball"] & ~f["is_goalkeeper"] & (f["team_id"] == 2)).to_numpy(dtype=bool, na_value=False)
+    rows = (~f["is_ball"] & ~f["is_goalkeeper"] & (f["team_id"] == "2")).to_numpy(dtype=bool, na_value=False)
     slot = (f["player_id"].to_numpy(dtype="float64", na_value=np.nan)[rows] % 100 - 1).astype(int)
     depth = np.linspace(-12.0, 12.0, 10)
     depth -= depth.mean()
@@ -848,7 +848,7 @@ def _stretched_rsi_x(scale_of_t) -> pd.Series:
     """Team 2's formation depth scaled by ``1 + scale(t)`` while team 1 stays put, so on the x axis
     RSI = SI_1 - SI_2 = -scale(t) * SI_1, with SI_1 = mean |depth| = 20/3 m. Returns the period-window x row."""
     f = make_coordination_match(seconds=300.0, hz=10.0, provider="sportec")
-    rows = (~f["is_ball"] & ~f["is_goalkeeper"] & (f["team_id"] == 2)).to_numpy(dtype=bool, na_value=False)
+    rows = (~f["is_ball"] & ~f["is_goalkeeper"] & (f["team_id"] == "2")).to_numpy(dtype=bool, na_value=False)
     slot = (f["player_id"].to_numpy(dtype="float64", na_value=np.nan)[rows] % 100 - 1).astype(int)
     depth = np.linspace(-12.0, 12.0, 10)
     depth -= depth.mean()
@@ -893,32 +893,25 @@ def test_a_window_with_no_row_is_counted_under_no_row_not_as_scored():
     assert rep.conservation_errors() == []  # windows_in == scored + sum(dropped)
 
 
-@pytest.mark.parametrize("att_raw", ["1", 1, np.int64(1)])
-def test_attacking_defending_maps_a_drifted_window_id_to_the_frame_team_objects(att_raw):
-    # A-26: the windows table's attacking_team_id can differ in dtype from the frames' team_id (str vs int). The
-    # binding's team id keys into the frame-keyed signal maps, so the raw window value would KeyError -- it must be
-    # mapped through id_compat to the frame's own team object, whatever the drift.
-    att, deff = _compute._attacking_defending(att_raw, ta=1, tb=2)  # frames use int team ids
-    assert att == 1 and deff == 2 and type(att) is int  # the FRAME object, never the raw str/int64 window value
-    att2, deff2 = _compute._attacking_defending("2", ta=1, tb=2)
-    assert att2 == 2 and deff2 == 1  # the other side
+def test_attacking_defending_gives_the_attacker_first():
+    assert _compute._attacking_defending("1", ta="1", tb="2") == ("1", "2")
+    assert _compute._attacking_defending("2", ta="1", tb="2") == ("2", "1")
 
 
-def test_cross_variable_binding_survives_attacking_team_id_dtype_drift():
-    # end to end: cross_variable pairs are attacking_defending on possession windows; a str attacking_team_id over int
-    # frame team ids must NOT KeyError into the frame-keyed signal maps, and the emitted team_a_id is a frame id.
+def test_cross_variable_binding_gives_the_frame_team_ids():
+    # end to end: cross_variable pairs are attacking_defending on possession windows; the emitted team_a_id is a
+    # frame id.
     f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec", oscillation_cpm=0.5, phase_offset_deg=40.0)
     a = make_coordination_actions(f)
-    w = possession_windows_from_actions(a, f, n_phases=3).astype({"attacking_team_id": "object"})
-    w["attacking_team_id"] = w["attacking_team_id"].map(lambda v: str(int(v)) if pd.notna(v) else v)
+    w = possession_windows_from_actions(a, f, n_phases=3)
     assert w["attacking_team_id"].notna().any()  # fixture precondition: at least one possession window has an attacker
     sig = build_coordination_signals(f, windows=w, params=_FAST0, actions=a)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CoordinationCoverageWarning)
-        pair, _rep = compute_cross_correlation(sig, levels=("cross_variable",))  # no KeyError on the drifted id
+        pair, _rep = compute_cross_correlation(sig, levels=("cross_variable",))
     resolved = pair[pair.team_a_id.notna()]
     assert len(resolved) > 0  # non-vacuity: attacking/defending pairs were bound (not all no_possession_role)
-    assert set(resolved.team_a_id.map(int)) <= {1, 2}  # the emitted ids are the FRAME team ids
+    assert set(resolved.team_a_id) <= {"1", "2"}  # the emitted ids are the FRAME team ids
 
 
 def test_a_fully_scored_call_has_no_no_row_windows():
@@ -1236,24 +1229,6 @@ def test_each_family_compute_warns_once_at_its_caller_both_sides(family):
     assert _coverage_warnings(lambda: compute(at))[1] == []
     caught = _coverage_warnings(lambda: compute(above))[1]
     assert len(caught) == 1 and caught[0].filename == __file__
-
-
-def test_surrogate_draws_are_keyed_on_the_canonical_game_id():
-    # spec 7.9: every surrogate seed key is built from the CANONICAL id (ADR-019), so a game id stored as 1.0 draws
-    # exactly the surrogates the same game stored as 1 does (str(1.0) != str(1) would re-key every draw).
-    f = make_coordination_match(seconds=300.0, hz=10.0, provider="sportec")
-    g = f.assign(game_id=f["game_id"].astype("float64"))
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", CoordinationCoverageWarning)
-        a = compute_team_coordination(f, windows=period_windows(f), params=_FAST)
-        b = compute_team_coordination(g, windows=period_windows(g), params=_FAST)
-    compared = 0
-    for name in ("pair", "cluster_team", "team_sync"):
-        left, right = getattr(a, name), getattr(b, name)
-        for col in [c for c in left.columns if c.endswith("_surrogate_mean")]:
-            np.testing.assert_array_equal(left[col].to_numpy(), right[col].to_numpy(), err_msg=f"{name}.{col}")
-            compared += int(np.isfinite(left[col].to_numpy(dtype="float64")).sum())
-    assert compared > 0  # non-vacuity: real surrogate means were compared
 
 
 def test_possession_spectrum_is_sliced_by_the_segments():

@@ -136,7 +136,7 @@ _M_COORDINATION = "silly_kicks.coordination._compute"  # TF-58 team-coordination
 # Attribution TOKENS -- each MUST appear verbatim in NOTICE (notice-linkage gate, ADR-005).
 _A_STRUCTURAL = "arXiv:2603.28916"  # Karakus & Arkadas 2026 (LBS/SGM/SDI; shared by packing's LBS inequality)
 _A_SPEARMAN_2018 = "Spearman, W. (2018)"  # Beyond Expected Goals (OBSO / pitch-control foundation)
-_A_PAUSA = "arXiv:2506.09349"  # Lee 2026 PAUSA
+_A_PAUSA = "Lee, M., Jo, G., Hong, M., Bauer, P., & Ko, S.-K. (2026)"  # Valuing La Pausa
 _A_FERNANDEZ_BORNN = "Fernandez, J., & Bornn, L. (2018)"  # Wide Open Spaces (space creation)
 _A_SOTUDEH = "Sotudeh, H. (2026)"  # shape graph
 #: No published methodology -- the observed region is a PROVIDER-SUPPLIED polygon (StatsBomb 360

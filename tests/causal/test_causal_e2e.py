@@ -40,8 +40,8 @@ def _multi_spell_frames(n_spells=80, seed=0):
         bx = 12.0 + float(rng.uniform(-3.0, 3.0))
         f = spell(5, 10.0, 12.0, ball=(bx, 6.0), period=k + 1)  # goes through the REAL builder path
         jx, jy = 10.0 + float(rng.uniform(-3.0, 3.0)), 30.0 + float(rng.uniform(-3.0, 3.0))
-        f.loc[f["player_id"] == 22, ["x", "y"]] = [jx, jy]  # jitter the nearest defender
-        f["game_id"] = 1
+        f.loc[f["player_id"] == "22", ["x", "y"]] = [jx, jy]  # jitter the nearest defender
+        f["game_id"] = "1"
         parts.append(f)
     return pd.concat(parts, ignore_index=True)
 
@@ -68,7 +68,7 @@ def _synth_actions(frames_df):
 def test_build_analyze_write_chain(tmp_path):
     V = _driver()
     frames = _multi_spell_frames(80)
-    opp = build_opportunities(frames, _synth_actions(frames), home_team_id=5, model_metadata=META)
+    opp = build_opportunities(frames, _synth_actions(frames), home_team_id="5", model_metadata=META)
     assert len(opp) >= 2
     assert {"Z", "Y", *PAPER_CONFOUNDERS, *GK_BLOCK} <= set(opp.columns)  # column contract
     assert opp["Z"].nunique() == 2  # both arms present -> analyze runs the full path
@@ -98,7 +98,7 @@ def test_run_with_fake_loader(tmp_path, monkeypatch):
     frames = _multi_spell_frames(80)
     acts = _synth_actions(frames)
     fake = types.ModuleType("_loader_pining")
-    load = Load(lambda ref: ("skillcorner", "m1", acts, frames, 5), frames_form=None)
+    load = Load(lambda ref: ("skillcorner", "m1", acts, frames, "5"), frames_form=None)
     fake.pining_source = lambda *a, **kw: ([MatchRef("skillcorner", "m1", {})], load)  # type: ignore[attr-defined]
     fake.resolve_cache_dir = lambda cache_dir: cache_dir  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "_loader_pining", fake)
@@ -112,7 +112,7 @@ def test_run_with_fake_loader(tmp_path, monkeypatch):
 def test_analyze_positivity_guard():
     V = _driver()
     frames = _multi_spell_frames(10)
-    opp = build_opportunities(frames, actions([]), home_team_id=5, model_metadata=META)  # no crosses
+    opp = build_opportunities(frames, actions([]), home_team_id="5", model_metadata=META)  # no crosses
     m = V.analyze(opp, seed=0)  # all Z=0 -> guard, never NaN ATT (M5)
     assert m["status"] == "no_variation_in_treatment"
     assert "att_with_gk" not in m

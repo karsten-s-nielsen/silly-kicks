@@ -2,7 +2,7 @@
 
 Schemas are plain ``dict[str, str]`` name -> dtype in emitted order (the ``TERRITORY_COLUMNS`` precedent; no
 pandera). The dtype vocabulary is ``object`` / ``int64`` / ``Int64`` / ``float64``. Id columns are ``object``
-("id-valued"): pair keys are canonical ids, single-entity ids are ``restore_id_dtype``-restored (C22).
+("id-valued"): text or missing, as the checked tables give them (C22, ADR-155).
 """
 
 from __future__ import annotations

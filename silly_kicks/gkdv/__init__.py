@@ -5,13 +5,12 @@ position change the attacking team's accessible space and threat, relative to a
 league-average "ghost" keeper in the same frame state? Arms are defined in
 attacker-value units as ``actual - ghost``, so **negative = deterrent** uniformly.
 
-Depends on ``silly_kicks.tracking`` PUBLIC seams, on the repo-wide public
-``silly_kicks.id_compat`` (ADR-019 requires every consumer to route id comparisons through
-it), and on exactly ONE private tracking symbol: ``_das.individual_das_paired``, confined to
-``_das_port.py`` -- the ADR-043-safe paired DAS seam (SC-1) that scores the factual and ghost
-legs together under one ``GoalMap``, with no public meaning outside a counterfactual consumer.
-Never the reverse -- ``tracking`` must not import ``gkdv``; the probe consumes ghost positions
-as DATA. Both directions are pinned by ``tests/gkdv/test_import_allowlist.py``.
+Depends on ``silly_kicks.tracking`` PUBLIC seams, on ``silly_kicks.typed_ids`` (ADR-155), and on
+exactly ONE private tracking symbol: ``_das.individual_das_paired``, confined to ``_das_port.py``
+-- the ADR-043-safe paired DAS seam (SC-1) that scores the factual and ghost legs together under
+one ``GoalMap``, with no public meaning outside a counterfactual consumer. Never the reverse --
+``tracking`` must not import ``gkdv``; the probe consumes ghost positions as DATA. Both directions
+are pinned by ``tests/gkdv/test_import_allowlist.py``.
 
 See NOTICE for full bibliographic citations.
 """

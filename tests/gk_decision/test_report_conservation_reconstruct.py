@@ -25,8 +25,8 @@ def _keeper_row(frame_id, x=10.0):
         game_id="g",
         period_id=1,
         frame_id=frame_id,
-        player_id=99,
-        team_id=7,
+        player_id="99",
+        team_id="7",
         x=x,
         y=34.0,
         is_ball=False,
@@ -40,8 +40,8 @@ def _p(fid, pid, team, x, y, gk=False):
         game_id="g",
         period_id=1,
         frame_id=fid,
-        player_id=pid,
-        team_id=team,
+        player_id=str(pid),
+        team_id=str(team),
         x=x,
         y=y,
         is_ball=False,
@@ -55,7 +55,7 @@ def _ball(fid):
         game_id="g",
         period_id=1,
         frame_id=fid,
-        player_id=1,
+        player_id="1",
         team_id=None,
         x=10.0,
         y=34.0,
@@ -78,8 +78,8 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
                 period_id=1,
                 action_id=1,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=25.0,
@@ -90,8 +90,8 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
                 period_id=1,
                 action_id=2,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=25.0,
@@ -102,8 +102,8 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
                 period_id=1,
                 action_id=3,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=70.0,
@@ -114,8 +114,8 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
                 period_id=1,
                 action_id=200,
                 type_id=22,
-                player_id=99,
-                team_id=7,
+                player_id="99",
+                team_id="7",
                 start_x=10.0,
                 start_y=34.0,
                 end_x=25.0,
@@ -160,7 +160,7 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         visible_area=visible_area,
         frame_convention="per_action_ltr",
     )
@@ -191,7 +191,7 @@ def test_reconstruction_report_conserves_the_position_drops():
     #   d3 a teammate has no position, d4 an opponent outfield row has no x (player_position_missing).
     actions = pd.DataFrame(
         [
-            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id=99, team_id=7,
+            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id="99", team_id="7",
                  start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0)
             for fid in (1, 2, 3, 4)
         ]
@@ -211,7 +211,7 @@ def test_reconstruction_report_conserves_the_position_drops():
         pd.DataFrame(rows),
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     )
     samples, report = compute_gk_decision_value(os_)
@@ -237,7 +237,7 @@ def test_the_report_counts_the_scored_decisions_of_an_estimated_keeper():
     # The keeper of d1 was seen and the one of d2 was not. Both are scored, and the count is a part of them.
     actions = pd.DataFrame(
         [
-            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id=99, team_id=7,
+            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id="99", team_id="7",
                  start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0)
             for fid in (1, 2)
         ]
@@ -258,7 +258,7 @@ def test_the_report_counts_the_scored_decisions_of_an_estimated_keeper():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     )
     samples, report = compute_gk_decision_value(os_)
@@ -278,9 +278,9 @@ def test_an_action_with_no_player_is_counted_beside_the_census():
     # decision: it is counted beside the census, and n_decisions_in does not change.
     actions = pd.DataFrame(
         [
-            dict(game_id="g", period_id=1, action_id=1, type_id=22, player_id=99, team_id=7,
+            dict(game_id="g", period_id=1, action_id=1, type_id=22, player_id="99", team_id="7",
                  start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0),
-            dict(game_id="g", period_id=1, action_id=2, type_id=22, player_id=pd.NA, team_id=7,
+            dict(game_id="g", period_id=1, action_id=2, type_id=22, player_id=pd.NA, team_id="7",
                  start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0),
         ]
     )  # fmt: skip
@@ -293,7 +293,7 @@ def test_an_action_with_no_player_is_counted_beside_the_census():
         frames,
         xpass=_FakeXPass(),
         params=GkDecisionParams(reachability_min_xpass=0.0),
-        keeper_ids=[99],
+        keeper_ids=["99"],
         frame_convention="per_action_ltr",
     )
     _samples, report = compute_gk_decision_value(os_)

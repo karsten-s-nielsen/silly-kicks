@@ -11,6 +11,7 @@ import warnings
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks.typed_ids import to_typed_id, to_typed_ids
 
 # ---------------------------------------------------------------------------
 # Jersey -> roster player-id resolution (TF-24 PR-A)
@@ -32,7 +33,7 @@ class GradientsportsRosterReport:
         Player rows whose ``(team_id, jersey_number)`` matched a roster entry.
     n_unmatched : int
         ``n_player_rows - n_matched``.
-    unmatched_jerseys : frozenset[tuple[int, str]]
+    unmatched_jerseys : frozenset[tuple[str, str]]
         Distinct ``(team_id, jersey_number)`` keys that did not match.
     roster_size : int
         Roster rows used for the join (after de-duplication).
@@ -51,7 +52,7 @@ class GradientsportsRosterReport:
     n_player_rows: int
     n_matched: int
     n_unmatched: int
-    unmatched_jerseys: frozenset[tuple[int, str]]
+    unmatched_jerseys: frozenset[tuple[str, str]]
     roster_size: int
     n_duplicate_roster_keys: int
 
@@ -60,13 +61,13 @@ def add_gradientsports_player_ids(
     jersey_frames: pd.DataFrame,
     roster: pd.DataFrame,
     *,
-    home_team_id: int,
-    away_team_id: int,
+    home_team_id: int | str,
+    away_team_id: int | str,
 ) -> tuple[pd.DataFrame, GradientsportsRosterReport]:
     """Resolve GS tracking jersey numbers to the events SPADL ``player_id`` space.
 
     Gradient Sports tracking frames carry only ``jerseyNum`` (+ a home/away split);
-    GS events SPADL ``player_id`` is the integer roster ``player.id``. This helper
+    GS events SPADL ``player_id`` is the roster ``player.id`` as text. This helper
     joins ``(team_id, jersey_number)`` -> roster ``player_id`` so a tracking carrier
     is joinable to events. It is for a caller who builds frames from the JSON lines himself: the typed reader
     (``read_gradientsports_match``) joins the roster itself.
@@ -78,17 +79,17 @@ def add_gradientsports_player_ids(
         ``None`` for ball), ``jersey_number`` (object/string; ``None`` for ball),
         ``is_ball`` (bool). Other tracking columns are passed through untouched.
     roster : pd.DataFrame
-        Required columns: ``team_id`` (coercible to int), ``shirt_number``
-        (object/string), ``player_id`` (int). Optional ``position_group_type``
+        Required columns: ``team_id``, ``shirt_number``
+        (object/string), ``player_id``. Optional ``position_group_type``
         (literal ``"GK"`` flags the goalkeeper).
-    home_team_id, away_team_id : int
-        The events SPADL ``int64`` team ids. ``team_side`` maps to these.
+    home_team_id, away_team_id : int or str
+        The team ids of the match. ``team_side`` maps to these.
 
     Returns
     -------
     frames : pd.DataFrame
-        Copy of ``jersey_frames`` with ``player_id`` (``Int64``; ``pd.NA`` for
-        ball/unmatched), ``team_id`` (``Int64``), ``is_goalkeeper`` (bool) added.
+        Copy of ``jersey_frames`` with ``player_id`` (text; missing for
+        ball/unmatched), ``team_id`` (text), ``is_goalkeeper`` (bool) added.
     report : GradientsportsRosterReport
 
     Examples
@@ -112,12 +113,9 @@ def add_gradientsports_player_ids(
     is_ball = _flag(out["is_ball"])
     is_player = ~is_ball
 
-    # team_side -> team_id (Int64; ball / unknown side -> NA)
-    side = out["team_side"].astype("string")
-    team_id = pd.Series(pd.NA, index=out.index, dtype="Int64")
-    team_id = team_id.mask(is_player & (side == "home"), home_team_id)
-    team_id = team_id.mask(is_player & (side == "away"), away_team_id)
-    out["team_id"] = team_id
+    # team_side -> team_id (ball / unknown side -> missing)
+    of_side = {"home": to_typed_id(home_team_id), "away": to_typed_id(away_team_id)}
+    out["team_id"] = out["team_side"].map(of_side).where(is_player).astype(object)
 
     # roster lookup as a "team|shirt" -> value dict.
     has_pos = "position_group_type" in roster.columns
@@ -127,10 +125,10 @@ def add_gradientsports_player_ids(
             UserWarning,
             stacklevel=2,
         )
-    r = roster.copy()
-    r["_team"] = pd.to_numeric(r["team_id"], errors="coerce").astype("Int64")
+    r = to_typed_ids(roster)
+    r["_team"] = r["team_id"]
     r["_shirt"] = r["shirt_number"].astype("string").str.strip()
-    r["_pid"] = pd.to_numeric(r["player_id"], errors="coerce").astype("Int64")
+    r["_pid"] = r["player_id"]
     r["_is_gk"] = (r["position_group_type"].astype("string") == "GK") if has_pos else False
     # N1: enforce roster (team, shirt) uniqueness BEFORE building the dicts. A duplicate key
     # would let dict(zip(...)) keep the LAST entry (wrong) -- dedupe keep="first" so the first
@@ -156,7 +154,7 @@ def add_gradientsports_player_ids(
     # exact by construction (no merge / no index reassignment / no reorder risk). A frame row
     # with NA team or NA jersey (ball rows) yields an NA key -> map miss -> pd.NA.
     frame_key = out["team_id"].astype("string").str.cat(out["jersey_number"].astype("string").str.strip(), sep="|")
-    out["player_id"] = frame_key.map(pid_map).astype("Int64")
+    out["player_id"] = frame_key.map(pid_map).astype(object)
     # `isin([True])` maps True->True, False->False, miss->False in one plain bool Series. Not
     # `== True`: from pandas 3.1 a string-key `.map` returns `bool[pyarrow]` and a miss stays
     # <NA> through `==`, so `.astype("bool")` raises. `isin` never yields NA (pandas 2 and 3).
@@ -167,7 +165,7 @@ def add_gradientsports_player_ids(
     n_matched = int(matched.sum())
     unmatched_mask = is_player & out["player_id"].isna() & out["team_id"].notna() & out["jersey_number"].notna()
     unmatched = {
-        (int(t), str(j))
+        (t, str(j))
         for t, j in zip(out.loc[unmatched_mask, "team_id"], out.loc[unmatched_mask, "jersey_number"], strict=False)
     }
 

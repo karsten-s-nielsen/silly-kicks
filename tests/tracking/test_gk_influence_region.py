@@ -7,7 +7,7 @@ from tests.tracking.test_compute_threat_pc import HOME_GOAL_MAP, _fitted_xt, _fr
 def _reach(region=None):
     # Home (team 1) keeper defends x=0; team 2 attacks toward x=0. gk_player_id resolved from _frame().
     frame = _frame()
-    gk_id = frame[(frame["team_id"] == 1) & frame["is_goalkeeper"].astype(bool)]["player_id"].iloc[0]
+    gk_id = frame[(frame["team_id"] == "1") & frame["is_goalkeeper"].astype(bool)]["player_id"].iloc[0]
     return compute_gk_influence(
         frame,
         attacking_team_id=2,

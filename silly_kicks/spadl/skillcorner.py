@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id, canonical_id_series
+from silly_kicks.typed_ids import to_typed_id, to_typed_ids
 
 from . import config as spadlconfig
 from ._restart_kicks import restart_kicks
@@ -217,7 +217,6 @@ def _possessions(events: pd.DataFrame) -> pd.DataFrame:
     """
     pp = events[events["event_type"] == "player_possession"]
     pp = pp[pp["player_id"].notna() & pp["team_id"].notna()].copy()
-    pp["team_id"], pp["player_id"] = canonical_id_series(pp["team_id"]), canonical_id_series(pp["player_id"])
     pp["start_seconds"] = _to_period_relative(_parse_time_start(pp["time_start"]), pp["period"])
     time_end = pp["time_end"].astype("string")
     has_end = time_end.notna() & (time_end.str.len() > 0)
@@ -328,7 +327,7 @@ def convert_to_actions(
     """
     pitch_length = match_metadata["pitch_length"]
     pitch_width = match_metadata["pitch_width"]
-    home_team_id = str(canonical_id(match_metadata["home_team"]["id"]))
+    home_team_id = match_metadata["home_team"]["id"]
     missing_cols = [c for c in _REQUIRED_END_COLUMNS if c not in events.columns]
     if missing_cols:
         raise ValueError(
@@ -336,13 +335,12 @@ def convert_to_actions(
             "at the possession END (time_end, x_end, y_end), not the reception at its start (ADR-133)."
         )
 
+    events = to_typed_ids(events)
     pp = _possessions(events)
     keepers = _known_goalkeepers(goalkeeper_ids, pp["player_id"], provider="skillcorner")
 
     # OBE rows for tackle enrichment
     obe = events[events["event_type"] == "on_ball_engagement"].copy()
-    if len(obe) > 0:
-        obe["team_id"], obe["player_id"] = canonical_id_series(obe["team_id"]), canonical_id_series(obe["player_id"])
 
     n_missing_end = int((pp["time_end"].isna() | pp["time_end"].eq("")).sum())
     if n_missing_end:
@@ -360,11 +358,11 @@ def convert_to_actions(
     place = _places(pp, pitch_length, pitch_width)
     restarts = infer_restarts(place)
     if frames is not None:
-        if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(match_metadata.get("id"))}:
+        if set(map(to_typed_id, frames["game_id"].dropna().unique())) != {to_typed_id(match_metadata.get("id"))}:
             raise ValueError("skillcorner.convert_to_actions: the frames are not those of the match of the events.")
         restarts = restart_kicks(restarts, frames)
     result = {
-        canonical_id(match_metadata[side]["id"]): match_metadata.get(f"{side}_score")
+        to_typed_id(match_metadata[side]["id"]): match_metadata.get(f"{side}_score")
         for side in _SIDES
         if side in match_metadata
     }

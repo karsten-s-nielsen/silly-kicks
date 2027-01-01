@@ -20,7 +20,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 
-from silly_kicks.typed_ids import to_typed_ids
+from silly_kicks.typed_ids import to_typed_id, to_typed_ids
 from tests.id_gate._population import Entry, is_strict, owner_class
 from tests.tracking import _add_star_catalogue as cat
 
@@ -168,7 +168,8 @@ def fixture(name: str) -> pd.DataFrame:
     if name == "AT":
         from silly_kicks.atomic.spadl import convert_to_atomic
 
-        return convert_to_atomic(_wc()[0].copy())
+        ids = dict.fromkeys(("game_id", "team_id", "player_id"), "int64")
+        return convert_to_atomic(_wc()[0].copy()).astype(ids)  # numbers, as in SP: these packages take each spelling
     return _tracking()[("TA", "TF", "TL", "TV").index(name)].copy()
 
 
@@ -434,8 +435,11 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         return identify_corners(to_typed_ids(fixture("SP")), provider="statsbomb")
     if pname == "table" and entry.name == "to_typed_ids":
         return fixture("SP")
-    if pname == "df" and entry.name in ("validate_spadl", "reflect", "reflect_columns", "validate_atomic_spadl"):
-        return fixture("AT" if entry.name == "validate_atomic_spadl" else "SP")
+    if pname == "df" and entry.name in ("reflect", "reflect_columns"):
+        return fixture("SP")
+    if pname == "df" and entry.name in ("validate_spadl", "validate_atomic_spadl"):  # each dtype as the schema says
+        table = to_typed_ids(fixture("AT" if entry.name == "validate_atomic_spadl" else "SP"))
+        return table.astype({"original_event_id": object})
     if pname == "model" and "win_probability" in entry.module:
         from silly_kicks.win_probability import WinProbabilityModel
 
@@ -482,6 +486,15 @@ def call_shape(entry: Entry, fn: Any) -> Entry:
     return dataclasses.replace(entry, params=names, required=required, tables=tables)
 
 
+def _as_text(name: str, value: Any) -> Any:
+    """An input of a strict package: each id is text (ADR-155)."""
+    if isinstance(value, pd.DataFrame):
+        return to_typed_ids(value)
+    if name.endswith("_ids") or name == "movable":
+        return [to_typed_id(one) for one in value]
+    return to_typed_id(value) if name.endswith("_id") else value
+
+
 def resolve(entry: Entry) -> tuple[dict[str, Any], str]:
     """The keyword arguments of one call: every required parameter, and the optional tables the gate always passes."""
     fam = family(entry)
@@ -489,7 +502,7 @@ def resolve(entry: Entry) -> tuple[dict[str, Any], str]:
     for p in entry.params:
         if p in entry.required or p in ("actions", "frames", "frame", "games"):
             value = build_value(p, fam, entry)
-            kw[p] = to_typed_ids(value) if is_strict(entry.key) and isinstance(value, pd.DataFrame) else value
+            kw[p] = _as_text(p, value) if is_strict(entry.key) else value
     return {**kw, **CALL_EXTRAS.get(entry.key, {})}, fam
 
 

@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import ids_equal, ids_match
 
 if TYPE_CHECKING:
     from silly_kicks.tracking import GoalMap
@@ -78,18 +77,14 @@ def _reduce_team_das_by_frame(out: pd.DataFrame, attacking_team_id_by_frame) -> 
     """
     att_map = _attacking_team_by_frame(out, attacking_team_id_by_frame)
     att_per_row = pd.Series(pd.MultiIndex.from_frame(out[_FRAME_KEY]).map(att_map), index=out.index)
-    # ``ids_equal`` returns a POSITIONAL fresh-RangeIndex result (ADR-019); ``out`` can carry a
-    # NON-CONTIGUOUS index (a filtered frame slice), so combine the two masks via numpy to avoid
-    # pandas LABEL alignment -- a label-aligned ``&`` silently yields all-False when the indexes do
-    # not overlap (measured: the SB360 velocity-full leg zeroed every attacking player).
-    is_att_player = (~_flag(out["is_ball"])).to_numpy() & ids_equal(out["team_id"], att_per_row).to_numpy()
+    is_att_player = ~_flag(out["is_ball"]) & (out["team_id"].astype(object) == att_per_row)
     das = out["DAS"].where(is_att_player)  # NaN outside the attacking team's players
     result = das.groupby([out[k] for k in _FRAME_KEY]).sum(min_count=1)
     result.index.names = _FRAME_KEY
     return result
 
 
-def team_das(frames: pd.DataFrame, *, attacking_team_id: int | str, goal_map: GoalMap) -> float:
+def team_das(frames: pd.DataFrame, *, attacking_team_id: str, goal_map: GoalMap) -> float:
     """Sum per-player DAS for the attacking team under a PINNED ``goal_map`` (ADR-055).
 
     NaN when no attacking player has a DAS value, i.e. when the frame cannot be scored (ADR-143: a placed
@@ -97,16 +92,15 @@ def team_das(frames: pd.DataFrame, *, attacking_team_id: int | str, goal_map: Go
 
     Examples
     --------
-    >>> team_das(frames, attacking_team_id=2, goal_map=gm)  # doctest: +SKIP
+    >>> team_das(frames, attacking_team_id="2", goal_map=gm)  # doctest: +SKIP
     41.7
     """
     from silly_kicks.tracking import get_individual_das
 
     out = get_individual_das(frames, goal_map=goal_map)
     # House idiom (~df["is_ball"].astype(bool)), NOT `!= True`: on a nullable BooleanDtype or
-    # object column `pd.NA != True` yields pd.NA. ids_match (ADR-019) handles the id column vs the
-    # caller-supplied scalar -- a raw `==` there mis-resolves silently across dtypes.
-    rows = out[~_flag(out["is_ball"]) & ids_match(out["team_id"], attacking_team_id)]
+    # object column `pd.NA != True` yields pd.NA.
+    rows = out[~_flag(out["is_ball"]) & (out["team_id"] == attacking_team_id)]
     return float(rows["DAS"].sum(min_count=1))
 
 

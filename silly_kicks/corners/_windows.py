@@ -125,7 +125,7 @@ def add_corner_windows(
         from silly_kicks.corners import add_corner_windows
         windowed = add_corner_windows(corners, frames, contacts)
     """
-    require_typed_ids("add_corner_windows", corners, frames, contacts, gi)
+    corners, frames, contacts, gi = require_typed_ids("add_corner_windows", corners, frames, contacts, gi)
     out = corners.copy()
     n = len(out)
     t_init = np.full(n, np.nan)

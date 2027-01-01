@@ -27,12 +27,12 @@ from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 def _action(game, period, aid, t, team, name, result="success"):
     return {
-        "game_id": game,
+        "game_id": str(game),
         "period_id": period,
         "action_id": aid,
         "time_seconds": float(t),
-        "team_id": team,
-        "player_id": team * 100 + 1,
+        "team_id": str(team),
+        "player_id": str(team * 100 + 1),
         "type_id": spadlconfig.actiontypes.index(name),
         "result_id": spadlconfig.results.index(result),
         "start_x": 52.5,
@@ -47,7 +47,7 @@ def _action(game, period, aid, t, team, name, result="success"):
 def test_fixture_preconditions():
     frames = make_coordination_match(seconds=600.0, hz=10.0, oscillation_cpm=0.5)
     # planted oscillation: team A centroid_x spectral peak within one bin of oscillation_cpm.
-    team_a = frames[(frames["team_id"] == 1) & (~frames["is_ball"])]
+    team_a = frames[(frames["team_id"] == "1") & (~frames["is_ball"])]
     cx = team_a.groupby("time_seconds")["x"].mean().to_numpy()
     cx = cx - cx.mean()
     freqs = np.fft.rfftfreq(cx.size, d=1.0 / 10.0)
@@ -82,7 +82,7 @@ def test_period_windows_ignore_an_unused_categorical_id():
     # repo convention (groupby observed=True): a categorical game id carrying an unused category yields no phantom
     # window with NaN bounds -- one window per (game, period) that is actually there.
     frames = make_coordination_match(seconds=60.0, hz=10.0)
-    cat = frames.assign(game_id=pd.Categorical(frames["game_id"], categories=[1, 2]))
+    cat = frames.assign(game_id=pd.Categorical(frames["game_id"], categories=["1", "2"]))
     windows = period_windows(cat)
     assert len(windows) == 1
     assert windows["start_time_s"].notna().all() and windows["end_time_s"].notna().all()
@@ -115,12 +115,12 @@ def test_possession_windows_end_at_terminal_event():
     windows = possession_windows_from_actions(actions, frames).sort_values("start_time_s").reset_index(drop=True)
     shot_win = windows.iloc[0]
     assert shot_win["terminal_action"] == "shot"
-    assert shot_win["attacking_team_id"] == 1
+    assert shot_win["attacking_team_id"] == "1"
     assert shot_win["end_time_s"] == 3.0
 
     tackle_win = windows[windows["start_time_s"] == 20.0].iloc[0]
     assert tackle_win["terminal_action"] == "tackle"
-    assert tackle_win["terminal_team_id"] == 2
+    assert tackle_win["terminal_team_id"] == "2"
     assert tackle_win["end_time_s"] == 25.0
 
     last_win = windows.iloc[-1]
@@ -227,13 +227,13 @@ def test_possession_windows_keep_games_apart():
     # add_possessions restarts its counter per game, so possession k of game 1 and of game 2 share a possession_id: a
     # multi-game call must give each game exactly the windows a one-game call gives it (never a cross-game merge).
     one = make_coordination_match(seconds=60.0, hz=10.0)
-    two = one.assign(game_id=2)
+    two = one.assign(game_id="2")
     frames = pd.concat([one, two], ignore_index=True)
     plays = [(0.0, 1, "pass"), (3.0, 1, "shot"), (20.0, 1, "pass"), (25.0, 2, "tackle")]
     game1 = pd.DataFrame([_action(1, 1, i, t, team, name) for i, (t, team, name) in enumerate(plays)])
     game2 = pd.DataFrame([_action(2, 1, 10 + i, t + 5.0, team, name) for i, (t, team, name) in enumerate(plays)])
     both = possession_windows_from_actions(pd.concat([game1, game2], ignore_index=True), frames)
-    for game, actions, game_frames in ((1, game1, one), (2, game2, two)):
+    for game, actions, game_frames in (("1", game1, one), ("2", game2, two)):
         alone = possession_windows_from_actions(actions, game_frames).reset_index(drop=True)
         got = both[both["game_id"] == game].reset_index(drop=True)
         assert len(alone) == 3  # non-vacuity: every game has several possessions to merge wrongly
@@ -256,17 +256,17 @@ def test_links_override_action_times():
     fid = int(frames.loc[frames["time_seconds"] == 5.0, "frame_id"].iloc[0])
     links = pd.DataFrame([{"action_id": 0, "frame_id": fid}])
     plain = possession_windows_from_actions(actions, frames)
-    linked = possession_windows_from_actions(actions, frames, links=links)
+    no_number = frames.head(1).assign(frame_id=np.nan)  # a row with no frame number is the frame of no link
+    linked = possession_windows_from_actions(actions, pd.concat([frames, no_number]), links=links)
     assert plain["start_time_s"].min() == 0.0
     assert linked.sort_values("start_time_s")["start_time_s"].iloc[0] == 5.0
 
 
-def test_links_override_action_times_across_id_dtypes():
-    # ADR-019: a game id that is a string on the actions but an int on the frames, and link ids stored as strings,
-    # are the same ids -- the frame time still overrides, never a silent fallback to the event time.
+def test_links_with_action_and_frame_ids_as_text_override_action_times():
+    # ADR-019: link ids stored as strings are the same numbers -- the frame time still overrides, never a silent
+    # fallback to the event time.
     frames = make_coordination_match(seconds=60.0, hz=10.0)
     actions = pd.DataFrame([_action(1, 1, 0, 0.0, 1, "pass"), _action(1, 1, 1, 30.0, 2, "pass")])
-    actions["game_id"] = actions["game_id"].astype(str)
     fid = int(frames.loc[frames["time_seconds"] == 5.0, "frame_id"].iloc[0])
     links = pd.DataFrame({"action_id": ["0"], "frame_id": [str(fid)]})
     linked = possession_windows_from_actions(actions, frames, links=links)
@@ -390,7 +390,7 @@ def test_ball_state_dead_run_to_period_end_includes_the_last_frame():
     # stoppage running to the period end (100..140 s on a 140 s match) must measure its full ~40 s, not 39.9 s.
     frames = make_coordination_match(seconds=140.0, hz=10.0, provider="sportec", dead_intervals=[(100.0, 140.0)])
     ev = resolve_stoppages(frames, actions=None, provider="sportec", max_stoppage_s=25.0)
-    hi = float(ev.intervals[(1, 1)][0][1])
+    hi = float(ev.intervals[("1", 1)][0][1])
     assert hi > frames.loc[~frames["is_ball"].to_numpy(bool)].time_seconds.max() - 1e-9  # past the last frame time
     assert ev.dead_seconds == pytest.approx(40.0, abs=0.15)
 
@@ -472,7 +472,7 @@ def test_a_dead_ball_interval_at_an_action_with_no_time_is_open():
     """It is open from the earliest second of its start to the latest second of its end, and it is no sure interval."""
     play, sure = [(2.0, 1, "pass"), (4.0, 1, "pass")], [(20.0, 1, "foul"), (30.0, 2, "freekick_short")]
     whole = _stoppages_of(*play, *sure)
-    assert (whole.open_intervals, whole.intervals[1, 1].tolist(), whole.dead_seconds) == ({}, [[20.0, 30.0]], 10.0)
+    assert (whole.open_intervals, whole.intervals["1", 1].tolist(), whole.dead_seconds) == ({}, [[20.0, 30.0]], 10.0)
 
     for name, rows, want in (
         ("the restart", [(40.0, 1, "foul"), (np.nan, 2, "freekick_short"), (52.0, 2, "pass")], [[40.0, 52.0]]),
@@ -484,10 +484,10 @@ def test_a_dead_ball_interval_at_an_action_with_no_time_is_open():
         ("one known second", [(40.0, 1, "foul"), (46.0, 1, "foul"), (np.nan, 2, "throw_in"), (46.0, 2, "pass")], None),
     ):
         got = _stoppages_of(*play, *sure, *rows)
-        assert {key: spans.tolist() for key, spans in got.open_intervals.items()} == ({(1, 1): want} if want else {}), (
-            name
-        )
-        np.testing.assert_array_equal(got.intervals[1, 1], whole.intervals[1, 1], err_msg=name)
+        assert {key: spans.tolist() for key, spans in got.open_intervals.items()} == (
+            {("1", 1): want} if want else {}
+        ), name
+        np.testing.assert_array_equal(got.intervals["1", 1], whole.intervals["1", 1], err_msg=name)
         assert (got.source, got.dead_seconds, got.n_splits) == ("events", whole.dead_seconds, whole.n_splits), name
 
 
@@ -506,14 +506,14 @@ def test_coordination_event_windows_use_goal_mask(monkeypatch):
 
     acts = pd.DataFrame(
         {
-            "game_id": 1, "period_id": 1, "action_id": [0, 1], "time_seconds": [10.0, 70.0], "team_id": [1, 2],
+            "game_id": "1", "period_id": 1, "action_id": [0, 1], "time_seconds": [10.0, 70.0], "team_id": ["1", "2"],
             "type_id": [spadlconfig.actiontype_id["bad_touch"], spadlconfig.actiontype_id["pass"]],
             "result_id": [spadlconfig.result_id["owngoal"], spadlconfig.result_id["success"]],
         }
     )  # fmt: skip
-    assert _windows._event_intervals(acts, 0.0)[0][(1, 1)].tolist() == [[10.0, 70.0]]
+    assert _windows._event_intervals(acts, 0.0)[0][("1", 1)].tolist() == [[10.0, 70.0]]
     monkeypatch.setattr(_windows, "owngoal_mask", _probe_ignoring_bad_touch(_windows.owngoal_mask))
-    assert (1, 1) not in _windows._event_intervals(acts, 0.0)[0]
+    assert ("1", 1) not in _windows._event_intervals(acts, 0.0)[0]
 
 
 @pytest.mark.parametrize("column", ["period_id", "time_seconds"])
@@ -545,7 +545,7 @@ def test_the_windows_stand_in_the_order_of_their_possessions():
     ):
         got = possession_windows_from_actions(actions, frames)
     columns = ["window_id", "start_time_s", "end_time_s", "attacking_team_id", "terminal_team_id"]
-    assert got[columns].iloc[:2].to_numpy().tolist() == [[0, 8.0, 12.0, 1, 2], [1, 12.0, 15.0, 2, 1]]
+    assert got[columns].iloc[:2].to_numpy().tolist() == [[0, 8.0, 12.0, "1", "2"], [1, 12.0, 15.0, "2", "1"]]
     assert got["start_time_s"].tolist()[2:] == [15.0]
 
 

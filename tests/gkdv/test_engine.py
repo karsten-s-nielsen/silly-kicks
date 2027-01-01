@@ -7,15 +7,15 @@ import pandas as pd
 import pytest
 
 from silly_kicks.gkdv import GkdvParams, build_ghost_frames
-from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking import infer_ball_carrier
+from silly_kicks.typed_ids import to_typed_ids
 from tests.gkdv._fixtures import in_domain_frames, multi_frame_in_domain
 from tests.tracking import _add_star_catalogue as cat
 from tests.tracking.test_ghost_gk import _fitted_model
 
 
 def _build(frames, **kwargs):
-    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1, **kwargs)
+    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1", **kwargs)
 
 
 def _scored(prov: pd.DataFrame) -> pd.DataFrame:
@@ -165,8 +165,8 @@ def test_a_frame_with_no_ball_row_is_dropped_and_has_no_unknown_state():
     assert (report.drop_reasons, report.n_ball_state_unknown) == ({"ball_row_missing": 1}, 0)
 
 
-@pytest.mark.parametrize("first", [1, 2])
-@pytest.mark.parametrize(("team", "why"), [(None, "no_possession"), (99, "no_defending_team")])
+@pytest.mark.parametrize("first", ["1", "2"])
+@pytest.mark.parametrize(("team", "why"), [(None, "no_possession"), ("99", "no_defending_team")])
 def test_a_frame_with_no_known_defending_team_names_none(first, team, why):
     """Nobody is in possession, or a team that is not on the pitch. The name was the first team in the order of the
     rows (ADR-145)."""
@@ -178,7 +178,7 @@ def test_a_frame_with_no_known_defending_team_names_none(first, team, why):
     assert prov["defending_team_id"].isna().all()
 
 
-@pytest.mark.parametrize("only", [1, 2])
+@pytest.mark.parametrize("only", ["1", "2"])
 def test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named(only):
     frames = in_domain_frames()
     frames = frames[frames["is_ball"].astype(bool) | (frames["team_id"] == only)].reset_index(drop=True)
@@ -216,7 +216,7 @@ def test_a_non_finite_ghost_is_a_counted_drop_never_a_made_delta(monkeypatch):
         "predict_mean",
         lambda self, feats: np.column_stack([np.full(len(feats), np.nan), np.full(len(feats), 34.0)]),
     )
-    cf, prov, report = build_ghost_frames(frames, model=model, home_team_id=1)
+    cf, prov, report = build_ghost_frames(frames, model=model, home_team_id="1")
     assert len(_scored(prov)) == 0
     assert report.n_frames_scored == 0
     assert report.drop_reasons.get("no_ghost_served", 0) == r0.n_frames_scored  # one drop per frame
@@ -244,7 +244,7 @@ def test_a_non_finite_ATTACKING_keeper_ghost_is_not_read_and_does_not_drop_or_ra
         return served
 
     monkeypatch.setattr(tracking, "serve_ghost_gk_positions", _attacking_nan)
-    cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
     assert report.n_frames_scored == r0.n_frames_scored
     assert report.drop_reasons == r0.drop_reasons
     scored = _scored(prov)
@@ -314,7 +314,7 @@ def test_out_of_box_flag_keys_on_GOAL_RELATIVE_x_and_survives_writeback(monkeypa
         "predict_mean",
         lambda self, feats: np.column_stack([np.full(len(feats), 90.0), np.full(len(feats), 34.0)]),
     )
-    _cf, prov, _r = build_ghost_frames(in_domain_frames(), model=model, home_team_id=1)
+    _cf, prov, _r = build_ghost_frames(in_domain_frames(), model=model, home_team_id="1")
     scored = _scored(prov)
     assert len(scored) == 2, "both keepers must be present or the flip leg is untested"
     assert set(np.round(scored["ghost_x"].to_numpy(), 3)) == {90.0, 15.0}
@@ -330,65 +330,15 @@ def test_out_of_box_flag_keys_on_GOAL_RELATIVE_x_and_survives_writeback(monkeypa
 # ---------------------------------------------------------------------------
 
 
-def test_dtype_mismatched_home_team_id_gives_IDENTICAL_output():
-    """`home_team_id` is a caller-supplied scalar of uncontrolled dtype. A raw ==/!= against
-    an id column is the most damaging bug shape in this codebase. The repo-wide guard is the
-    enumerated registry (tests/invariants/test_public_id_scalar_registry.py), which reaches
-    only PUBLIC entry points; `build_ghost_frames` is covered here, at the behavioural level,
-    on the engine's own fixture."""
-    frames = in_domain_frames()
-    cf_int, prov_int, rep_int = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
-    cf_str, prov_str, rep_str = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1")
-    pd.testing.assert_frame_equal(cf_int, cf_str)
-    pd.testing.assert_frame_equal(prov_int, prov_str)
-    assert rep_int.n_frames_scored == rep_str.n_frames_scored
-
-
-def test_object_boxed_carrier_team_id_still_resolves_the_defending_keeper():
-    """A carrier frame carrying `ball_carrier_team_id` as an OBJECT column of floats must
-    still resolve the defending keeper.
-
-    HISTORY -- this guard's premise deliberately moved. `infer_ball_carrier` USED to emit
-    exactly this shape, and `canonical_id_series` USED to render it "2.0" against the frames'
-    "2", so `ids_equal` was False for EVERY row: both teams looked like defending candidates
-    and the domain emptied. Both root causes are now fixed (the emitter restores its source
-    dtype; the canonicalizer probes object CONTENT instead of trusting dtype).
-
-    So this is now a DEFENSIVE guard, not a description of the emitter. `build_ghost_frames`
-    accepts a CALLER-SUPPLIED `carrier=`, and nothing stops an external caller handing us a
-    boxed-object column, so the tolerance must not regress. The emitter's own dtype contract
-    is pinned separately in `tests/test_id_compat.py`.
-    """
-    frames = in_domain_frames()
-    carrier = infer_ball_carrier(frames)
-
-    # Rebuild the legacy boxed-object shape EXPLICITLY, so this tests tolerance of the input
-    # rather than the emitter's (now-fixed) output dtype.
-    boxed = carrier.copy()
-    boxed["ball_carrier_team_id"] = boxed["ball_carrier_team_id"].astype(object)
-    assert boxed["ball_carrier_team_id"].dtype == object
-    assert isinstance(boxed["ball_carrier_team_id"].iloc[0], float), "fixture must hold boxed FLOATS"
-
-    _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1, carrier=boxed)
-    assert report.n_frames_scored == 1, report.drop_reasons
-    assert float(_scored(prov)["defending_team_id"].iloc[0]) == 1.0
-
-
-@pytest.mark.parametrize("key", ["game_id", "period_id", "frame_id"])
-def test_a_carrier_key_spelled_as_text_names_the_same_frame(key):
-    """A caller's carrier that spells a frame key as text, while the frames spell it as a number, gives the same
-    ghost frames (ADR-019).
-
-    The serve path keyed its carrier map on the raw keys. A text key missed, and the frame got no carrier, with no
-    warning: one of the 26 provenance rows of this fixture got another ghost position. On 4.154.0 the game key
-    raised earlier, in the domain join; the repair of that join in this release made the miss silent.
-    """
-    frames = cat.make_frames()
+@pytest.mark.parametrize("key", ["period_id", "frame_id"])
+def test_a_carrier_number_spelled_as_text_names_the_same_frame(key):
+    """A caller's carrier that spells the period or the frame as text gives the same ghost frames (ADR-141)."""
+    frames = to_typed_ids(cat.make_frames())
     carrier = infer_ball_carrier(frames)
     assert carrier["ball_carrier_team_id"].notna().any(), "the map must hold teams to find"
-    as_text = carrier.assign(**{key: [str(canonical_id(v)) for v in carrier[key]]})
-    _cf, expected, _report = build_ghost_frames(frames, home_team_id=cat._HOME, carrier=carrier)
-    _cf, got, _report = build_ghost_frames(frames, home_team_id=cat._HOME, carrier=as_text)
+    as_text = carrier.assign(**{key: carrier[key].map(str)})
+    _cf, expected, _report = build_ghost_frames(frames, home_team_id=str(cat._HOME), carrier=carrier)
+    _cf, got, _report = build_ghost_frames(frames, home_team_id=str(cat._HOME), carrier=as_text)
     pd.testing.assert_frame_equal(got, expected)
 
 
@@ -396,7 +346,7 @@ def test_a_complete_object_period_scores_the_frames_of_the_int_period():
     """A complete ``period_id`` column in ``object`` dtype gives, frame by frame, the provenance of an ``int64``
     column: the reader reads it as its numbers (ADR-141). On 4.154.0 no frame found its goal-map entry, so every
     provenance row had the reason ``no_goal_map_entry`` and both arms came back empty, with no warning."""
-    frames = cat.make_frames()
+    frames = to_typed_ids(cat.make_frames())
     as_object = frames.assign(period_id=frames["period_id"].astype(object))
     keys = ["game_id", "period_id", "frame_id"]
 
@@ -406,7 +356,7 @@ def test_a_complete_object_period_scores_the_frames_of_the_int_period():
         )
         return out[[*keys, "drop_reason"]].sort_values(keys).reset_index(drop=True)
 
-    _cf, want, _report = build_ghost_frames(frames, home_team_id=cat._HOME)
-    _cf, got, _report = build_ghost_frames(as_object, home_team_id=cat._HOME)
+    _cf, want, _report = build_ghost_frames(frames, home_team_id=str(cat._HOME))
+    _cf, got, _report = build_ghost_frames(as_object, home_team_id=str(cat._HOME))
     assert want["drop_reason"].isna().any()  # non-vacuous: the int64 period scores frames
     pd.testing.assert_frame_equal(reasons(got), reasons(want))

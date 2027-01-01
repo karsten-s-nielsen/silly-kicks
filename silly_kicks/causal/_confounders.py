@@ -16,25 +16,24 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
+from silly_kicks.typed_ids import require_typed_ids
 
 #: The only accepted provenance. `join_layer2_confounders` refuses anything else by name.
 CONFOUNDER_SOURCE = "frames_computed"
 
 
 def _defending_team_id(spells: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
-    """The team NOT in possession, per spell -- ADR-019 dtype-safe (never a raw ``!=``)."""
-    from silly_kicks.id_compat import canonical_id, same_id
-
+    """The team NOT in possession, per spell."""
     non_ball = frames.loc[~_flag(frames["is_ball"]), ["game_id", "team_id"]].dropna()
     # Precomputed once per game rather than rescanned per spell: the per-row form was
     # O(n_spells x n_frames) on a frames table, and pandas-stubs types `.loc[mask, col]` as a
     # scalar union that no amount of casting reads cleanly.
     teams_by_game: dict[object, list] = {
-        canonical_id(gid): list(grp["team_id"].unique()) for gid, grp in non_ball.groupby("game_id", sort=False)
+        gid: list(grp["team_id"].unique()) for gid, grp in non_ball.groupby("game_id", sort=False)
     }
     out: list[object] = []
     for gid, poss in zip(spells["game_id"], spells["possessing_team"], strict=True):
-        other = [t for t in teams_by_game.get(canonical_id(gid), []) if not same_id(t, poss)]  # one game key (ADR-019)
+        other = [t for t in teams_by_game.get(gid, []) if t != poss]
         out.append(other[0] if other else np.nan)
     return pd.Series(out, index=spells.index)
 
@@ -47,7 +46,6 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
     ball position so the SHIPPED, pinned `bekkers_pi` implementation is what runs (spec §6.4 pins
     the measure; ADR-036 pins it again after the 3-method audit).
     """
-    from silly_kicks.id_compat import ids_match
     from silly_kicks.spadl import config as _cfg
 
     ball = frames.loc[_flag(frames["is_ball"]), ["game_id", "period_id", "frame_id", "x", "y"]]
@@ -77,7 +75,7 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
         strict=True,
     ):
         grp = frame_groups.get(gid, per, fid)
-        grp = grp[ids_match(grp["team_id"], team)]  # ADR-019 dtype-safe, vectorized
+        grp = grp[grp["team_id"] == team]
         if grp.empty or not np.isfinite(cx):
             carriers.append(pd.NA)
             continue
@@ -112,15 +110,13 @@ def _time_remaining(spells: pd.DataFrame, frames: pd.DataFrame) -> np.ndarray:
 
     Not to the end of the last spell: where no carrier is known at the end of a period, no spell reaches that end.
     """
-    from silly_kicks.id_compat import canonical_id_series
     from silly_kicks.tracking.frame_checks import rows_with_content
 
     keys = ["game_id", "period_id"]
     held = frames.loc[rows_with_content(frames), [*keys, "time_seconds"]]
     held = held.assign(time_seconds=float_values(held["time_seconds"]))
-    last = held.groupby(keys, observed=True)["time_seconds"].max().reset_index()
-    last = last.groupby([canonical_id_series(last[k]) for k in keys])["time_seconds"].max()
-    entered = pd.MultiIndex.from_arrays([canonical_id_series(spells[k]).to_numpy() for k in keys])
+    last = held.groupby(keys, observed=True)["time_seconds"].max()
+    entered = pd.MultiIndex.from_frame(spells[keys])
     return last.reindex(entered).to_numpy(dtype=float) - spells["entry_time"].to_numpy(dtype=float)
 
 
@@ -153,6 +149,9 @@ def join_layer2_confounders(
             "(layer2_config), or the design matrix will fail inside fit_propensity."
         )
 
+    spells, frames, actions = require_typed_ids(
+        "join_layer2_confounders", spells, frames, actions, home_team_id=home_team_id
+    )
     # Ordered AFTER the two guards above so a malformed call still reports the most specific cause.
     if frames is None or actions is None:
         raise ValueError(
@@ -160,7 +159,6 @@ def join_layer2_confounders(
             f"computed fresh ({CONFOUNDER_SOURCE}), so there is nothing to compute them from."
         )
 
-    from silly_kicks.id_compat import canonical_id_series
     from silly_kicks.tracking import add_pressure_on_actor, compute_defensive_line, resolve_defended_goals
 
     out = spells.copy()
@@ -177,11 +175,10 @@ def join_layer2_confounders(
     # The key has FOUR levels and the function computes for BOTH teams, so the DEFENDING team must
     # be selected -- Layer 2's confounder is the line the attacking spell FACES. Joining on three
     # levels would silently pick an arbitrary team's row.
-    # Both sides by canonical value: a key spelled one way in the spells and another in the frames is one key (ADR-019).
     keys = ["game_id", "period_id", "frame_id", "team_id"]
-    keyed = line.assign(**{k: canonical_id_series(line[k]) for k in keys}).set_index(keys)
+    keyed = line.astype({"team_id": object}).set_index(keys)
     spell_keys = (out["game_id"], out["period_id"], out["entry_frame_id"], _defending_team_id(out, frames))
-    idx = pd.MultiIndex.from_arrays([canonical_id_series(pd.Series(k)).to_numpy() for k in spell_keys])
+    idx = pd.MultiIndex.from_arrays(spell_keys)
     out["defensive_line_height"] = keyed["defensive_line_x"].reindex(idx).to_numpy()
     out["defensive_line_compactness"] = keyed["compactness_x"].reindex(idx).to_numpy()
 

@@ -66,7 +66,7 @@ KEYS = [e.key for e in G.POPULATION.entries if e.key not in NOT_CALLED]
 #: Cases whose warning classes follow the column's DTYPE, not the missing value, on the named pandas majors: a schema
 #: validator names a dtype that is not the schema's. ``test_a_declared_warning_follows_the_dtype`` holds each row.
 DTYPE_WARNINGS = {
-    ("silly_kicks.spadl.utils.validate_spadl", "df", "time_seconds"): (2,),
+    ("silly_kicks.spadl.utils.validate_spadl", "df", "time_seconds"): (2, 3),
     ("silly_kicks.atomic.spadl.utils.validate_atomic_spadl", "df", "time_seconds"): (2, 3),
 }
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])

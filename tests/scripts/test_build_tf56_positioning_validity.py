@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 
 import scripts.build_tf56_positioning_validity as drv
+from silly_kicks.typed_ids import to_typed_ids
 
 
 def _shard(*, n: int, gap_fn, conceded_fn, feasible: int, n_units: int = 3) -> pd.DataFrame:
@@ -235,13 +236,13 @@ def _positioning_scene():
     frame.loc[ball, "x"] = 26.0
     frame.loc[ball, "y"] = 34.0
     frame["ball_state"] = "alive"
-    frame["team_in_possession"] = 2
+    frame["team_in_possession"] = "2"
     frame["speed_source"] = "derived"
     frame["speed"] = np.hypot(frame["vx"].astype(float), frame["vy"].astype(float))
     if "time_seconds" not in frame.columns:
         frame["time_seconds"] = 100.0
     params = PositioningParams(sa=SAParams(num_iterations=25, patience=25))
-    return frame, xt, params
+    return to_typed_ids(frame), xt, params
 
 
 def test_measure_match_smoke_produces_a_valid_shard():
@@ -249,10 +250,10 @@ def test_measure_match_smoke_produces_a_valid_shard():
     # team 2 attacks; a couple of team-2 move actions in the frame's window feed the conceded leg.
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1],
+            "game_id": ["1", "1"],
             "period_id": [1, 1],
             "time_seconds": [101.0, 104.0],
-            "team_id": [2, 2],
+            "team_id": ["2", "2"],
             "type_id": [0, 0],
             "start_x": [60.0, 70.0],
             "start_y": [34.0, 34.0],
@@ -292,10 +293,10 @@ def test_injected_xt_roundtrips_and_scores_identically(tmp_path, spadl_actions):
 
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1],
+            "game_id": ["1", "1"],
             "period_id": [1, 1],
             "time_seconds": [101.0, 104.0],
-            "team_id": [2, 2],
+            "team_id": ["2", "2"],
             "type_id": [0, 0],
             "start_x": [60.0, 70.0],
             "start_y": [34.0, 34.0],

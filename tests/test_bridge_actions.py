@@ -5,6 +5,7 @@ The typed tables hold the facts of the file, so the actions must be the same to 
 
 from __future__ import annotations
 
+import decimal
 import json
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
@@ -29,6 +30,8 @@ from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl import (
     add_names,
     gradientsports,
+    metrica,
+    opta,
     skillcorner,
     sportec,
     statsbomb,
@@ -45,10 +48,12 @@ from silly_kicks.spadl.schema import (
 )
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
+from silly_kicks.typed_ids import to_typed_id
 from tests._sb_raw import flatten_events, parse_metadata
 from tests._skillcorner_sample import skillcorner_keepers
 from tests._typed_matches import FILES, by_event, dfl_events_with_final_whistle, dfl_slice_with_false_mark, tables
 from tests.ingest.wyscout import test_wy_tables as wy
+from tests.invariants._loaders import load_opta_2team_synthetic
 
 _SC = FILES["skillcorner"]
 _SB = Path(__file__).parent / "datasets" / "statsbomb" / "three-sixty"
@@ -157,7 +162,7 @@ def _gs_from_the_file() -> pd.DataFrame:
     files = FILES["gradientsports"]
     meta = json.loads(files["metadata"].read_text(encoding="utf-8"))[0]
     roster = json.loads(files["roster"].read_text(encoding="utf-8"))
-    team = {int(r["player"]["id"]): int(r["team"]["id"]) for r in roster}
+    team = {str(r["player"]["id"]): str(r["team"]["id"]) for r in roster}
     flat = _gs_typed(_gs_flat(json.loads(files["events"].read_text(encoding="utf-8"))), team)
     return gradientsports.convert_to_actions(
         flat,
@@ -268,7 +273,7 @@ def test_statsbomb_actions_do_not_depend_on_the_frames():
 
 def _wy_from_the_file(events, *, home: int) -> pd.DataFrame:
     """The actions of the events of one Wyscout match, as the released reader of the file made them. The player that the
-    file does not name (``playerId`` 0) is missing, as in the typed tables."""
+    file does not name (``playerId`` 0) is missing."""
     flat = [
         {
             "game_id": e["matchId"],
@@ -284,8 +289,7 @@ def _wy_from_the_file(events, *, home: int) -> pd.DataFrame:
         }
         for e in events
     ]
-    actions = wyscout.convert_to_actions(pd.DataFrame(flat), home)[0]
-    return actions.assign(player_id=actions["player_id"].astype("Int64").mask(actions["player_id"].eq(0)))
+    return wyscout.convert_to_actions(pd.DataFrame(flat), home)[0]
 
 
 def _wy_events() -> list:
@@ -401,13 +405,12 @@ def test_a_dfl_shot_inside_a_penalty_or_a_free_kick_is_a_shot(folder, kind, resu
 
 
 def test_gradientsports_actions_equal_the_converter_on_the_providers_own_file():
-    """The typed tables give the converter the facts of the events JSON; only the id form is new."""
+    """The typed tables give the converter the facts of the events JSON."""
     expected = _gs_from_the_file()
     actions = to_actions(tables("gradientsports"))
     assert len(expected) > 5
     _assert_equal_but_the_id_form(actions, expected, game_id="99998")
-    assert str(expected["player_id"].dtype) == "Int64"  # the converter keeps its integer contract
-    assert all(isinstance(v, str) for v in actions["player_id"].dropna())  # the bridge gives the typed ids
+    assert all(isinstance(v, str) for v in actions["player_id"].dropna())
 
 
 def _events_only(provider: str, folder: Path) -> tuple[Mapping[str, pa.Table], Mapping[str, pa.Table]]:
@@ -446,6 +449,63 @@ def test_the_actions_and_the_frames_of_a_match_have_one_id_form(provider):
         assert actions["player_id"].notna().any()  # non-vacuity
 
 
+#: A converter, and a call that gives it the events of a match.
+_CONVERTERS = {
+    "gradientsports": (gradientsports, lambda folder: _gs_from_the_file()),
+    "dfl": (sportec, lambda folder: _dfl_from_the_file()),
+    "skillcorner": (skillcorner, lambda folder: _from_the_file(_SC["events"])),
+    "statsbomb": (statsbomb, lambda folder: _sb_match(folder, _as_given)),
+    "wyscout": (wyscout, lambda folder: _wy_from_the_file(_wy_events(), home=wy.HOME)),
+    "opta": (opta, lambda folder: load_opta_2team_synthetic()),
+    "metrica": (metrica, lambda folder: metrica.convert_to_actions(
+        pd.read_parquet(Path(__file__).parent / "datasets" / "metrica" / "sample_match.parquet"),
+        home_team_id="Home", home_team_start_left=True)),
+}  # fmt: skip
+
+
+def _the_call(provider: str, folder: Path, monkeypatch):
+    """The converter of a provider, and what the last call of it was given."""
+    module, make = _CONVERTERS[provider]
+    convert, calls = module.convert_to_actions, []
+    monkeypatch.setattr(module, "convert_to_actions", lambda *a, **k: calls.append((a, k)) or convert(*a, **k))
+    make(folder)
+    return convert, *calls[-1]
+
+
+@pytest.mark.parametrize("dtype", ["category", "string[pyarrow]"])
+@pytest.mark.parametrize("provider", _CONVERTERS)
+def test_ids_of_a_stored_dtype_give_the_same_actions(tmp_path, monkeypatch, provider, dtype):
+    convert, (events, *rest), options = _the_call(provider, tmp_path, monkeypatch)
+    ids = [c for c in events if str(c).endswith(("game_id", "team_id", "player_id")) or c in ("team", "player")]
+    stored = {c: (events[c] if dtype == "category" else events[c].map(to_typed_id)).astype(dtype) for c in ids}
+    got = convert(events.assign(**stored), *rest, **options)[0]
+    pd.testing.assert_frame_equal(got, convert(events, *rest, **options)[0])
+
+
+@pytest.mark.parametrize("kind", ["player", "team"])
+@pytest.mark.parametrize("provider", _CONVERTERS)
+def test_a_missing_id_of_an_event_has_one_answer_for_each_mark(tmp_path, monkeypatch, provider, kind):
+    convert, (events, *rest), options = _the_call(provider, tmp_path, monkeypatch)
+    column = next(c for c in (f"{kind}_id", kind) if c in events)
+
+    def without(at, mark):
+        ids = pd.Series(events[column].tolist(), index=events.index, dtype=object)
+        ids.iloc[at] = mark
+        lost = events.assign(**{column: ids})
+        got = convert(lost, *rest, **options)[0]
+        ids = [c for c in got if str(c).endswith(("team_id", "player_id"))]
+        return got.assign(**{c: got[c].where(got[c].notna(), np.nan) for c in ids})  # the mark is no promise (ADR-155)
+
+    complete = convert(events, *rest, **options)[0]
+    named = np.flatnonzero(events[column].notna())
+    shows = (i for i in named[len(named) // 3 :] if not without(i, None).equals(complete))
+    at = next(shows, named[0])  # its loss is in the answer, but GS gives a player the one team of the player (ADR-001)
+    assert (provider, kind) == ("gradientsports", "team") or not without(at, None).equals(complete)
+    for mark in (np.nan, pd.NA, pd.NaT, decimal.Decimal("NaN")):
+        pd.testing.assert_frame_equal(without(at, mark), without(at, None))
+        pd.testing.assert_frame_equal(without(slice(None), mark), without(slice(None), None))  # two rows in a row
+
+
 _SCHEMA = {
     "dfl": SPORTEC_SPADL_COLUMNS,
     "gradientsports": GRADIENTSPORTS_SPADL_COLUMNS,
@@ -459,8 +519,7 @@ _SCHEMA = {
 def test_each_text_column_of_the_actions_has_the_dtype_object(provider):
     """Each column that the schema declares ``object``, and each id column, is ``object`` on pandas 2 and on pandas 3.
 
-    A column that pandas 3 builds from text is ``str`` unless the code gives its dtype. The ids of Gradient Sports are
-    text in the bridge (id form 1, ADR-146), not the ``Int64`` of the converter.
+    A column that pandas 3 builds from text is ``str`` unless the code gives its dtype.
     """
     given = tables(provider)
     schema = _SCHEMA[provider]
@@ -537,7 +596,6 @@ def test_the_gradientsports_tackle_ids_have_the_form_of_the_actors(tmp_path):
         assert set(actions[column].dropna()) <= set(frames[kind].dropna()), column
     winner = duels[0].winner_player
     assert winner in set(actions["player_id"])
-    assert int(winner) not in set(actions["player_id"])  # the converter's integer form joins no actor
 
 
 def test_the_tackle_winner_as_actor_keeps_the_id_form_of_the_bridge(tmp_path):
@@ -562,17 +620,6 @@ def test_a_reflection_keeps_the_tackle_ids(tmp_path):
     out = reflect(actions, pd.Series(True, index=actions.index), kinds=SPADL_REFLECTION_KINDS, on_unknown="raise")
     pd.testing.assert_frame_equal(out[tackle], actions[tackle], check_exact=True)
     assert not out["start_x"].equals(actions["start_x"])  # the other side: a point column moves
-
-
-def test_a_typed_id_map_that_is_not_one_to_one_is_refused():
-    """Two typed player ids that are one integer ("1001" and "01001") cannot both map back from the converter."""
-    given = dict(tables("gradientsports"))
-    players = given["players"]
-    row = players.slice(0, 1).to_pydict()
-    row["player_id"] = ["0" + row["player_id"][0]]
-    given["players"] = pa.concat_tables([players, pa.table(row, schema=players.schema)])
-    with pytest.raises(ValueError, match="are one integer"):
-        to_actions(given)
 
 
 def test_the_game_id_dtype_is_object():

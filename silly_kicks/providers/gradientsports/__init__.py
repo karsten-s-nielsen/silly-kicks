@@ -7,7 +7,7 @@ Public surface:
   list + ``roster`` list.
 
 Deliberately LIGHT: it imports ONLY ``.appearances`` (which is tracking-free -- ``keeper_identity`` +
-``id_compat`` + pandas/stdlib), so ``import silly_kicks.providers.gradientsports`` never pulls the
+``typed_ids`` + pandas/stdlib), so ``import silly_kicks.providers.gradientsports`` never pulls the
 heavy tracking / converter chain. The GS raw shaping (tracking + SPADL) still lives in
 ``spadl/gradientsports.py`` / ``tracking/gradientsports.py`` / ``scripts/_loader_pining.py`` and is
 NOT re-exported here.

@@ -45,11 +45,16 @@ NON_TABLE_NAMES: frozenset[str] = frozenset(
 _PROVIDER_CONVERTERS = ("convert_to_actions", "convert_to_frames")
 
 #: The packages that read the one text form of an id and refuse another (ADR-155).
-STRICT_PACKAGES = ("silly_kicks.corners",)
+STRICT_PACKAGES = tuple(
+    f"silly_kicks.{name}"
+    for name in "causal coordination corners gk_decision gkdv positioning restdefense territorial_defense".split()
+)
+#: A function of another package that does the same.
+STRICT_FUNCTIONS = ("silly_kicks.bridge.on_pitch_view",)
 
 
 def is_strict(key: str) -> bool:
-    return key.startswith(tuple(f"{package}." for package in STRICT_PACKAGES))
+    return key in STRICT_FUNCTIONS or key.startswith(tuple(f"{package}." for package in STRICT_PACKAGES))
 
 
 @dataclasses.dataclass(frozen=True)

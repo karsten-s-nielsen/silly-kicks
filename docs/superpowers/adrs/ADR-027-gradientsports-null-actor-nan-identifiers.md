@@ -122,3 +122,5 @@ backstopped by the behavioral NaN-safety gate.
   `tests/tracking/test_line_breaking.py` (NaN-route + cross-dtype opponent),
   `tests/tracking/test_space_creation.py::...::test_nan_team_action_on_healthy_frame_returns_nan_row`.
 - **Ships in:** silly-kicks 4.25.0.
+
+**Amendment (2026-12-31, ADR-155).** The id columns of the Gradient Sports converter are text now, and no longer `Int64`. The Atomic-SPADL conversion gives text ids too, so it no longer keeps the source dtype. The rest of the decision stays: a missing actor has a missing id, and no sentinel comes back.

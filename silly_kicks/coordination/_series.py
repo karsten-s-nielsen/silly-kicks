@@ -17,7 +17,6 @@ from silly_kicks.coordination._columns import DEFAULT_LEVELS
 from silly_kicks.coordination._compute import _amplitude_series, _cid, _cluster_inputs, _cluster_kernels, _context
 from silly_kicks.coordination._kernels._vector_coding import coupling_angle_deg, stationary_mask
 from silly_kicks.coordination._signals import CoordinationSignals, _sure_runs
-from silly_kicks.id_compat import same_id
 
 _PAIR_COLUMNS = (
     "game_id",
@@ -138,7 +137,7 @@ def _cluster_amplitude_series(signals) -> pd.DataFrame:
     rows: list[dict[str, Any]] = []
     for ps in signals.periods:
         for tm in ps.team_ids:
-            segments = _sure_runs(ps, ps.segments[tm], *(part for part in ps.open_samples if same_id(part[0], tm)))
+            segments = _sure_runs(ps, ps.segments[tm], *(part for part in ps.open_samples if part[0] == tm))
             for axis in ("x", "y"):
                 z, valid, _pids, _on = _cluster_inputs(ps, tm, axis, params)
                 if z.shape[1] == 0:

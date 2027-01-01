@@ -10,7 +10,7 @@ import pandas as pd
 from silly_kicks._missing import missing_rows
 from silly_kicks.spadl.config import field_length, field_width
 from silly_kicks.tracking import detect_ball_contacts
-from silly_kicks.typed_ids import require_typed_ids
+from silly_kicks.typed_ids import require_typed_ids, to_typed_ids
 
 from ._encode import _snapshots_by_game
 from ._identify import identify_corners
@@ -51,7 +51,7 @@ def prepare_corner_routine_training_data(
 
         rows = prepare_corner_routine_training_data(actions, frames, provider="skillcorner")
     """
-    require_typed_ids("prepare_corner_routine_training_data", actions, frames)
+    actions, frames = require_typed_ids("prepare_corner_routine_training_data", actions, frames)
     rows: list[dict] = []
     left_out = {"kick": 0}
     if frames is not None and not frames.empty:
@@ -60,7 +60,7 @@ def prepare_corner_routine_training_data(
         out = missing_rows(corners, "game_id", "period_id", "t_kick") | corners["kick_time_source"].eq("kick_estimated")
         left_out["kick"] = int(out.sum())
         rows = _places(corners[~out], frames)
-    places = pd.DataFrame(rows, columns=list(_PLACE_COLUMNS))
+    places = to_typed_ids(pd.DataFrame(rows, columns=list(_PLACE_COLUMNS)))
     return (places, left_out) if return_left_out else places
 
 
@@ -104,7 +104,7 @@ def corner_places_and_runs(
 
         init, target, runs = corner_places_and_runs(rows)
     """
-    require_typed_ids("corner_places_and_runs", snapshots)
+    snapshots = require_typed_ids("corner_places_and_runs", snapshots)
     if places not in ("all", "detected"):
         raise ValueError(f"places must be 'all' or 'detected', got {places!r}")
     rows = snapshots
@@ -124,7 +124,7 @@ def corner_term_matrix(runs: pd.DataFrame, zone_model: RunZoneModel) -> np.ndarr
 
         matrix = corner_term_matrix(runs, zone_model)
     """
-    require_typed_ids("corner_term_matrix", runs)
+    runs = require_typed_ids("corner_term_matrix", runs)
     # Occupancy default (no active_mask): only players whose target is in the danger+approach region
     # contribute to the term matrix -- stay-back/short players are excluded (spec section 6, 2026-10-18).
     rows = [

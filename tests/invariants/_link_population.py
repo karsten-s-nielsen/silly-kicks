@@ -28,6 +28,8 @@ import pandas as pd
 import pytest
 
 import silly_kicks
+from silly_kicks.typed_ids import to_typed_ids
+from tests.id_gate._population import is_strict
 from tests.scripts._script_population import CallGraph, call_graph, iter_package_modules, iter_script_modules
 
 #: The three link entry points (spec W9.6 seed).
@@ -259,6 +261,8 @@ def resolve_call(
     (``silly_kicks.atomic.*``) receives ``convert_to_atomic(actions)``, its documented input. With ``member_frame``
     the caller passes the member's own frame (``member_actions``), and the call does not convert it again."""
     call = _resolve_call(member)
+    if is_strict(member):  # its caller gives text ids (ADR-155)
+        return lambda actions, frames, links: call(to_typed_ids(actions), to_typed_ids(frames), links)
     if member_frame or not member.startswith("silly_kicks.atomic."):
         return call
     return lambda actions, frames, links: call(member_actions(member, actions), frames, links)

@@ -16,10 +16,10 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import ids_match
 
 # Public seam: the kinematic TTI shared with pitch control.
 from silly_kicks.tracking import compute_tti
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._config import ReachabilityParams
 
@@ -46,7 +46,7 @@ class Constraint(Protocol):
         --------
         Reject a candidate a player cannot reach in time::
 
-            feasible = constraint.is_feasible(player_id=10, candidate_xy=(9.0, 30.0), frame=frame)
+            feasible = constraint.is_feasible(player_id="10", candidate_xy=(9.0, 30.0), frame=frame)
         """
         ...
 
@@ -79,9 +79,10 @@ class ReachabilityConstraint:
         Feasibility is judged against the player's REAL position + velocity in ``frame``::
 
             c = ReachabilityConstraint(ReachabilityParams.default())
-            reachable = c.is_feasible(player_id=10, candidate_xy=(9.0, 30.0), frame=frame)
+            reachable = c.is_feasible(player_id="10", candidate_xy=(9.0, 30.0), frame=frame)
         """
-        rows = frame[ids_match(frame["player_id"], player_id) & ~_flag(frame["is_ball"])]
+        frame = require_typed_ids("ReachabilityConstraint.is_feasible", frame, player_id=player_id)
+        rows = frame[(frame["player_id"] == player_id) & ~_flag(frame["is_ball"])]
         if len(rows) == 0:
             return False  # unknown player -> fail-closed
         r = rows.iloc[0]

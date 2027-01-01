@@ -19,6 +19,8 @@ import pandas as pd
 import pytest
 from regressions.extratime._builders import CASES, run_converter
 
+from silly_kicks.typed_ids import to_typed_ids
+
 GOLD = Path(__file__).resolve().parent
 
 
@@ -35,7 +37,7 @@ def _norm_nulls(df: pd.DataFrame) -> pd.DataFrame:
 
 @pytest.mark.parametrize("case", CASES)
 def test_rt_only_output_value_identical_to_3_30_golden(case):
-    golden = pd.read_parquet(GOLD / f"golden_{case}_rt.parquet")
+    golden = to_typed_ids(pd.read_parquet(GOLD / f"golden_{case}_rt.parquet"))  # two of the files hold numbers
     current = run_converter(case, et=False, flag=None)  # same RT-only input as capture
     # The TF-51-prereq block-detection columns (shot_blocked / cross_blocked) are ADDITIVE and
     # post-date the 3.30 golden; they are not part of this test's existing-value-invariance claim.

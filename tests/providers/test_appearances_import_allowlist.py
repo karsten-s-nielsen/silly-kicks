@@ -5,7 +5,7 @@ produce the injected ``KeeperAppearances`` port (``silly_kicks.keeper_identity``
 data ALONE. An event-only metric (TF-59 PR2 ``shot_stopping``) must be able to reach these extractors
 without dragging in the heavy ``silly_kicks.tracking`` import chain -- the whole reason the resolver
 was promoted OUT of ``tracking/`` (amends ADR-078). So each extractor's OWN module-level imports must
-stay confined to the port + ``id_compat`` + pandas/stdlib.
+stay confined to the port + ``typed_ids`` + pandas/stdlib.
 
 This is an **AST module-level** check, NOT a runtime package import: the provider packages
 transitively pull ``tracking`` via the pre-existing sibling ``parse.py`` (e.g. sportec's DFL parser),
@@ -104,7 +104,7 @@ def test_extractor_never_imports_tracking_or_shot_stopping(path):
         f"{path.parent.name}/appearances.py imports banned module(s) {hits}. An event-only "
         "keeper-appearance extractor must NOT drag in silly_kicks.tracking (the promotion's whole "
         "point, amends ADR-078) nor depend on the shot_stopping consumer. Import the port "
-        "(silly_kicks.keeper_identity) + id_compat + pandas/stdlib only."
+        "(silly_kicks.keeper_identity) + typed_ids + pandas/stdlib only."
     )
 
 
@@ -149,7 +149,7 @@ def test_banned_detector_fires_on_a_planted_violation(tmp_path):
     assert not _is_banned("silly_kicks.tracking_helpers")
     assert not _is_banned("silly_kicks.keeper_identity")
     assert not _is_banned("silly_kicks.providers.sportec.parse")
-    assert not _is_banned("silly_kicks.id_compat")
+    assert not _is_banned("silly_kicks.typed_ids")
 
     planted = tmp_path / "_planted.py"
     planted.write_text("from silly_kicks.tracking import resolve_keeper_identities\n", encoding="utf-8")

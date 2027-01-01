@@ -116,6 +116,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
+from silly_kicks.typed_ids import to_typed_id
 
 from ..tracking import direction
 from . import config as spadlconfig
@@ -790,9 +791,9 @@ def _find_caution_pairs(
             continue
         foul_fouler = rows.get("foul_fouler", pd.Series([None])).iloc[idx] if "foul_fouler" in rows.columns else None
         if foul_fouler is not None and not pd.isna(foul_fouler) and "caution_player" in candidates.columns:
-            matched = candidates[candidates["caution_player"] == foul_fouler]
+            matched = candidates[candidates["caution_player"].map(to_typed_id) == to_typed_id(foul_fouler)]
         else:
-            matched = candidates[candidates["player_id"] == foul_row["player_id"]]
+            matched = candidates[candidates["player_id"].map(to_typed_id) == to_typed_id(foul_row["player_id"])]
         if not matched.empty:
             pairs[idx] = str(matched["caution_card_color"].iloc[0])
     return pairs
@@ -902,8 +903,8 @@ def _build_raw_actions(
     # when play_gk == "").
     play_gk_supplementary = np.zeros(n, dtype=bool)
     if goalkeeper_ids:
-        gk_str_set = {str(g) for g in goalkeeper_ids}
-        is_known_gk_player = rows["player_id"].astype(str).isin(gk_str_set).to_numpy()
+        keepers = set(map(to_typed_id, goalkeeper_ids)) - {None}
+        is_known_gk_player = rows["player_id"].map(to_typed_id).isin(keepers).to_numpy()
         play_gk_supplementary = is_play & (play_gk == "") & is_known_gk_player
 
     is_play_gk_any = is_play_known_qualifier | play_gk_supplementary

@@ -14,8 +14,8 @@ See NOTICE for full bibliographic citations.
 
 References
 ----------
-Lee, I. H. (2026). "Valuing passes in football using PAUSA (Pass Utility
-using Space Analysis)." arXiv:2506.09349.
+Lee, M., Jo, G., Hong, M., Bauer, P., & Ko, S.-K. (2026). "Valuing La Pausa: Quantifying Optimal Pass Timing
+Beyond Speed." MIT Sloan Sports Analytics Conference, paper 160.
 """
 
 from __future__ import annotations

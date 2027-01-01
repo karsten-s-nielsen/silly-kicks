@@ -27,7 +27,7 @@ from tests._perf_structural import assert_subquadratic_growth, call_counter
 
 
 def _threat_obj(one_frame, fitted_xt):
-    return ThreatObjective(xt=fitted_xt, goal_map=resolve_defended_goals(one_frame), attacking_team_id=2)
+    return ThreatObjective(xt=fitted_xt, goal_map=resolve_defended_goals(one_frame), attacking_team_id="2")
 
 
 def test_threat_pc_called_once_per_feasible_proposal_plus_incumbent(one_frame, fitted_xt, movable_ids, monkeypatch):

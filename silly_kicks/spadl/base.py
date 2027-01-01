@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd  # type: ignore
 
 from silly_kicks._missing import float_values, numeric_key
-from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal, ids_isin
+from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal
+from silly_kicks.typed_ids import to_typed_id
 
 from . import config as spadlconfig
 from .utils import _SET_PIECE_RESTART_TYPE_NAMES
@@ -174,8 +175,8 @@ _CROSSED_IDS = (
 
 def _known_goalkeepers(
     goalkeeper_ids: Iterable[int | str] | None, players: pd.Series, *, provider: str
-) -> frozenset[int | str]:
-    """The keepers of the match as a set. ``players`` are the players of its events.
+) -> frozenset[str]:
+    """The keepers of the match as a set of text ids. ``players`` are the players of its events.
 
     ``None`` and one text in the place of a set raise. If no given keeper is a player of the events, the caller of the
     converter gets one warning.
@@ -185,8 +186,8 @@ def _known_goalkeepers(
             f"{provider} convert_to_actions: goalkeeper_ids must hold the ids of the goalkeepers of the match, "
             f"got {goalkeeper_ids!r}."
         )
-    keepers = frozenset(goalkeeper_ids)
-    if not ids_isin(players, keepers).any():
+    keepers = frozenset(k for k in map(to_typed_id, goalkeeper_ids) if k is not None)
+    if not players.isin(keepers).any():
         warnings.warn(
             f"{provider}: none of the {len(keepers)} ids in goalkeeper_ids is a player of the events, so no action is "
             "a save, a claim or a pick-up of a keeper.",

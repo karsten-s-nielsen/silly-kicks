@@ -26,7 +26,7 @@ from tests.tracking.test_ghost_gk import _fitted_model
 
 
 def _build(frames: pd.DataFrame, **kwargs):
-    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1, **kwargs)
+    return build_ghost_frames(frames, model=_fitted_model()[0], home_team_id="1", **kwargs)
 
 
 def _invert(gm: GoalMap) -> GoalMap:

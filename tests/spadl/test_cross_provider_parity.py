@@ -24,6 +24,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.spadl import coverage_metrics
+from silly_kicks.typed_ids import require_typed_ids
 from tests._sb_raw import flatten_events
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -112,7 +113,7 @@ def _load_opta_fixture():
     events = pd.DataFrame(
         {
             "game_id": [1, 1],
-            "event_id": ["e1", "e2"],
+            "event_id": [1, 2],
             "period_id": [1, 1],
             "minute": [0, 0],
             "second": [1, 2],
@@ -213,11 +214,11 @@ def test_converter_returns_canonical_spadl_columns(provider: str):
     actions = _PROVIDER_LOADERS[provider]()
     assert "type_id" in actions.columns
     assert len(actions) > 0
+    require_typed_ids(provider, actions)  # each id is text (ADR-155)
 
     if provider in ("sportec", "gradientsports"):
         # Sportec (2.0.0) and Gradient Sports (2.6.0) output includes the 4 tackle_*_*_id
-        # columns per ADR-001 (different dtypes — sportec object, Gradient Sports Int64 —
-        # but same column set).
+        # columns per ADR-001.
         for col in (
             "tackle_winner_player_id",
             "tackle_winner_team_id",
@@ -279,9 +280,7 @@ def test_team_id_mirrors_input_team(provider: str):
     actions = _PROVIDER_LOADERS[provider]()
     expected = _input_team_values_for(provider)
 
-    # Cast output team_id to str for comparison (some providers use int,
-    # but membership comparison via str is robust across dtypes).
-    actual = set(actions["team_id"].dropna().astype(str).tolist())
+    actual = set(actions["team_id"].dropna())
 
     leaked = actual - expected
     assert not leaked, (

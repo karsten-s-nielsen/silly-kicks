@@ -704,8 +704,9 @@ The space creation features in silly_kicks/tracking/_space_creation.py
 The PAUSA pass utility metric in silly_kicks/tracking/_pausa.py
 (PR-S57, TF-42) implements:
 
-- Lee, I. H. (2026). "Valuing passes in football using PAUSA (Pass Utility
-  using Space Analysis)." arXiv:2506.09349.
+- Lee, M., Jo, G., Hong, M., Bauer, P., & Ko, S.-K. (2026). "Valuing La Pausa:
+  Quantifying Optimal Pass Timing Beyond Speed." MIT Sloan Sports Analytics
+  Conference, paper 160.
   (PAUSA temporal-spatial decomposition: temporal = actual/peak OBSO,
   spatial = actual/optimal OBSO, composite = temporal × spatial)
 

@@ -256,12 +256,12 @@ def test_gk_decision_keys_are_the_real_summarize_grain():
     from silly_kicks.gk_decision import GK_DECISION_KEYS, GK_DECISION_SAMPLE_COLUMNS, summarize_gk_decision
 
     base = {
-        "game_id": 100,
+        "game_id": "100",
         "period_id": 1,
         "decision_id": 0,
-        "keeper": 7,
-        "keeper_raw": 7,
-        "team_id": 55,
+        "keeper": "7",
+        "keeper_raw": "7",
+        "team_id": "55",
         "decision_value": 0.1,
         "chosen_ev": 0.5,
         "best_ev": 0.6,

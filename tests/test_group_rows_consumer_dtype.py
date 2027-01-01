@@ -128,5 +128,5 @@ def test_build_opportunities_survives_string_frame_id():
     f = frames({10.0: 5, 10.2: 5, 10.4: 5, 10.6: 5}, {t: WIDE for t in (10.0, 10.2, 10.4, 10.6)})
     f = f.copy()
     f["frame_id"] = f["frame_id"].astype(str)  # non-default key dtype -> canonicalized
-    out = O.build_opportunities(f, actions([]), home_team_id=5, model_metadata=META)
+    out = O.build_opportunities(f, actions([]), home_team_id="5", model_metadata=META)
     assert out is not None  # ran to completion under a string frame_id key

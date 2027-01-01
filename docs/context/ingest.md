@@ -39,7 +39,7 @@ ADR-144 (the off-pitch mark), ADR-145, ADR-146 and ADR-150 (the bridge) and ADR-
 - **StatsBomb and Wyscout actions** (ADR-150): `to_actions(tables)` gives the converter the facts of the typed tables in
   the form of the provider's file, so the converter keeps each rule. Frames change nothing. An event of `left_out` gives
   no action. A Wyscout action whose player the file does not name (`playerId` 0) has a missing player. The converters
-  called directly keep their integer ids.
+  called directly give the same text ids (ADR-155).
 - `silly_kicks.bridge.on_pitch_view(frames, tables)` gives the frames without the player rows that the typed `on_pitch`
   mark puts off the pitch. A null mark and an absent player keep their rows; the ball rows stay. Call it once after
   `to_frames`: `on_pitch_view(to_frames(tables), tables)` (ADR-148).

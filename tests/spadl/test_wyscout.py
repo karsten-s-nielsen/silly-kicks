@@ -1,6 +1,7 @@
 import pandas as pd
 import pytest
 
+from silly_kicks.spadl import _wyscout_events as wyscout_events
 from silly_kicks.spadl import config as spadl
 from silly_kicks.spadl import wyscout as wy
 from silly_kicks.spadl.schema import SPADL_COLUMNS, ConversionReport
@@ -332,6 +333,26 @@ def test_convert_simulations() -> None:
     assert len(actions) == 3
     assert actions.at[2, "type_id"] == spadl.actiontypes.index("take_on")
     assert actions.at[2, "result_id"] == spadl.results.index("fail")
+
+
+@pytest.mark.parametrize(
+    ("players", "passes"),
+    [(["7", "7"], 0), (["7", "8"], 1), ([None, float("nan")], 0), (["7", None], 1)],
+)
+def test_a_touch_is_a_pass_if_the_next_player_is_another_one(players, passes) -> None:
+    """Two events in a row that name no player keep the touch, as in 4.167.0: the file gave both the player 0."""
+    places = {c: [50.0, 50.0] for c in ("start_x", "start_y", "end_x", "end_y")}
+    flags = {c: [False, False] for c in ("interception", "missed_ball", "accurate", "not_accurate")}
+    events = pd.DataFrame({"type_id": 7, "subtype_id": 72, "team_id": "1", "player_id": players, **places, **flags})
+    assert (wyscout_events._convert_touches(events)["type_id"] == 8).sum() == passes
+
+
+@pytest.mark.parametrize("nobody", [0, 0.0, "0", None])
+def test_the_player_zero_is_a_missing_player(nobody) -> None:
+    """The file writes 0 where it names no player (ADR-150)."""
+    events = [_make_pass_event(event_id=i, milliseconds=1000.0 * i, player_id=p) for i, p in enumerate([nobody, 200])]
+    actions, _ = wy.convert_to_actions(pd.DataFrame(events).astype({"player_id": object}), 100)
+    assert actions["player_id"].isna().tolist() == [True, False, False]  # the added dribble has the next player
 
 
 def test_wyscout_keeper_claim() -> None:

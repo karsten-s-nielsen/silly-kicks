@@ -168,7 +168,7 @@ def _gkdv_scored(frames, home_team_id):
         .reset_index(drop=True)
     )
     cf, prov, _ = build_ghost_frames(
-        frames, home_team_id=home_team_id, carrier=carrier, params=GkdvParams(possession_stride=1)
+        frames, home_team_id=home_team_id, carrier=to_typed_ids(carrier), params=GkdvParams(possession_stride=1)
     )
     return cf, prov
 
@@ -221,7 +221,8 @@ _GKDV_DELTA_THREAT_RATIONALE = (
 
 
 def _call_gkdv_build_ghost_frames(actions, frames, links, home_team_id):
-    cf, prov = _gkdv_scored(frames, home_team_id)
+    actions, frames = to_typed_ids(actions), to_typed_ids(frames)
+    cf, prov = _gkdv_scored(frames, str(home_team_id))
     scored = prov[prov["drop_reason"].isna()]
     # `ids_equal` is POSITIONAL (fresh RangeIndex); `scored` carries a non-contiguous index
     # (prov is sorted+concat), so mask via `.to_numpy()` to avoid pandas label alignment --
@@ -288,7 +289,8 @@ _entry(
 def _call_gkdv_delta_das(actions, frames, links, home_team_id):
     from silly_kicks.gkdv import delta_das
 
-    cf, prov = _gkdv_scored(frames, home_team_id)
+    actions, frames = to_typed_ids(actions), to_typed_ids(frames)
+    cf, prov = _gkdv_scored(frames, str(home_team_id))
     vals = _gkdv_per_action(
         frames,
         cf,
@@ -305,7 +307,8 @@ def _call_gkdv_delta_threat(actions, frames, links, home_team_id):
     from silly_kicks.gkdv import delta_threat_suppression
     from silly_kicks.tracking import resolve_defended_goals
 
-    cf, prov = _gkdv_scored(frames, home_team_id)
+    actions, frames = to_typed_ids(actions), to_typed_ids(frames)
+    cf, prov = _gkdv_scored(frames, str(home_team_id))
     goal_map = resolve_defended_goals(frames)  # byte-identical to the engine's _pin_defended_goal
     xt = audit_xt()
     vals = _gkdv_per_action(
@@ -381,7 +384,7 @@ def _call_rest_defense(actions, frames, links, home_team_id):
     from scripts._sb_battery import audit_xt
     from silly_kicks.restdefense import RD_METRIC_COLUMNS, compute_rest_defense
 
-    samples, _ = compute_rest_defense(actions, frames, links=links, xt=audit_xt())
+    samples, _ = compute_rest_defense(to_typed_ids(actions), to_typed_ids(frames), links=links, xt=audit_xt())
     cols = ["action_id", *RD_METRIC_COLUMNS, "rd_geometry_source"]
     metrics = samples[cols].drop_duplicates(subset=["action_id"])
     return actions[["action_id"]].merge(metrics, on="action_id", how="left")

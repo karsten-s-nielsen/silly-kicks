@@ -22,11 +22,11 @@ def _model():
 
 
 def _defending_gk(frames):
-    return frames[(frames["team_id"] == 1) & frames["is_goalkeeper"].astype(bool)]
+    return frames[(frames["team_id"] == "1") & frames["is_goalkeeper"].astype(bool)]
 
 
 def _away_gk(frames):
-    return frames[(frames["team_id"] == 2) & frames["is_goalkeeper"].astype(bool)]
+    return frames[(frames["team_id"] == "2") & frames["is_goalkeeper"].astype(bool)]
 
 
 def _substitution_window(frames):
@@ -46,7 +46,9 @@ def test_saturating_goalline_puts_defending_keeper_on_the_defended_goal_line():
     from silly_kicks.gkdv._probe import impose_defending_keeper_dose
 
     frames = in_domain_frames()
-    imposed, targets = impose_defending_keeper_dose(frames, home_team_id=1, dose="saturating_goalline", model=_model())
+    imposed, targets = impose_defending_keeper_dose(
+        frames, home_team_id="1", dose="saturating_goalline", model=_model()
+    )
     assert len(targets), "fixture must produce at least one scored defending frame"
     gk = _defending_gk(imposed)
     assert float(gk["x"].iloc[0]) == 0.0  # defended goal line (x=0) centre
@@ -59,7 +61,7 @@ def test_ladder_moves_defending_keeper_toward_the_defended_goal():
     from silly_kicks.gkdv._probe import impose_defending_keeper_dose
 
     frames = in_domain_frames()
-    imposed, _ = impose_defending_keeper_dose(frames, home_team_id=1, dose="ladder", displacement=3.0, model=_model())
+    imposed, _ = impose_defending_keeper_dose(frames, home_team_id="1", dose="ladder", displacement=3.0, model=_model())
     # p1 at x=5 defending x=0 -> 3 m toward the goal -> x=2.0
     assert float(_defending_gk(imposed)["x"].iloc[0]) == 2.0
 
@@ -68,7 +70,7 @@ def test_saturating_x30_is_30m_from_the_defended_goal():
     from silly_kicks.gkdv._probe import impose_defending_keeper_dose
 
     frames = in_domain_frames()
-    imposed, _ = impose_defending_keeper_dose(frames, home_team_id=1, dose="saturating_x30", model=_model())
+    imposed, _ = impose_defending_keeper_dose(frames, home_team_id="1", dose="saturating_x30", model=_model())
     assert float(_defending_gk(imposed)["x"].iloc[0]) == 30.0  # goal-relative x=30 from x=0
 
 
@@ -76,7 +78,7 @@ def test_targets_carry_the_task3_contract_columns():
     from silly_kicks.gkdv._probe import impose_defending_keeper_dose
 
     frames = in_domain_frames()
-    _, targets = impose_defending_keeper_dose(frames, home_team_id=1, dose="ladder", displacement=2.0, model=_model())
+    _, targets = impose_defending_keeper_dose(frames, home_team_id="1", dose="ladder", displacement=2.0, model=_model())
     # the Task 1 -> Task 3 producer/consumer contract (plan P1 ripple)
     for col in (
         "game_id",
@@ -103,7 +105,9 @@ def test_multi_keeper_frame_does_not_fan_out():
 
     frames = _substitution_window(in_domain_frames())
     # (pre-fix this RAISES ValueError: Length mismatch)
-    imposed, targets = impose_defending_keeper_dose(frames, home_team_id=1, dose="saturating_goalline", model=_model())
+    imposed, targets = impose_defending_keeper_dose(
+        frames, home_team_id="1", dose="saturating_goalline", model=_model()
+    )
 
     assert len(targets), "domain must be non-empty (else the guard is vacuous)"
     # the dedup made targets one row per (frame, defending team) -- no fan-out
@@ -112,7 +116,7 @@ def test_multi_keeper_frame_does_not_fan_out():
     # substitution is in-place: no rows added or lost
     assert len(imposed) == len(frames)
     # non-vacuity: the defending keeper(s) actually moved to the defended goal line (x=0), factual was x!=0
-    defending = imposed[(imposed["team_id"] == 1) & imposed["is_goalkeeper"].astype(bool)]
+    defending = imposed[(imposed["team_id"] == "1") & imposed["is_goalkeeper"].astype(bool)]
     assert (defending["x"] == 0.0).all(), "defending keeper rows not substituted to the dose position"
     assert (_defending_gk(frames)["x"] != 0.0).all(), "factual keeper already at the goal line -- vacuous"
     # the away keeper is untouched
@@ -125,7 +129,9 @@ def test_a_dose_moves_no_estimated_keeper():
 
     frames = multi_frame_in_domain(6).assign(source_provider="skillcorner", visibility=True)
     frames.loc[(frames["player_id"] == "p1") & (frames["frame_id"] == 5), "visibility"] = False
-    imposed, targets = impose_defending_keeper_dose(frames, home_team_id=1, dose="saturating_goalline", model=_model())
+    imposed, targets = impose_defending_keeper_dose(
+        frames, home_team_id="1", dose="saturating_goalline", model=_model()
+    )
     assert targets["frame_id"].tolist() == [0]
     keeper = _defending_gk(imposed).set_index("frame_id")["x"]
     assert keeper[0] == 0.0 and keeper[5] == _defending_gk(frames).set_index("frame_id")["x"][5] != 0.0
