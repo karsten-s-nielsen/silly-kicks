@@ -134,7 +134,7 @@ def test_a_decision_with_no_keeper_is_scored():
     samples, report = compute_gk_decision_value(_FakeOptionSet(_rows(recs)))
     assert report.n_scored == 3  # NaN-keeper decision still scored (no crash)
     canon = samples[samples["decision_id"].isin(["d1", "d2"])]["keeper"]
-    assert canon.nunique() == 1
+    assert set(canon) == {"9"}
     agg = summarize_gk_decision(samples)
     assert agg[agg["keeper"] == canon.iloc[0]]["n_decisions"].iloc[0] == 2  # not split across matches
 

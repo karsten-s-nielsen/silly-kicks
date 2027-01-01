@@ -65,10 +65,10 @@ def _events_gk_sub() -> list[dict]:  # 2 periods present; team-20 keeper 902 sub
 
 def test_gk_sub_distinct_keepers_and_non_keeper_ignored() -> None:
     ap = extract_keeper_appearances(_events_gk_sub(), _roster(), game_id="gs1")
-    team10 = {int(x) for x in ap[ap["team_id"] == "10"]["player_id"]}
-    team20 = {int(x) for x in ap[ap["team_id"] == "20"]["player_id"]}
-    assert team10 == {901}  # team 10 keeper plays throughout; non-keeper sub ignored
-    assert team20 == {902, 999}  # team 20: starter 902 then replacement 999
+    team10 = set(ap[ap["team_id"] == "10"]["player_id"])
+    team20 = set(ap[ap["team_id"] == "20"]["player_id"])
+    assert team10 == {"901"}  # team 10 keeper plays throughout; non-keeper sub ignored
+    assert team20 == {"902", "999"}  # team 20: starter 902 then replacement 999
     assert (ap["source"] == "sub_events").any()  # the replacement segment is sub-sourced
 
 
@@ -78,7 +78,7 @@ def test_per_period_rows() -> None:
     t10 = ap[(ap["team_id"] == "10")]
     assert set(t10["period_id"]) == {1, 2}
     # team-20 starter 902: p1 open + p2 closed at 130; replacement 999: p2 from 130
-    t20_902 = ap[(ap["team_id"] == "20") & (ap["player_id"].astype(str) == "902")]
+    t20_902 = ap[(ap["team_id"] == "20") & (ap["player_id"] == "902")]
     assert set(t20_902["period_id"]) == {1, 2}
 
 
@@ -86,8 +86,8 @@ def test_sub_time_splits_team20_starter_and_replacement() -> None:
     ap = extract_keeper_appearances(_events_gk_sub(), _roster(), game_id="gs1")
     # 902's period-2 tenure ends exactly at the null-teamId sub time (team derived from the
     # OUTGOING player's roster team); 999 opens there to the period end (sub_events).
-    p902 = ap[(ap["player_id"].astype(str) == "902") & (ap["period_id"] == 2)].iloc[0]
-    p999 = ap[(ap["player_id"].astype(str) == "999") & (ap["period_id"] == 2)].iloc[0]
+    p902 = ap[(ap["player_id"] == "902") & (ap["period_id"] == 2)].iloc[0]
+    p999 = ap[(ap["player_id"] == "999") & (ap["period_id"] == 2)].iloc[0]
     assert p902["end_time_seconds"] == 130.0
     assert p999["start_time_seconds"] == 130.0
     assert p999["source"] == "sub_events"
@@ -98,7 +98,7 @@ def test_starters_open_at_period_one() -> None:
     ap = extract_keeper_appearances(_events_gk_sub(), _roster(), game_id="gs1")
     # Both starters open period 1 at 0.0 (starting_xi), open to the period end.
     p1_starters = ap[(ap["period_id"] == 1) & (ap["source"] == "starting_xi")]
-    assert {int(x) for x in p1_starters["player_id"]} == {901, 902}
+    assert set(p1_starters["player_id"]) == {"901", "902"}
     assert (p1_starters["start_time_seconds"] == 0.0).all()
     assert bool(np.isinf(p1_starters["end_time_seconds"]).all())
     validate_keeper_appearances(ap)
@@ -135,11 +135,9 @@ def test_real_world_shape_acting_starter_not_smallest_id() -> None:
     ]
     ap = extract_keeper_appearances(events, roster, game_id="10502")
     # The ACTING starter is picked, NOT the smallest canonical id (8020 / 21000).
-    assert {int(x) for x in ap[ap["team_id"] == "366"]["player_id"]} == {11241}
-    assert {int(x) for x in ap[ap["team_id"] == "900"]["player_id"]} == {22000}
     # No interval is emitted for a never-acting bench keeper.
-    all_players = {int(x) for x in ap["player_id"]}
-    assert all_players.isdisjoint({8020, 11099, 21000})
+    keepers = set(zip(ap["game_id"], ap["team_id"], ap["player_id"], strict=True))
+    assert keepers == {("10502", "366", "11241"), ("10502", "900", "22000")}
     # And it is a valid port (one starting_xi interval per team-period, open to the end).
     assert (ap["source"] == "starting_xi").all()
     validate_keeper_appearances(ap)
@@ -154,8 +152,8 @@ def test_flat_roster_and_null_teamid_derivation() -> None:
         {"playerId": 500, "teamId": 10, "positionGroupType": "DEF"},
     ]
     ap = extract_keeper_appearances(_events_gk_sub(), flat_roster, game_id="gs1")
-    assert {int(x) for x in ap[ap["team_id"] == "20"]["player_id"]} == {902, 999}
-    assert {int(x) for x in ap[ap["team_id"] == "10"]["player_id"]} == {901}
+    assert set(ap[ap["team_id"] == "20"]["player_id"]) == {"902", "999"}
+    assert set(ap[ap["team_id"] == "10"]["player_id"]) == {"901"}
 
 
 def test_no_subs_one_interval_per_team_period() -> None:

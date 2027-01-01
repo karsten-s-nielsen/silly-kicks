@@ -35,7 +35,8 @@ def test_full_match_two_keepers_open_intervals() -> None:
     # Real committed match: 2 periods, no GK sub -> each starter is decomposed into a period-1 AND a
     # period-2 row, every one opening at 0.0 and open (end == +inf) to the period end.
     ev = _load("7584.json")
-    ap = extract_keeper_appearances(ev, game_id="7584")
+    ap = extract_keeper_appearances(ev, game_id=7584)
+    assert set(ap["game_id"]) == {"7584"}
     starters = ap[ap["start_time_seconds"] == 0.0]
     assert starters["team_id"].nunique() == 2  # one starting keeper per team
     assert len(starters) == 4  # 2 keepers x 2 periods, each period opening at 0.0

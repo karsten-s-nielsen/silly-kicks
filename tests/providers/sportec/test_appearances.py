@@ -120,6 +120,7 @@ def test_number_ids_in_the_events_are_the_text_ids_of_the_match_info() -> None:
     )
     events = _bronze().map(lambda value: number.get(value, value))
     want = extract_keeper_appearances(info, _bronze(), game_id="7")
+    assert set(want["game_id"]) == {"7"}
     want = want.map(lambda value: text.get(value, value)).astype(want.dtypes)
     pd.testing.assert_frame_equal(extract_keeper_appearances(typed, events, game_id=7), want)
 

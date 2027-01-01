@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks.typed_ids import to_typed_id
 
 # NOTE: Metrica does NOT import the SkillCorner nominal clock constant. Metrica sample
 # games use MIXED raw clocks (some continuous, some period-relative --- verified on real
@@ -83,7 +84,7 @@ def convert_to_frames(
     bronze: pd.DataFrame,
     *,
     home_team_id: Any = "Home",
-    jersey_to_player_id: dict[str, dict[str, str]] | None = None,
+    jersey_to_player_id: dict[str, dict[str, Any]] | None = None,
     output_convention: Literal["absolute_frame", "ltr"] = "ltr",
     home_team_start_left: bool | None = None,
     home_team_start_left_extratime: bool | None = None,
@@ -97,9 +98,9 @@ def convert_to_frames(
         Metrica tracking bronze; required columns: see ``EXPECTED_INPUT_COLUMNS``.
     home_team_id : Any, default "Home"
         Team label used for the home rows (Metrica is anonymized --- "Home"/"Away").
-    jersey_to_player_id : dict[str, dict[str, str]] | None
-        ``{"Home": {jersey: player_id}, "Away": {...}}`` from the consumer's roster;
-        ``None`` => synthetic ``f"{team}_{jersey}"`` ids.
+    jersey_to_player_id : dict[str, dict[str, Any]] | None
+        ``{"Home": {jersey: player_id}, "Away": {...}}`` from the consumer's roster, in
+        numbers or text; the frames give text. ``None`` => synthetic ``f"{team}_{jersey}"`` ids.
     output_convention : {"absolute_frame", "ltr"}, default "ltr"
         ``"ltr"`` orients via the geometric net (``home_team_start_left=None``) or the
         flag-based ``orient_frames_to_ltr`` (when a flag is supplied). ``"absolute_frame"``
@@ -150,7 +151,7 @@ def convert_to_frames(
     # roster map (team, jersey) -> player_id via a VECTORIZED merge (no per-row python loop);
     # synthetic f"{team}_{jersey}" fallback for unmapped jerseys.
     roster_df = pd.DataFrame(
-        [(t, j, p) for t, d in roster.items() for j, p in d.items()],
+        [(t, j, to_typed_id(p)) for t, d in roster.items() for j, p in d.items()],
         columns=["team_id", "jersey", "player_id"],
     )
     if not roster_df.empty:

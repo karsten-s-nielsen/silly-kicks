@@ -25,7 +25,7 @@ ADR-019 chose tolerance: each comparison of two ids accepts `366`, `366.0` and `
 
 ### Which column is an id column
 
-A column is an id column if its name ends with `game_id`, `team_id`, `player_id` or `original_event_id`. Cycle 2 added three endings that a caller gives: `possessor_id` (`parse_passing_options` gives it to `gk_decision`), `keeper_id` (an option set of the caller for `compute_gk_decision_value`) and `possessing_team` (a script gives the spells of `build_opportunities` to `join_layer2_confounders`). A test reads the source of each strict package. Each other name there that ends with `_id` must stand on a written list, so a cycle cannot forget one. The list holds the numbers, and the ids that a package makes from checked ids (`team_a_id`, `defender_id`, `gk_id`).
+A column is an id column if its name ends with `game_id`, `team_id`, `player_id` or `original_event_id`. Cycle 2 added three endings that a caller gives. `parse_passing_options` gives `possessor_id` to `gk_decision`. An option set of the caller gives `keeper_id` to `compute_gk_decision_value`. A script gives `possessing_team`, in the spells of `build_opportunities`, to `join_layer2_confounders`. A test reads the source of each strict package. Each other name there that ends with `_id` must stand on a written list, so a cycle cannot forget one. The list holds the numbers, and the ids that a package makes from checked ids (`team_a_id`, `defender_id`, `gk_id`).
 
 **The limit:** the test sees names with `_id` alone. An id can stand in a column with another name, for example `keeper` in the output of `gk_decision`, or `tackle_winner`. The spec of each cycle names these for its packages.
 

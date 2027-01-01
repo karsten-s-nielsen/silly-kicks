@@ -161,8 +161,6 @@ def require_typed_ids(where: str, /, *tables: pd.DataFrame | None, **ids: Any) -
     for name, value in ids.items():
         given = list(value) if pd.api.types.is_list_like(value) else [value]
         if not all(isinstance(one, str) or pd.isna(one) for one in given):
-            raise TypeError(
-                f"{where}: {name} is not text. Give the text that silly_kicks.typed_ids.to_typed_ids makes of the id."
-            )
+            raise TypeError(f"{where}: {name} is not text. Give each id to silly_kicks.typed_ids.to_typed_id first.")
     typed = tuple(None if table is None else _one_reading(table) for table in tables)
     return typed[0] if len(typed) == 1 else typed or None

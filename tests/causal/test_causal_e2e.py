@@ -98,7 +98,7 @@ def test_run_with_fake_loader(tmp_path, monkeypatch):
     frames = _multi_spell_frames(80)
     acts = _synth_actions(frames)
     fake = types.ModuleType("_loader_pining")
-    load = Load(lambda ref: ("skillcorner", "m1", acts, frames, 5), frames_form=None)
+    load = Load(lambda ref: ("skillcorner", "m1", acts, frames, "5"), frames_form=None)
     fake.pining_source = lambda *a, **kw: ([MatchRef("skillcorner", "m1", {})], load)  # type: ignore[attr-defined]
     fake.resolve_cache_dir = lambda cache_dir: cache_dir  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "_loader_pining", fake)

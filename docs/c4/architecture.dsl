@@ -188,7 +188,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- Relationships: TF-56 prescriptive defensive-positioning optimiser ---
         analyst -> positioning "Optimises the best reachable defensive shape + scores positioning_gap (INJECTED fitted xt) via" "optimise_positions() / compute_positioning_gap()"
         positioning -> tracking "Reads xT-weighted pitch-control threat, kinematic TTI, goal map, ball-carrier from" "compute_threat_pc / compute_tti / resolve_defended_goals / infer_ball_carrier (PUBLIC seams; never reverse, allowlist-gated)"
-        positioning -> spadl "Reads pitch geometry (field dims) + canonical id helpers from" "Python import"
+        positioning -> spadl "Reads pitch geometry (field dims) from" "Python import"
         // --- Relationships: TF-52 event-only team KPIs ---
         analyst -> team_metrics "Computes event-only per-(game, team) team KPIs (pressing, progression, build-up, counter-press) via" "compute_team_kpis()"
         team_metrics -> spadl "Reads SPADL actions, add_possessions, reflection + canonical id helpers from" "Python import"

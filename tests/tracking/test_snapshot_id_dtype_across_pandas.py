@@ -153,3 +153,4 @@ def test_an_id_is_text_on_each_pandas() -> None:
     for source in (_NUMPY_INT, "Int64", "object"):
         frames, _links = T.snapshot_to_tracking_frames(_snapshots(source), _actions().assign(game_id=["m1"]))
         assert set(frames["player_id"].dropna()) == {"7", "9"} and set(frames["game_id"]) == {"m1"}, source
+        assert set(frames["team_id"].dropna()) == {"1", "2"}, source

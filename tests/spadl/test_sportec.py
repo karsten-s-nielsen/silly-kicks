@@ -1025,6 +1025,7 @@ class TestSportecGoalkeeperIdsSupplementary:
             df, home_team_id="T-HOME", goalkeeper_ids={keeper}, home_team_start_left=True
         )
         assert actions["type_id"].tolist() == [spadlconfig.actiontype_id[t] for t in ("keeper_pick_up", "pass")]
+        assert set(actions["player_id"]) == {"7"}
 
     @pytest.mark.parametrize("mark", [None, float("nan"), pd.NA, pd.NaT, Decimal("NaN")])
     def test_an_event_with_no_player_is_no_act_of_a_keeper(self, mark):

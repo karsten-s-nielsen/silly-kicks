@@ -35,8 +35,8 @@ carries a REDUCED ``match.json`` with no ``match_periods`` / ``by_period`` (only
 intervals to extract) -- interval resolution then falls back to the coarse keeper map downstream. The
 by_period-bearing A-League schema is where intervals are extractable.
 
-SkillCorner ids are STRINGS; the port's id columns are ``object``, so they are stored as they are. Imports are
-confined to :mod:`silly_kicks.keeper_identity` + pandas/stdlib -- NOT :mod:`silly_kicks.tracking`.
+The open match files have whole numbers for ids; each id is read as text (ADR-155). Imports are confined to
+:mod:`silly_kicks.keeper_identity` + :mod:`silly_kicks.typed_ids` + pandas/stdlib -- NOT :mod:`silly_kicks.tracking`.
 
 See NOTICE for full bibliographic citations.
 """
@@ -53,6 +53,7 @@ from silly_kicks.keeper_identity import (
     KeeperSegment,
     build_keeper_appearances_from_segments,
 )
+from silly_kicks.typed_ids import to_typed_id
 
 __all__ = ["extract_keeper_appearances"]
 
@@ -211,8 +212,8 @@ def _keeper_segment(
         end_time = (last_end_frame - last_period_start) / fps_last
 
     return KeeperSegment(
-        team_id=player.get("team_id"),
-        player_id=player.get("id"),
+        team_id=to_typed_id(player.get("team_id")),
+        player_id=to_typed_id(player.get("id")),
         source="native_intervals",
         start_period=first_period_int,
         start_time=start_time,
@@ -245,8 +246,7 @@ def extract_keeper_appearances(match_json: dict, *, game_id: object = None) -> p
 
     See NOTICE for full bibliographic citations.
     """
-    if game_id is None:
-        game_id = match_json.get("id")
+    game_id = to_typed_id(match_json.get("id") if game_id is None else game_id)
 
     match_periods = match_json.get("match_periods") or []
     by_name, period_ints, final_period_int, final_end_frame, fps_by_period = _index_match_periods(match_periods)

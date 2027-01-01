@@ -76,12 +76,13 @@ def test_a_pass_like_own_goal_is_followed_by_its_owngoal_atom(own_goal_type, nex
     assert atomicconfig.actiontypes[convert_to_atomic(actions)["type_id"].iloc[1]] == "owngoal"
 
 
-@pytest.mark.parametrize("col", ["game_id", "team_id", "player_id"])
+@pytest.mark.parametrize("col", ["game_id", "team_id", "player_id", "original_event_id"])
 @pytest.mark.parametrize(
     ("kind", "dtype"), [(str, None), (str, "string"), (str, "category"), (int, "Int64"), (int, "category")]
 )
 def test_an_atomic_id_is_text(spadl_actions: pd.DataFrame, col, kind, dtype) -> None:
     """Each spelling of an id gives the same text, and a missing id stays missing (A6; None infers `str`)."""
+    spadl_actions = spadl_actions.assign(original_event_id=spadl_actions["action_id"])  # the file has no numbers
     big = 2**60 * (dtype == "Int64")  # float64 joins two ids above 2**53; 88: pass, then goalkick; 30|31: two games
     ids = [kind(v + big + (i > 30)) if i % 7 and i != 88 else None for i, v in enumerate(spadl_actions[col])]
     actions = spadl_actions.assign(**{col: pd.Series(ids, index=spadl_actions.index, dtype=dtype)})
