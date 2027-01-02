@@ -74,7 +74,7 @@ _SUPPRESSION_BASE: dict[int, tuple[float, float]] = {
     25: (10.0, 34.0),  # away receiver -> broken in behind, in D's zone
 }
 
-#: Entry-scoped scene variants: ONE entry runs on its variant, on both legs and in the applicability probe -- the
+#: Entry-scoped scene variants: the entry runs on its variant, on both legs and in the applicability probe -- the
 #: declared players stand at the declared bases in the declared actions. The shared scene and ``FIXTURE_VERSION`` stay
 #: as they are, so no other entry's verdict moves; every lock message names the variant that ran. ``shot_pressed``
 #: (add_defensive_credit): the shot rules credit a defender within 3 m of an in-box shot's start, and the ``near``
@@ -84,14 +84,20 @@ _SUPPRESSION_BASE: dict[int, tuple[float, float]] = {
 #: (action 2): the nearest row, inside the radius. Base = target minus ``_offset`` at the shot's time (layout index 18).
 #: ``each_player_seen`` (add_detection_coverage) moves nobody: the stream of Leg B is of a provider that sees each
 #: player, because that function has no answer for the provider ``synthetic``.
+#: ``teammate_at_shot`` (add_xshot_occurrence, add_xcross_attempt): the ``near`` probe must move a player whom the
+#: models read, in a frame that has a value before and after. Home #14 stands 0.8 m beside the ball of the shot. With
+#: ``shot_pressed`` there is no value before the move, as the ball then belongs to the away team.
 _VARIANT_BASE: dict[str, dict[int, dict[int, tuple[float, float]]]] = {
     "shot_pressed": {2: {27: (96.2614, 35.7776)}},
+    "teammate_at_shot": {2: {14: (93.55, 33.0273)}},
     "each_player_seen": {},
 }
 #: entry name -> its scene variant (read by the harness, the applicability probe and the regenerator).
 ENTRY_VARIANTS: dict[str, str] = {
     "add_defensive_credit": "shot_pressed",
     "add_detection_coverage": "each_player_seen",
+    "add_xcross_attempt": "teammate_at_shot",
+    "add_xshot_occurrence": "teammate_at_shot",
 }
 
 #: Acting player per action_id (for the `is_actor` freeze-frame flag, TF-54b actor bridge).

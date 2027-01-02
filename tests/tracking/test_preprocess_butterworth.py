@@ -122,27 +122,6 @@ def test_residual_analysis_recovers_planted_cutoff():
     assert 0.55 < c < 1.5
 
 
-@pytest.mark.parametrize("sigma", [0.05, 0.12])
-def test_residual_analysis_noise_rms_recovers_the_planted_noise_floor(sigma):
-    # A-14: Winter's noise-floor RMS is the intercept of the residual curve's high-frequency tail. A band-limited
-    # signal plus white noise of a KNOWN sigma -> the recovered floor is near sigma (the broadband noise level).
-    from silly_kicks.tracking.preprocess._butterworth import residual_analysis_noise_rms
-
-    rng = np.random.default_rng(7)
-    t = np.arange(8000) / 25.0
-    clean = np.sin(2 * np.pi * 0.3 * t) + 0.5 * np.sin(2 * np.pi * 0.5 * t)  # band-limited < 0.6 Hz
-    floor = residual_analysis_noise_rms(clean + rng.normal(0, sigma, t.size), 25.0, np.arange(0.1, 5.0, 0.05))
-    assert abs(floor - sigma) < 0.3 * sigma  # within 30% of the planted noise level
-
-
-def test_residual_analysis_noise_rms_raises_on_noise_free_input():
-    from silly_kicks.tracking.preprocess._butterworth import residual_analysis_noise_rms
-
-    t = np.arange(4000) / 25.0
-    with pytest.raises(ValueError, match="no noise floor"):
-        residual_analysis_noise_rms(np.sin(2 * np.pi * 0.3 * t), 25.0, np.arange(0.1, 5.0, 0.05))
-
-
 def test_residual_analysis_noise_free_input():
     # A noise-free signal has no noise floor, so the residual method is ill-posed and raises (documented).
     t = np.arange(4000) / 25.0

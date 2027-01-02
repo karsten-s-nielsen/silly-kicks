@@ -1388,7 +1388,7 @@ def _five_windows(*between):
     windows = pd.concat([one] * 5, ignore_index=True).assign(window_id=range(5), start_time_s=starts, end_time_s=ends)
     params = dataclasses.replace(_FAST, max_stoppage_s=5.0, band_low_cpm=10.0, band_high_cpm=20.0, welch_segment_s=8.0)
     signals = build_coordination_signals(f, windows=windows, params=params, actions=actions, stoppage_evidence="events")
-    return _compute._result_from_signals(signals, levels=("team_team", "dyad"))
+    return _compute.score_coordination_signals(signals, levels=("team_team", "dyad"))
 
 
 @pytest.mark.parametrize(

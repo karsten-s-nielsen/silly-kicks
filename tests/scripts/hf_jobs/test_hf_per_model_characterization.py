@@ -79,7 +79,7 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 #: have an owner eval over the staged corpus.
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<the campaign file>, "0" * 40))``.
-_CAMPAIGN = "e6b986a2700fcb949a6b8fa2e918cf2a7ad6af530e7a8e7d30ec8ad6213635d4"
+_CAMPAIGN = "a4213533d2da916e15fd7bc3038805c2e45e59c9c6ac1721742673cafe72e762"
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {
     "ghost_gk": "9bbcb0822fd69e4206e1b2de08650a90efd74186b02b9de939ad25943ecdb73f",

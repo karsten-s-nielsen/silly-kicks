@@ -94,6 +94,7 @@ def test_committed_declarations_carry_the_spec_values():
         "sb360": ("restricted", "extended"),
         "corners": ("restricted", "extended"),
         "sb_open": ("redistributable", "public"),
+        "coordination": ("restricted", "extended"),
     }
     got = {n: (d.raw, d.provenance) for n, d in D.declared().items()}
     assert got == want
@@ -227,7 +228,16 @@ def test_an_unregistered_provider_refuses_the_provenance_check():
 def test_every_locked_dataset_still_classifies():
     # Anti-rot for the refusal above: the real staged units of every locked dataset classify without error.
     staged = {name: D.locked(name)["units"] for name, d in D.declared().items() if d.kind == "flat_tc3"}
-    assert set(staged) == {"tracking", "corners", "sb360", "tc3", "xcross_probe", "xshot115", "xshot17"}
+    assert set(staged) == {
+        "tracking",
+        "coordination",
+        "corners",
+        "sb360",
+        "tc3",
+        "xcross_probe",
+        "xshot115",
+        "xshot17",
+    }
     for name, units in staged.items():
         arm_policy.check_provenance(name, D.declared()[name], units)
         arm_policy.public_ids(units)

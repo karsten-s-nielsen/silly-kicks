@@ -66,6 +66,11 @@ def test_every_source_token_reachable():
     sk = make_coordination_match(seconds=300.0, hz=10.0, provider="skillcorner", visibility_drop=0.95)
     psk, _p, _r = compute_relative_phase(_sig(sk))
     seen |= set(psk["coord_rp_source"].dropna())  # insufficient_detection
+    own = {"column=coord_rp_circ_sd_deg|level=team_team|signal_a=team_width|signal_b=team_width|axis=y": 0.0}
+    one, _p, _r = compute_relative_phase(
+        _sig(sk, dataclasses.replace(CoordinationParams(), min_observed_fraction_by_construct=own))
+    )
+    seen |= set(one["coord_rp_source"].dropna())  # partly_scored: one metric has a lower bar of its own
     small = make_coordination_match(seconds=300.0, hz=10.0, provider="sportec", n_outfield=3, with_gk=False)
     cts, _cp, _ts, _r = compute_cluster_phase(_sig(small))
     seen |= set(cts["coord_cluster_source"].dropna())  # insufficient_players (3 < min_players 6)

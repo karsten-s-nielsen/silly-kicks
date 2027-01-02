@@ -64,7 +64,6 @@ _DRIVER_API = {
     # ADR-128 (decision P12): a migrated driver DECLARES an ItemStage; the executor runs it through
     # `for_each`, which asserts conservation and injectivity internally -- so declaring one is adoption.
     "ItemStage",
-    "run_pass",  # the TF-58 drivers: `_coordination_corpus.run_pass` holds their one `for_each`
     "generation_dir",
     "shard_path",
     "join_key",
@@ -97,7 +96,6 @@ _INJECTIVE = "_require_injective"
 _SHARD_PRIMITIVES = {
     "for_each",
     "ItemStage",  # ADR-128: executed through for_each (decision P12)
-    "run_pass",
     "generation_dir",
     "shard_path",
     "write_shard",
@@ -169,7 +167,7 @@ def _adopts(tree: ast.AST) -> bool:
 
 def _uses_for_each(tree: ast.AST) -> bool:
     # An ItemStage is executed by `for_each`, which asserts conservation + injectivity (ADR-128, P12).
-    return bool({"for_each", "ItemStage", "run_pass"} & _called_names(tree))
+    return bool({"for_each", "ItemStage"} & _called_names(tree))
 
 
 def _population() -> dict[str, ast.AST]:

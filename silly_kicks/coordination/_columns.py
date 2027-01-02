@@ -41,6 +41,7 @@ COORD_SOURCE_VALUES = (
     "entropy_undefined",
     "incomplete_frame",  # a blank on-pitch player left the window without enough usable samples (ADR-143 point 7)
     "stoppage_open",  # the row had a score, and an action with no time can change what it reads (ADR-141)
+    "partly_scored",  # the share is below the family's bar: only the metrics with a lower bar of their own have a value
 )
 COORD_SURROGATE_SOURCE_VALUES = (
     "computed",
@@ -356,7 +357,7 @@ def reliability_kind(column: str) -> str:
 #: Coverage / count columns: denominators and sample diagnostics, NOT signals ("a coverage denominator must not
 #: masquerade as a signal", AGENTS / ADR-042). Excluded from the per-construct reliability sweep (A-09) and flagged
 #: as coverage in the glossary (A-38). Single-sourced here so both the sweep and the glossary read the same set.
-COVERAGE_COLUMNS: frozenset[str] = frozenset(
+COORDINATION_COVERAGE_COLUMNS: frozenset[str] = frozenset(
     {
         "coord_duration_s",
         "coord_n_samples",

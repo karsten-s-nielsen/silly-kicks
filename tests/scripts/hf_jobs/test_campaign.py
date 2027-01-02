@@ -155,7 +155,7 @@ def test_a_selection_gives_each_jobs_instances_unchanged() -> None:
         ("xshot_occurrence-public", 2),
         ("ghost_gk-owner/sweeper", 1),
         ("ghost_gk-owner/sweeper,xsuccess", 2),
-        ("all", 25),
+        ("all", 26),
     ],
 )
 def test_a_choice_takes_these_fits(value, n) -> None:

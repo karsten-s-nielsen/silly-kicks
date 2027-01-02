@@ -316,7 +316,7 @@ def test_deciles_bin_by_detected_share():
     assert "obs_frac" in samples.columns
     cell = rel.reliability_cell(c, samples)
     bins = {d["bin"] for d in cell["deciles"]}
-    assert bins == {0.6, 1.0}  # 0.55 -> 0.6 bin, 0.95 -> 1.0 bin
+    assert bins == {0.5, 0.9}  # a decile has the name of its lower edge
     for d in cell["deciles"]:
         assert d["n"] == 40 and "median" in d and "spread" in d
 

@@ -302,6 +302,15 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         ids = pd.Series(np.arange(len(shots)) % 2 + 1)
         made = {"model": fitted_model("players"), "features": shots, "goals": goals, "game_ids": ids}
         return {**made, "variant": "players"}[pname]
+    if entry.name == "detection_gap_errors":  # one match in which a camera loses one player for 2 s
+        from silly_kicks.coordination import CoordinationParams
+        from tests.coordination._fixtures import make_coordination_match
+
+        frames = make_coordination_match(seconds=60.0, provider="sportec", periods=1)
+        hidden = frames["player_id"].eq(frames["player_id"].dropna().iloc[0]) & frames["time_seconds"].between(20, 22)
+        return {"frames": frames.assign(seen=~hidden), "params": CoordinationParams(), "candidates_s": (0.5, 3.0)}[
+            pname
+        ]
     if entry.name == "compute_corner_gk_coverage":  # two matches, one with a corner that has no fraction
         return pd.DataFrame({"game_id": [7, 7, 8], "corner_id": [0, 1, 0], "gk_detected_fraction": [0.9, 0.4, np.nan]})
     if entry.module == "silly_kicks.corners._training" and pname in ("snapshots", "runs", "zone_model"):

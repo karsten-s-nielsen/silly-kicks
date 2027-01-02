@@ -254,7 +254,6 @@ def test_a_frame_with_no_player_row_shows_no_keeper():
     # the period ends 0.5 s after the touch: the window ends there too
     cut = frames[frames["frame_id"] <= 125]
     assert _values(add_corner_gk(corner_table(), cut))["gk_detected_fraction"] == 1.0
-    assert pd.isna(_values(add_corner_gk(corner_table(), frames.drop(columns="frame_rate")))["gk_detected_fraction"])
 
 
 @pytest.mark.parametrize("column", ["t_outcome", "source_provider", "original_event_id"])

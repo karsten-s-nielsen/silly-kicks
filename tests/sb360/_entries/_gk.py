@@ -648,17 +648,21 @@ _entry(
             "xcross_attempt": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
         "defender_absent": {
-            "xcross_attempt": AxisVerdict("all_nan", "honest_nan"),
+            "xcross_attempt": AxisVerdict(
+                "differs",
+                "differs_by_design",
+                rationale=_SB360_F2_XSHOT_XCROSS_DIFFERS,
+            ),
         },
         "gk_one_end": {
             "xcross_attempt": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
     },
     applicability={
-        "xcross_attempt": "no_support",
+        "xcross_attempt": "region_support",
     },
     applicability_deltas={
-        "xcross_attempt": {"extreme": 0.0, "near": 0.0},
+        "xcross_attempt": {"extreme": 0.0, "near": 0.03098130226135254},
     },
 )
 
@@ -678,16 +682,20 @@ _entry(
             "xshot_occurrence": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
         "defender_absent": {
-            "xshot_occurrence": AxisVerdict("all_nan", "honest_nan"),
+            "xshot_occurrence": AxisVerdict(
+                "differs",
+                "differs_by_design",
+                rationale=_SB360_F2_XSHOT_XCROSS_DIFFERS,
+            ),
         },
         "gk_one_end": {
             "xshot_occurrence": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
     },
     applicability={
-        "xshot_occurrence": "no_support",
+        "xshot_occurrence": "region_support",
     },
     applicability_deltas={
-        "xshot_occurrence": {"extreme": 0.0, "near": 0.0},
+        "xshot_occurrence": {"extreme": 0.0, "near": 0.004329834133386612},
     },
 )

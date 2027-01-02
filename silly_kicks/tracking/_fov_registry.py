@@ -534,6 +534,9 @@ _OBSERVABILITY_EXEMPT["ghost_gk_x"] = _OBSERVABILITY_EXEMPT["ghost_gk_y"] = (
     "learned model; FOV dependence is its whole-frame receptive field, no single clean ROI; "
     "a whole-pitch fraction would over-simplify. Bespoke ghost-observability model is a later cycle."
 )
+_OBSERVABILITY_EXEMPT["xshot_occurrence"] = _OBSERVABILITY_EXEMPT["xcross_attempt"] = (
+    "learned model; its features read the whole frame (the nearest defenders, the keeper), so there is no single ROI."
+)
 #: Raw metric columns companioned by a NON-engine (custom) path -- declared at MODULE LOAD so the
 #: Task 8 completeness gate reads a populated set WITHOUT running the aggregator. Task 6:
 #: ``add_defensive_credit`` emits ONE per-action rollup companion

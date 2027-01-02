@@ -1,11 +1,10 @@
 """Pure reducers for the TF-58 coordination artifacts (spec 8.2 / spec 8.5).
 
-``boundary_f1_by_gap`` serves the D1 ``possession_gap_s`` derivation (Pass B). The seven pre-registered
-hypothesis reducers (H1-H7), ``evaluate_hypotheses`` and ``gated_pass`` implement spec 8.5; they are consumed by
-the D2 confirmation gate (``gated_pass``) and the D3 report. Every reducer is a PURE function over the per-match
-family tables (concatenated across the corpus); each returns ``{"pass": bool | None, ...stats}`` and reads its
-threshold from :mod:`scripts._coordination_thresholds` -- never an inline literal. A failed hypothesis is a
-recorded finding, never a drop (spec 8.5).
+``gaps_decided_right`` serves the D1 ``possession_gap_s`` derivation (Pass B). The seven pre-registered
+hypothesis reducers (H1-H7), ``evaluate_hypotheses`` and ``gated_pass`` implement spec 8.5; the D3 report reads them.
+Every reducer is a PURE function over the per-match family tables (concatenated across the corpus); each returns
+``{"pass": bool | None, ...stats}`` and reads its threshold from :mod:`scripts._coordination_thresholds` -- never an
+inline literal. A failed hypothesis is a recorded finding, never a drop (spec 8.5).
 """
 
 from __future__ import annotations
@@ -25,7 +24,6 @@ from silly_kicks.coordination import (
     possession_windows_from_frames,
 )
 from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal
-from silly_kicks.spadl.utils import boundary_metrics
 
 
 def _pval(result: Any) -> float:
@@ -33,56 +31,35 @@ def _pval(result: Any) -> float:
     return float(result.pvalue)
 
 
-def _frame_possession_ids(frames: pd.DataFrame, windows: pd.DataFrame) -> pd.Series:
-    """Per unique (game, period, frame) in time order, the covering possession window's index (-1 if none).
-
-    A per-frame possession-id sequence, so two possession segmentations (event vs frames-only) can be compared
-    boundary-for-boundary over one shared row order (the TF-52 idiom). ``-1`` (uncovered) is a distinct id, so
-    an uncovered stretch is its own "possession" and any transition into or out of it is a real boundary.
-    """
-    uniq = (
-        frames.drop_duplicates(["game_id", "period_id", "frame_id"])
-        .sort_values(["game_id", "period_id", "time_seconds"])
-        .reset_index(drop=True)
-    )
-    ids = np.full(len(uniq), -1, dtype=np.int64)
-    g = uniq["game_id"].to_numpy(dtype=object)
-    p = uniq["period_id"].to_numpy()
-    t = uniq["time_seconds"].to_numpy(dtype=np.float64)
-    poss = windows[windows["window_kind"] == "possession"].reset_index(drop=True)
-    for wi, w in enumerate(poss.itertuples(index=False)):
-        mask = (g == w.game_id) & (p == w.period_id) & (t >= w.start_time_s) & (t < w.end_time_s)
-        ids[mask] = wi
-    return pd.Series(ids)
-
-
-def boundary_f1_by_gap(
-    frames: pd.DataFrame, actions: pd.DataFrame, gaps_s: Sequence[float], *, params: CoordinationParams
+def gaps_decided_right(
+    frames: pd.DataFrame, actions: pd.DataFrame, gaps_s: Sequence[float], *, params: CoordinationParams, step_s: float
 ) -> dict[float, float]:
-    """Boundary F1 of frames-only possession spells vs event possessions, per candidate gap (spec 8.2, TF-52 idiom).
-
-    Event possessions (``possession_windows_from_actions``) are the ground truth. For each ``g`` in ``gaps_s``,
-    frames-only spells are rebuilt with ``possession_gap_s = g``; both segmentations are mapped to a per-frame
-    possession id over one shared frame order, and ``boundary_metrics`` scores where their boundaries agree. The
-    gap maximising this F1 is the derived ``possession_gap_s``
-    (:func:`derive_coordination_params.possession_gap_argmax` breaks ties toward the smaller gap). ``params`` is the
-    caller's base (D1 pass B hands its own: the interim base), never ``CoordinationParams()`` (Tier B).
+    """Per candidate gap, the share of a match's stretches with no ball carrier between two spells of ONE team that the
+    gap decides right (spec 8.2): it bridges the stretches up to its own length, and a bridge is right where the event
+    data (``possession_windows_from_actions``) has both sides in one possession. An error of the event clock that is
+    shorter than the spells changes nothing. The possessions of the events have no time limit of their own here, or that
+    limit would decide. A side in no possession leaves its stretch out; a match with no stretch gives an empty dict.
+    ``step_s`` is the time from one frame to the next.
     """
-    from silly_kicks.tracking import infer_ball_carrier
-
-    # F3 (speed): the ball carrier is gap-invariant (frames-only) -- infer it ONCE and thread it into
-    # each gap's possession rebuild, rather than re-inferring (and re-_pre_index_frames, ~79-87% of
-    # pass-b) per candidate gap. possession_windows_from_frames(carrier=...) skips the re-inference.
-    carrier = infer_ball_carrier(frames)
-    event_ids = _frame_possession_ids(frames, possession_windows_from_actions(actions, frames))
-    out: dict[float, float] = {}
-    for g in gaps_s:
-        windows = possession_windows_from_frames(
-            frames, carrier=carrier, params=dataclasses.replace(params, possession_gap_s=float(g))
-        )
-        heuristic = _frame_possession_ids(frames, windows)
-        out[float(g)] = float(boundary_metrics(heuristic=heuristic, native=event_ids)["f1"])
-    return out
+    params = dataclasses.replace(params, possession_gap_s=float(gaps_s[0]))  # a shorter stretch is bridged in each case
+    no_limit = {"max_gap_seconds": float("inf")}
+    windows = possession_windows_from_actions(actions, frames, possession_kwargs=no_limit)
+    events = dict(list(windows.groupby("period_id", observed=True)))
+    length: list[np.ndarray] = []
+    joined: list[np.ndarray] = []
+    spells = possession_windows_from_frames(frames, params=params)
+    for period, own in spells.groupby("period_id", observed=True):
+        if period not in events:
+            continue
+        starts, ends = (events[period][c].to_numpy(dtype=np.float64) for c in ("start_time_s", "end_time_s"))
+        team = own["attacking_team_id"].to_numpy(dtype=object)
+        last, first = own["end_time_s"].to_numpy()[:-1] - step_s, own["start_time_s"].to_numpy()[1:]
+        inside = [(starts <= t[:, None] + 1e-9) & (t[:, None] < ends - 1e-9) for t in (last, first)]
+        known = (team[1:] == team[:-1]) & inside[0].any(axis=1) & inside[1].any(axis=1)
+        length.append((first - last)[known])
+        joined.append((inside[0] & inside[1]).any(axis=1)[known])
+    stretch, one = (np.concatenate(v) if v else np.empty(0) for v in (length, joined))
+    return {float(g): float(np.mean((stretch <= g + 1e-9) == one)) for g in gaps_s} if len(stretch) else {}
 
 
 # ============================================================================ pre-registered hypotheses (spec 8.5)
@@ -157,6 +134,16 @@ def _paired_axis(df: pd.DataFrame, value: str) -> pd.DataFrame:
     rx = df[df["axis"] == "x"].set_index(keys)[value]
     ry = df[df["axis"] == "y"].set_index(keys)[value]
     return pd.concat([rx.rename("rx"), ry.rename("ry")], axis=1).dropna()
+
+
+def halves_with_a_value(pair: pd.DataFrame) -> dict[str, dict[str, int]]:
+    """For each provider the halves in which two teams have a value, and their matches."""
+    if not _has(pair, "level", "window_kind", "coord_rp_resultant_length"):
+        return {}
+    own = pair[(pair["level"] == "team_team") & (pair["window_kind"] == "period")]
+    halves = own.loc[own["coord_rp_resultant_length"].notna(), ["provider", "match_id", "period_id"]].drop_duplicates()
+    matches = halves.groupby("provider", observed=True)["match_id"]
+    return {str(p): {"halves": len(own), "matches": own.nunique()} for p, own in matches}
 
 
 def h1_centroid_phase_stability(pair: pd.DataFrame) -> dict:

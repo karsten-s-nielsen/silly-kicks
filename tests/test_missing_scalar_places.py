@@ -19,6 +19,7 @@ _ROOT = pathlib.Path(silly_kicks.__file__).resolve().parent
 _PLACES = {
     ("tracking/_xcross_attempt.py", "_extract_xcross_features"): "a per-frame function: its input is one frame",
     ("tracking/_ghost_gk.py", "extract_ghost_gk_features"): "a per-frame function: its input is one frame",
+    ("coordination/_signals.py", "_build_coordination_signals"): "one value per group: the period in its key",
     ("coordination/_windows.py", "_f"): "one value of one window",
     ("coordination/_windows.py", "_i"): "one value of one window",
     ("coordination/_windows.py", "_period_key"): "one value of one period",

@@ -23,6 +23,7 @@ import os
 import warnings
 from collections.abc import Callable, Iterable
 from functools import reduce
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,8 @@ from numpy.typing import ArrayLike
 
 from silly_kicks._flags import _flag
 from silly_kicks.id_compat import _id_keys, canonical_id_series
+
+_Rate = TypeVar("_Rate", float, np.ndarray)
 
 
 def float_values(values: pd.Series) -> np.ndarray:
@@ -501,3 +504,54 @@ def frame_times(table: pd.DataFrame, keys: list[str], times: np.ndarray) -> np.n
         return out
     frame = table.groupby(keys, sort=False, dropna=False, observed=True).ngroup().to_numpy()
     return pd.Series(out).groupby(frame, sort=False).transform("first").to_numpy(dtype="float64")
+
+
+def frame_step(frame_rate: np.ndarray, times: np.ndarray) -> float:
+    """The time step of one frame (s), or NaN where neither array gives one (ADR-148).
+
+    ``1 / rate`` where the first finite ``frame_rate`` is positive, else the median positive step of ``times``. Each
+    caller passes the arrays that it reads, and keeps its own answer to NaN.
+    """
+    rate = _known_rate(frame_rate)
+    if not np.isnan(rate):
+        return 1.0 / rate
+    dt = np.diff(times)
+    dt = dt[np.isfinite(dt) & (dt > 0)]
+    return float(np.median(dt)) if len(dt) else float("nan")
+
+
+def _known_rate(rates: np.ndarray) -> float:
+    """The first finite rate where it is positive, else NaN."""
+    known = rates[np.isfinite(rates)]
+    return float(known[0]) if len(known) and known[0] > 0 else float("nan")
+
+
+def frame_rate(frames: pd.DataFrame) -> float:
+    """The frames per second of a frames table: the first one that :func:`frame_rates` gives, else NaN."""
+    return _known_rate(frame_rates(frames))
+
+
+def frame_rates(frames: pd.DataFrame) -> np.ndarray:
+    """The frames per second of the period of each row: its first known ``frame_rate``, else one divided by the middle
+    step of its times, else NaN. So a table can hold games of more than one rate, and its rows can stand in any order.
+    The times of freeze frames are those of events, so they give none. Each column is read once (ADR-141)."""
+    keys = [*frames.columns.intersection(["game_id"]), "period_id"]  # the frames of one game need no game_id
+    period = frames.groupby(keys, sort=False, dropna=False, observed=True).ngroup().to_numpy()
+    rows = list(pd.Series(period).groupby(period).indices.values())  # the positions of period 0, 1, ...
+    known = float_values(frames["frame_rate"]) if "frame_rate" in frames.columns else np.full(len(frames), np.nan)
+    rates = np.array([_known_rate(known[own]) for own in rows], dtype=float)
+    if np.isnan(rates).any() and "time_seconds" in frames.columns:
+        from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
+
+        times, marks = float_values(frames["time_seconds"]), frames[frames.columns.intersection(["speed_source"])]
+        for k in np.flatnonzero(np.isnan(rates)):
+            if not velocity_unavailable_by_design(marks.iloc[rows[k]]):
+                rates[k] = 1.0 / frame_step(np.array([]), np.unique(times[rows[k]]))
+    return rates[period]
+
+
+def require_rate(rate: _Rate, where: str) -> _Rate:
+    """``rate``, refused by name where one is missing: for a function that has no answer without it."""
+    if np.isnan(rate).any():
+        raise ValueError(f"{where}: the frames give no frame rate: no known frame_rate and no step of time_seconds")
+    return rate
