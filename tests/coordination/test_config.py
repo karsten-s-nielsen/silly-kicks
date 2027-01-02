@@ -184,6 +184,13 @@ def test_default_flag_idiom():
     assert CoordinationParams().is_default() is False
 
 
+def test_parameters_with_an_override_are_no_default():
+    changed = CoordinationParams.default().with_override({"max_stoppage_s": 20.0})
+    assert changed.max_stoppage_s == 20.0
+    assert changed.is_default() is False  # the caller chose the values
+    assert CoordinationParams.default().is_default() is True
+
+
 def test_hashable_and_equal_hash_for_equal_params():
     assert hash(CoordinationParams()) == hash(CoordinationParams())
     assert CoordinationParams() == CoordinationParams()

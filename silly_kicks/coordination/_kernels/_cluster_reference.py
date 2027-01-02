@@ -2,7 +2,7 @@
 
 Selected by ``SILLY_KICKS_COORDINATION_REFERENCE_NUMERICS=1`` in ``_compute``: the parity oracle of the D4 tests (the
 production arithmetic in ``_cluster`` lies within 1e-12 of it) and the reference leg of the corpus no-flip gate
-(``scripts/validate_coordination_numerics.py``). Production never scores through it.
+(``scripts/_coordination_numerics.py``). Production never scores through it.
 
 These functions keep numpy's complex arithmetic and reductions: ``z * conj(q)`` (a CPU-dispatched FMA path), pairwise
 player sums, ``exp(1j * angle(.))`` unit phasors, ``np.nanmean`` and ``np.corrcoef`` -- which is exactly why the null

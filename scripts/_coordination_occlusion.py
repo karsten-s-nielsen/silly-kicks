@@ -1,13 +1,16 @@
 """Broadcast-occlusion simulation for the D1 occlusion pass (spec 8.2).
 
-Fully-observed providers (Sportec/IDSSE/GradientSports) carry every player every frame; SkillCorner broadcast
-tracking does not. To measure how coordination metrics degrade under SkillCorner-like partial detection WITHOUT
-conflating it with SkillCorner's other quirks, we take a fully-observed match and blank the players outside a
-moving broadcast field-of-view window, then extrapolate them exactly as SkillCorner would -- a labelled
-APPROXIMATION of the real censoring, not a claim to reproduce it.
+The public IDSSE matches show every player in every frame; the broadcast tracking of SkillCorner and Gradient Sports
+does not. To measure how coordination metrics degrade under such partial detection WITHOUT conflating it with the other
+quirks of a provider, we take a fully-observed match and blank the players outside a moving broadcast field-of-view
+window, then extrapolate them as the provider would -- a labelled APPROXIMATION of the real censoring, not a claim to
+reproduce it. Each of the two providers has a camera of its own: the width at which a possession shows as many players
+as the possessions of that provider do.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -19,7 +22,8 @@ def fov_mask(frames: pd.DataFrame, *, width_m: float) -> np.ndarray:
     """Per-row broadcast-visibility mask: a player is visible iff its x is inside the frame's FOV window.
 
     The window is ``[c - W/2, c + W/2]`` with ``c`` the ball's x that frame, clamped so the window stays on the
-    pitch (``c in [W/2, 105 - W/2]``). Ball rows are always ``True``.
+    pitch (``c in [W/2, 105 - W/2]``). Ball rows are always ``True``, and so is a player row with no position: the
+    file is empty there (ADR-148), and no camera hides it.
     """
     x = frames["x"].to_numpy(dtype=np.float64)
     is_ball = frames["is_ball"].to_numpy(dtype=bool)
@@ -27,7 +31,7 @@ def fov_mask(frames: pd.DataFrame, *, width_m: float) -> np.ndarray:
     ball_x = _ball_x_per_frame(frames)
     centre = np.clip(ball_x, half, _PITCH_X - half)
     inside = (x >= centre - half) & (x <= centre + half)
-    return inside | is_ball
+    return inside | is_ball | frames[["x", "y"]].isna().any(axis=1).to_numpy()
 
 
 def _ball_x_per_frame(frames: pd.DataFrame) -> np.ndarray:
@@ -84,50 +88,71 @@ def player_period_row_groups(frames: pd.DataFrame):
 
 
 def _interp_masked(values: np.ndarray, detected: np.ndarray) -> np.ndarray:
-    """Linear-interpolate the ``~detected`` entries of ``values`` from the detected ones (edges held)."""
+    """Linear-interpolate the ``~detected`` entries of ``values`` from the detected ones that have a value (edges
+    held)."""
     out = values.astype(np.float64).copy()
-    if detected.all() or not detected.any():
+    known = detected & np.isfinite(out)
+    if detected.all() or not known.any():
         return out
     i = np.arange(len(out))
-    out[~detected] = np.interp(i[~detected], i[detected], out[detected])
+    out[~detected] = np.interp(i[~detected], i[known], out[known])
     return out
 
 
-def detection_rates(frames: pd.DataFrame, mask: np.ndarray) -> tuple[float, float]:
-    """(outfield, goalkeeper) detected fraction over the player rows under ``mask``."""
-    is_ball = frames["is_ball"].to_numpy(bool)
-    is_gk = frames["is_goalkeeper"].to_numpy(bool)
-    outfield = ~is_ball & ~is_gk
-    gk = ~is_ball & is_gk
-    of_rate = float(mask[outfield].mean()) if outfield.any() else float("nan")
-    gk_rate = float(mask[gk].mean()) if gk.any() else float("nan")
-    return of_rate, gk_rate
+def possession_share(
+    frames: pd.DataFrame, windows: pd.DataFrame, seen: np.ndarray, *, keeper: bool = False
+) -> float | None:
+    """The mean over the possessions of ``windows`` of the seen part of all outfield positions of both teams, or of
+    the positions of the goalkeepers. Each possession counts once, long or short, because the bars judge it as one
+    row. No possession: ``None``."""
+    own = ~frames["is_ball"].to_numpy(dtype=bool) & (frames["is_goalkeeper"].to_numpy(dtype=bool) == keeper)
+    rows = frames.loc[own, ["game_id", "period_id", "time_seconds"]].assign(seen=seen[own])
+    halves = {key: g.sort_values("time_seconds") for key, g in rows.groupby(["game_id", "period_id"], observed=True)}
+    shares: list[float] = []
+    possessions = windows[windows["window_kind"] == "possession"]
+    for key, spans in possessions.groupby(["game_id", "period_id"], observed=True):
+        if key not in halves:
+            continue
+        held = np.concatenate([[0], np.cumsum(halves[key]["seen"])])
+        start, end = (np.searchsorted(halves[key]["time_seconds"], spans[c]) for c in ("start_time_s", "end_time_s"))
+        some = end > start
+        shares += list((held[end[some]] - held[start[some]]) / (end - start)[some])
+    return float(np.mean(shares)) if shares else None
 
 
-def calibrate_width(frames_list, *, target_outfield: float = 0.666, tol: float = 0.002) -> float:
-    """Bisection on the FOV width ``W in [5, 105]`` that yields ``target_outfield`` outfield detection.
+def camera_width(curve: Mapping[float, float], share: float | None) -> tuple[float | None, str | None]:
+    """The width where ``curve`` (width -> share of a possession) reaches ``share``, on a straight line between two
+    steps, or ``None`` and the reason. A wider camera sees each player that a narrower one sees, so the curve rises."""
+    if share is None:
+        return None, "no match with events"
+    width, seen = np.array(sorted(curve.items())).T
+    if not seen[0] <= share <= seen[-1]:
+        return None, f"the share {share:.3f} lies outside the curve, {seen[0]:.3f} to {seen[-1]:.3f}"
+    return float(np.interp(share, seen, width)), None
 
-    Detection rises monotonically with ``W`` (a wider window sees more players), so a bisection converges. The
-    rate is pooled over ``frames_list`` (each match's outfield rows weighted equally by row count).
-    """
 
-    def rate(width: float) -> float:
-        num = den = 0.0
-        for frames in frames_list:
-            m = fov_mask(frames, width_m=width)
-            of = (~frames["is_ball"].to_numpy(bool)) & (~frames["is_goalkeeper"].to_numpy(bool))
-            num += float(m[of].sum())
-            den += float(of.sum())
-        return num / den if den else float("nan")
+def mean_share(shares: Sequence[float | None], keepers: Sequence[float | None]) -> dict[str, object]:
+    """``Seen``: the means over the matches of a provider that have events, for the outfield players and for the
+    goalkeepers, and the count of the matches that have none."""
+    own, keeper = ([float(s) for s in part if s is not None and not np.isnan(s)] for part in (shares, keepers))
+    return {
+        "share": float(np.mean(own)) if own else None,
+        "keeper_share": float(np.mean(keeper)) if keeper else None,
+        "n_matches": len(shares),
+        "n_without_events": len(shares) - len(own),
+    }
 
-    lo, hi = 5.0, _PITCH_X
-    for _ in range(60):
-        mid = 0.5 * (lo + hi)
-        r = rate(mid)
-        if abs(r - target_outfield) <= tol:
-            return mid
-        if r < target_outfield:
-            lo = mid
-        else:
-            hi = mid
-    return 0.5 * (lo + hi)
+
+def reduce_camera(rows: pd.DataFrame, seen: Mapping[str, Mapping]) -> dict[str, dict]:
+    """The width of the camera of each provider of ``seen``, from the shares of the public matches at each width. The
+    goalkeeper share of that camera stands beside the real one. It is a check and decides nothing."""
+    mean = rows.groupby("width_m", sort=True, observed=True)[["share", "keeper_share"]].mean()
+    widths = mean.index.to_numpy(dtype=float)
+    curve = dict(zip(widths.tolist(), mean["share"].tolist(), strict=True))
+    out = {}
+    for provider, own in seen.items():
+        width, why = camera_width(curve, own["share"])
+        camera = None if width is None else float(np.interp(width, widths, mean["keeper_share"]))
+        out[provider] = {"width_m": width, "share": own["share"], "curve": curve, "why": why}
+        out[provider]["keeper_share"] = {"camera": camera, "real": own["keeper_share"]}
+    return out

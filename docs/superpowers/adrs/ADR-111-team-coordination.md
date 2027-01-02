@@ -32,12 +32,12 @@ must be reproducible and provenance-stamped, never hand-tuned to fit the budget 
 ## Decision
 
 Add a new `silly_kicks.coordination` package (Architecture approach A, D10) implementing the seven method
-families over a signal-agnostic three-level model (team–team, sub-unit, dyad), with **three parameter tiers**
-(A paper-fixed, B derived from the corpus, C gated sensitivity) and **three owner-run construct-validity
-drivers** — D1 `derive_coordination_params` (Tier B), D2 `calibrate_coordination` (Tier C, gated) and D3
-`validate_team_coordination` (the in-cycle validation artifact, reported not gated). The library ships raw
-primitives only; composites/archetypes/rankings stay consumer-side (ADR-009). No default changes without a D2
-gate clearing on the corpus.
+families over a signal-agnostic three-level model (team–team, sub-unit, dyad), with **two parameter tiers**
+(A paper-fixed, B derived from the corpus) and **two owner-run construct-validity studies** — D1 (Tier B) and D3
+(the in-cycle validation artifact, reported not gated), both stages of `scripts/validate_team_coordination.py`. The
+library ships raw primitives only; composites/archetypes/rankings stay consumer-side (ADR-009). A default changes
+when a rule of D1 gives a new value and the owner has read the results of D1 and D3. (Until the amendment "One
+pipeline" below there was a third tier, C, with a third study, D2.)
 
 ## Decisions (owner, 2026-09-26 — spec §4, D1–D21)
 
@@ -154,7 +154,7 @@ As ruled:
 
 - **D1 apply_filter seam (owner-ruled Option 1).** `_build_coordination_signals(..., apply_filter=bool)` exposes the
   raw-resampled-aligned signals D1 Pass B needs for `vc_epsilon`; the public `build_coordination_signals` is a thin
-  `apply_filter=True` delegator (byte-identical). `_result_from_signals` is the signals→result seam D1/D3 reuse.
+  `apply_filter=True` delegator (byte-identical). `score_coordination_signals` is the signals→result seam D1/D3 reuse.
 - **D1 occlusion is spec-based (owner ruling).** Occlusion bites via extrapolated positions
   (`simulate_broadcast_occlusion`); both full and occluded are scored fully-observed; the observed fraction is
   computed EXTERNALLY from `fov_mask` per window — NOT `detection="detection_aware"` (a no-op for the fully-observed
@@ -531,9 +531,10 @@ The performance work produced three kinds of change, and each is gated different
        `samples_below_min_players` the cluster samples with the team present but fewer than `min_players` valid phasors.
      - **A-55 no-flip verdict honesty.** No shipping metric moves; the GATE's own report changes. `n_values_compared`
        now counts only cells finite in at least one leg (a NaN–NaN cell of the melted union is not a comparison), with
-       `n_cells_total` beside it; source/token columns still compare every row. The verdict also records `run_tree_hash`
-       (`_provenance.git_tree_hash`: a throwaway `GIT_INDEX_FILE` of `read-tree HEAD` + `add -A` + `write-tree`), tying
-       the numbers to the exact working-tree CONTENT, not only to a commit + a dirty flag.
+       `n_cells_total` beside it; source/token columns still compare every row. The verdict recorded `run_tree_hash`
+       too, the hash of the content of the working tree. That field went with the amendment "One pipeline": a job runs on
+       a clone of a commit and `adopt` refuses an unclean tree, so the commit names the same content. The field also
+       changed with each commit, so a later run with the same numbers could never read as equal.
 
      - **A-09 per-construct reliability + occlusion (round-2 cycle).** The D3 `metrics.json` reliability section is
        rebuilt at the **per-construct** grain (a metric column × its C.1 keys; ~2000 cells) — replacing the author's
@@ -542,7 +543,9 @@ The performance work produced three kinds of change, and each is gated different
        `coord_vc_mean_angle_deg` / `coord_phi_mean_deg`), a group-bootstrap 95% CI, a pre-registered **power verdict**
        (`RELIABILITY_MIN_N_GROUPS` / `RELIABILITY_MAX_CI_HALFWIDTH` / `CIRCULAR_RELIABILITY_MIN_RBAR`; an underpowered
        cell is terminal "unmeasurable", never pooled), a split-half **Spearman–Brown** block, deciles and cross-provider
-       poolability, plus the two §C.4 honesty lines. D1's `min_observed_fraction` is re-derived **per construct** and
+       poolability, plus the two §C.4 honesty lines. The circular reliability first read about 0.5 for two unrelated
+       values per group, because its spread inside a group had no correction for the group size. It is now the
+       analysis of variance of ICC(1) on the unit vectors, so no relation reads 0. D1's `min_observed_fraction` is re-derived **per construct** and
        consumed per family as the fail-closed **MAX** over the family's constructs' qualifying shares (owner ruling
        below); `derivation.json` gains `occlusion.per_construct` (curves + n/CI per bin + estimable verdict + binding
        construct + the over-restriction diagnostic). Every reliability/poolability/decile/occlusion number in
@@ -617,3 +620,37 @@ D1 computes with the R4 interim base: every pass reads its params through `_inte
 own adopted output, so no D1 pass or helper reads it ("pass-B runs on default params" above means this base). The
 contract's `params_defaults` declare the base: an adoption of D1's output moves no digest; a change of another
 default, of `INTERIM_BASE` or of the quantile definition does.
+
+## Amendment (One pipeline, and the parameters derived again)
+
+- **One program.** `scripts/validate_team_coordination.py` has every stage (ADR-128): D1, the camera test, D3 and the
+  numerics gate. `derive_coordination_params.py` and `validate_coordination_numerics.py` are gone. The parameters come
+  first, and the camera test runs with them: each of its rows names the parameters that scored it, and a record with
+  other ones is refused.
+- **The tuning study D2 is gone** (owner ruling 2026-12-31), with tier C and its store. It had changed no parameter, and
+  on the results of October it could change none. ADR-113 and ADR-114 are superseded. D3 keeps the rule of ADR-114 in its
+  own code: a row that belongs to no team takes no part in the score by team.
+- **Truth.** The camera test reads IDSSE alone. Gradient Sports has estimated positions (ADR-146) and no mark for a dead
+  ball, so the stoppage study leaves it out too. Both lists of providers read the library's own answer.
+- **The camera** is one for each provider. It shows as many outfield players as that provider shows in its possessions,
+  and the run counts that share (ADR-156). The 66.6% of the first version came from one match. A camera hides only a
+  player who has a position.
+- **The join of the errors** has the teams and the players in its key. Before, each pair of players met each other one.
+- **The bars** follow ADR-156. The follow-up on per-construct consumption above is closed by it.
+- **`max_detection_gap_s`** is the longest gap over which a straight line keeps the phase: the middle error of the filled
+  positions is at most 0.26 of the swing of the player (15 degrees), on both axes, for each camera, and with each match
+  left out. `detection_gap_errors` measures it with the filter of the provider. The rule on twice the noise is gone.
+- **`possession_gap_s`** counts the stretches with no carrier (`gaps_decided_right`, in place of `boundary_f1_by_gap`).
+  A best gap is a limit only if it leads the end of the grid by more than three standard errors over the matches,
+  because the best of 125 candidates leads by chance too. Else the value of the release before stays. The record gives
+  the curve and the lead.
+- **The cutoff** comes from the filter design that the signals use (`residual_analysis_cutoff(prewarp=True)`).
+- **The error of a parameter** counts a match that the bootstrap draws twice as two matches. Before, it was one, and the
+  error was 0.76 to 0.83 of the right size on made numbers. An error with no value reads `not_assessable`.
+- **The numerics gate** scores each row, whatever its bar: two empty rows compare nothing.
+- **The draws of a run stand in its files.** The input contract holds the count of the surrogate draws, of the draws of
+  the reliability intervals and of the draws of the standard errors.
+- **Public names** (ADR-140: no script reads a private name of the library): `score_coordination_signals`,
+  `COORDINATION_COVERAGE_COLUMNS` and `CoordinationParams.with_override` in `silly_kicks.coordination`,
+  `dead_ball_observed` in `silly_kicks.tracking`, and `detection_gap_errors`. `CoordinationParams.is_default()` is False
+  after `with_override`.

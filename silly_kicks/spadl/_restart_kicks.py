@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_values, whole_micros
+from silly_kicks._missing import float_values, frame_rate, whole_micros
 
 from . import config as spadlconfig
 
@@ -232,7 +232,7 @@ def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
     """
     if not len(restarts):
         return restarts
-    ball, rate = frames[_flag(frames["is_ball"]).to_numpy()], float(frames["frame_rate"].iloc[0])
+    ball, rate = frames[_flag(frames["is_ball"]).to_numpy()], frame_rate(frames)
     out = restarts.reset_index(drop=True)
     own = out["time_source"].eq("reception").to_numpy()
     corner = out["type_id"].isin([_CROSSED, _SHORT]).to_numpy()

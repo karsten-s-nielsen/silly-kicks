@@ -1691,12 +1691,18 @@ def _reader_loops():
     from silly_kicks.spadl import config as spadlconfig
     from silly_kicks.team_metrics._pressing import _time_to_def_action
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
-    from silly_kicks.tracking._elastic_sync import ElasticSyncParams, _inplay_episode_ids, _inplay_segments
+    from silly_kicks.tracking._elastic_sync import (
+        ElasticSyncParams,
+        _inplay_episode_ids,
+        _inplay_segments,
+        _period_clocks,
+    )
     from silly_kicks.tracking._ghost_gk import _build_score_lookup, _extract_all_ghost_gk_features
     from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
     from silly_kicks.tracking._off_ball_runs import _off_ball_runs_kernel
     from silly_kicks.tracking._press_commitment import compute_press_commitment
     from silly_kicks.tracking.features import add_obso
+    from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
     from silly_kicks.tracking.utils import slice_around_event
     from silly_kicks.win_probability._config import WinProbabilityParams
     from silly_kicks.win_probability._model import _build_interval_training
@@ -1855,6 +1861,11 @@ def _reader_loops():
             _extract_all_ghost_gk_features(_make_multi_frame_fixture(n_frames=4 * n), home_team_id=1)[0]
         ),
         "period_windows": lambda n: len(period_windows(_coord_multi_game_frames(n))),
+        "smooth_frames": lambda n: smooth_frames(_coord_multi_game_frames(n))["game_id"].nunique(),
+        "derive_velocities": lambda n: derive_velocities(smooth_frames(_coord_multi_game_frames(n)))[
+            "game_id"
+        ].nunique(),
+        "_period_clocks": lambda n: len(_period_clocks(_coord_multi_game_frames(n), ElasticSyncParams())),
         "prepare_ghost_outfield_training_data": lambda n: len(
             T.prepare_ghost_outfield_training_data(
                 first(tracking_frames(), n).assign(team_in_possession=HOME),
@@ -1905,6 +1916,9 @@ def _reader_loops():
     [
         "_extract_all_ghost_gk_features",
         "period_windows",
+        "smooth_frames",
+        "derive_velocities",
+        "_period_clocks",
         "prepare_ghost_outfield_training_data",
         "prepare_xcross_training_data",
         "extract_duels",

@@ -35,6 +35,7 @@ from silly_kicks._missing import (
     float_value,
     float_values,
     frame_key,
+    frame_rates,
     frame_time,
     id_set,
     numeric_key,
@@ -1012,8 +1013,9 @@ def subsample_frames(frames: pd.DataFrame, subsample_fps: float | None) -> pd.Da
     """Keep about ``subsample_fps`` frames per second of each ``(game_id, period_id)``.
 
     Consecutive tracking frames are near-duplicates, so a model of positions trains on one frame per second. Each
-    period is thinned by its own ``frame_rate``, so a table can hold matches of more than one provider. A period with
-    no known rate, or with a rate that needs no thinning, keeps all frames. ``None`` keeps all frames.
+    period is thinned by its own rate, so a table can hold matches of more than one provider. The rate is the period's
+    first known ``frame_rate``, else the middle step of its times. A period with neither keeps all frames, with a
+    warning. A rate that needs no thinning and ``None`` keep all frames.
 
     Examples
     --------
@@ -1023,12 +1025,16 @@ def subsample_frames(frames: pd.DataFrame, subsample_fps: float | None) -> pd.Da
     >>> subsample_frames(frames, 1.0)["frame_id"].tolist()
     [0, 25]
     """
-    if subsample_fps is None or not subsample_fps > 0 or "frame_rate" not in frames.columns or len(frames) == 0:
+    if subsample_fps is None or not subsample_fps > 0 or len(frames) == 0:
         return frames
     keys = ["game_id", "period_id", "frame_id"]
-    unique_frames = frames[[*keys, "frame_rate"]].drop_duplicates(keys).sort_values(keys, key=by_number)
-    period = unique_frames.assign(rate=float_values(unique_frames["frame_rate"])).groupby(keys[:2], dropna=False)
-    rate = period["rate"].transform("first")
+    clock = frames[[*keys, *(c for c in ("frame_rate", "time_seconds", "speed_source") if c in frames.columns)]]
+    clock = clock.assign(rate=frame_rates(clock))
+    unique_frames = clock.drop_duplicates(keys).sort_values(keys, key=by_number)
+    period, rate = unique_frames.groupby(keys[:2], dropna=False), unique_frames["rate"]
+    if rate.isna().any():
+        count = f"{period['rate'].first().isna().sum()} of {period.ngroups} periods"
+        warnings.warn(f"subsample_frames: {count} give no frame rate and keep all frames", UserWarning, stacklevel=2)
     step = (rate / subsample_fps).round().where(rate > 0, 1.0).clip(lower=1.0)
     if (step == 1).all():
         return frames

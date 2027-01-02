@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-10-07 |
-| **Status** | Accepted |
+| **Status** | Superseded by ADR-111, amendment "One pipeline": the tuning study D2 is gone |
 | **Deciders** | owner (Karsten); implementing session |
 
 ## Context

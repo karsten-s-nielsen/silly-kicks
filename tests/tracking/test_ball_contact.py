@@ -961,12 +961,12 @@ def test_is_aerial_fail_safe_absent_when_z_source_column_missing():
 # The time step of one frame: one reading for the contact detector and ELASTIC
 # --------------------------------------------------------------------------- #
 def test_the_frame_step_reads_a_first_finite_rate_that_is_positive():
-    assert bc._frame_step(np.array([np.nan, 25.0, 10.0]), np.array([0.0, 0.5, 1.0])) == 1.0 / 25.0
+    assert bc.frame_step(np.array([np.nan, 25.0, 10.0]), np.array([0.0, 0.5, 1.0])) == 1.0 / 25.0
 
 
 def test_the_frame_step_reads_the_times_where_the_first_finite_rate_is_not_positive():
     times = np.array([0.0, 0.1, 0.2, 0.4])
-    assert bc._frame_step(np.array([np.nan, 0.0, 25.0]), times) == float(np.median(np.diff(times)))
+    assert bc.frame_step(np.array([np.nan, 0.0, 25.0]), times) == float(np.median(np.diff(times)))
 
 
 def test_the_frame_step_reads_the_median_positive_step_where_there_is_no_rate():
@@ -974,13 +974,13 @@ def test_the_frame_step_reads_the_median_positive_step_where_there_is_no_rate():
     steps = np.diff(times)
     positive = steps[np.isfinite(steps) & (steps > 0)]
     assert np.median(positive) != np.mean(positive)  # non-vacuity: the steps tell the median from the mean
-    assert bc._frame_step(np.array([]), times) == float(np.median(positive))
+    assert bc.frame_step(np.array([]), times) == float(np.median(positive))
 
 
 def test_the_frame_step_is_nan_where_neither_array_gives_a_step():
-    assert np.isnan(bc._frame_step(np.array([np.nan]), np.array([1.0])))
-    assert np.isnan(bc._frame_step(np.array([]), np.array([])))
-    assert np.isnan(bc._frame_step(np.array([-1.0]), np.array([2.0, 2.0])))
+    assert np.isnan(bc.frame_step(np.array([np.nan]), np.array([1.0])))
+    assert np.isnan(bc.frame_step(np.array([]), np.array([])))
+    assert np.isnan(bc.frame_step(np.array([-1.0]), np.array([2.0, 2.0])))
 
 
 def _released_frame_period(fr: np.ndarray, tt: np.ndarray) -> float:
@@ -1009,7 +1009,7 @@ def _rate_not_positive() -> pd.DataFrame:
 def test_the_contact_detector_keeps_its_values(make, monkeypatch):
     frames = make()
     shared = bc.detect_ball_contacts(frames)
-    monkeypatch.setattr(bc, "_frame_step", _released_frame_period)
+    monkeypatch.setattr(bc, "frame_step", _released_frame_period)
     released = bc.detect_ball_contacts(frames)
     assert len(shared)  # non-vacuity: the input gives contacts
     pd.testing.assert_frame_equal(shared, released, check_exact=True)

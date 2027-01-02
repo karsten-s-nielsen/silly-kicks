@@ -215,6 +215,7 @@ __all__ = [
     "cover_shadow_xfns",
     "das_at_action",
     "das_xfns",
+    "dead_ball_observed",
     "defenders_in_triangle_to_goal",
     "defending_gk_from_frames",
     "defensive_line_x",
@@ -455,6 +456,7 @@ from ._player_influence import PlayerInfluence, compute_player_influence
 from ._provider_visibility import (
     DETECTION_AWARE_PROVIDERS,
     assert_detection_aware_visibility,
+    dead_ball_observed,
     detected_mask,
     detection_aware_provider,
     keeper_detected,

@@ -23,6 +23,17 @@ storage_limit_bytes = 1000000000000
 # One xsuccess fit unit is one xgboost fit on up to 8 M rows. A whole calibrated fit (6 such fits in one process) peaked
 # at 7.26 GiB: the bound of one unit, with a margin.
 "xsuccess/fit" = 8589934592
+# The largest unit of each pass of the coordination studies, in a run over the same 966 matches (2026-11-25): at most
+# 4.24 GB in `cutoffs`, `camera`, `metrics` and `stoppage`, 5.68 GB in `signals`, 6.59 GB in `occlusion` and 4.18 GB in
+# `numerics`. `gap` was not in that run: it reads what `signals` reads.
+"validate_team_coordination/cutoffs" = 5368709120
+"validate_team_coordination/camera" = 5368709120
+"validate_team_coordination/gap" = 6442450944
+"validate_team_coordination/signals" = 6442450944
+"validate_team_coordination/occlusion" = 8589934592
+"validate_team_coordination/metrics" = 5368709120
+"validate_team_coordination/stoppage" = 5368709120
+"validate_team_coordination/numerics" = 5368709120
 
 # The 36 xsuccess fit units run 3 wide (the hint above), so 12 jobs of 3 run all of them at once.
 [campaign.units_per_job_by_stage]
@@ -127,4 +138,11 @@ job = "validate_corner_gk"
 tier = "owner"
 dataset = "corners"
 pool_dataset = "tc3"
+variants = ["default"]
+
+# A driver: the parameters of the team coordination measures, and their studies.
+[[jobs]]
+job = "validate_team_coordination"
+tier = "owner"
+dataset = "coordination"
 variants = ["default"]

@@ -59,6 +59,12 @@ raw = "restricted"
 provenance = "extended"
 description = "the corner corpus (SkillCorner, idsse, StatsBomb 360 open and licensed): corner_routines, validate_corner_gk (owner decision 89)"
 
+[datasets.coordination]
+of = "tracking"
+raw = "restricted"
+provenance = "extended"
+description = "the 966 matches with tracking frames (SkillCorner, gradientsports, idsse): validate_team_coordination"
+
 [datasets.sb_open]
 # The staged, read-only copy of the pinned revision every sb_open job mounts as its open-data cache (HFU
 # spec 14.7). read_concurrency: the I5 probe (2026-11-08): 7.8 files/s at 1, 29.5 at 4, no gain past 4.

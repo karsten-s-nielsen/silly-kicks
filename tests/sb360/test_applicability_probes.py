@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from tests.sb360 import _fixture as F
 from tests.sb360 import _vocabulary as V
 from tests.sb360._probes import derive_applicability
 from tests.sb360._registry import Sb360Entry
@@ -64,6 +65,19 @@ def test_scalar_feature_is_moved_by_neither_probe():
     assert cls == "no_support", f"got {cls} with deltas {deltas}"
     assert np.isclose(deltas["extreme"], 0.0)
     assert np.isclose(deltas["near"], 0.0)
+
+
+def test_a_value_that_appears_is_no_move():
+    """A missing value is not 0: a row that said nothing before the player went cannot say that its value moved."""
+    actions, frames, links = F.build_leg_a()
+    crowd = _region_like(actions, frames, links, F.HOME_TEAM_ID)["m"]
+
+    def appears(*args):
+        out = _region_like(*args)
+        return out.assign(m=out["m"].where(out["m"] < crowd))
+
+    cls, deltas = derive_applicability(_entry(appears), "m")
+    assert (cls, deltas) == ("no_support", {"extreme": 0.0, "near": 0.0})
 
 
 def test_every_applicability_class_is_producible():

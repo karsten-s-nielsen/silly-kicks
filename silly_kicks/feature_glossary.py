@@ -2976,8 +2976,11 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
             "Coverage: the detection share the insufficient_detection gate tests, in [0, 1] -- the lowest, over the "
             "row's sides, of the share of that side's on-pitch player-samples in the window that were detected "
             "(bridged samples count as not detected; a cluster player row takes the lower of its team's and its "
-            "own). Higher = better observed; the row is insufficient_detection below its family's "
-            "min_observed_fraction; 1.0 on a fully observed provider; NaN where no gate applies (the possession "
+            "own). Higher = better observed; the row is insufficient_detection below the lowest bar of its metrics "
+            "(min_observed_fraction of the family, or a lower one in min_observed_fraction_by_construct), and "
+            "partly_scored where some of its metrics need more. docs/research/tf58_team_coordination/camera_error.md "
+            "gives the measured error by share; 1.0 on a fully observed provider; NaN where no gate applies (the "
+            "possession "
             "spectral row) or no side was on the pitch."
         ),
         unit="ratio",
