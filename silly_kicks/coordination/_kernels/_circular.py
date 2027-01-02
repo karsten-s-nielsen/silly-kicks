@@ -105,12 +105,14 @@ def circular_reliability(values_deg: npt.ArrayLike, groups: npt.ArrayLike) -> tu
     """Rotation-invariant circular reliability (TF-58 §8.5) and the overall mean resultant length.
 
     The circular analogue of one-way ICC(1) (``scripts/_reliability.icc1``) for circular-mean
-    constructs: ``1 - V_within / V_total``, where circular variance ``V = 1 - R`` is taken from mean
-    resultant lengths ``R``. ``V_total`` pools every observation; ``V_within = 1 - (sum_g |S_g|) / n``
-    is the n-weighted pooled within-group circular variance (``S_g`` the per-group phasor sum). Because
-    every resultant magnitude is invariant to a global phase rotation, the statistic is unchanged when a
-    constant is added to every angle -- a cos/sin-component ICC is NOT (it is origin-dependent), which is
-    why the plain ICC is wrong for a circular mean.
+    constructs: the same analysis of variance, on the unit vectors of the angles, with the squares of the
+    two components in one sum. 1 means that each group has one direction, and 0 that a group says nothing
+    about its members (a sample can fall below 0). That sum depends on resultant lengths alone, so the
+    statistic is unchanged when a constant is added to every angle -- the ICC of one component is NOT (it is
+    origin-dependent), which is why the plain ICC is wrong for a circular mean.
+
+    Angles wrap, so a share between 0 and 1 reads lower at a wide spread: a true share of 0.5 reads 0.46 at
+    a spread of 30 degrees, 0.36 at 60 and 0.22 at 90 (made-up normal angles).
 
     Returns ``(reliability, rbar_total)``. ``rbar_total`` is the overall concentration ``R`` so the
     caller can apply the ``CIRCULAR_RELIABILITY_MIN_RBAR`` floor (circular reliability is undefined as
@@ -123,8 +125,8 @@ def circular_reliability(values_deg: npt.ArrayLike, groups: npt.ArrayLike) -> tu
 
     >>> from silly_kicks.coordination import circular_reliability
     >>> reliability, rbar_total = circular_reliability([10.0, 12.0, 100.0, 102.0], ["a", "a", "b", "b"])
-    >>> round(reliability, 2), round(rbar_total, 2)
-    (1.0, 0.71)
+    >>> round(reliability, 3), round(rbar_total, 2)
+    (0.999, 0.71)
     """
     v = np.asarray(values_deg, dtype=np.float64)
     g = np.asarray(groups, dtype=object)
@@ -137,16 +139,16 @@ def circular_reliability(values_deg: npt.ArrayLike, groups: npt.ArrayLike) -> tu
     s = np.sin(np.radians(v))
     rbar_total = float(np.hypot(c.sum(), s.sum()) / n)
     # group the phasor sums by unique group label (numpy only -- kernels forbid pandas)
-    _uniq, inverse = np.unique(g, return_inverse=True)
+    _uniq, inverse, n_g = np.unique(g, return_inverse=True, return_counts=True)
     k = int(_uniq.size)
-    if k < 2 or n <= k:
+    if k < 2 or n <= k or 1.0 - rbar_total < 1e-12:  # equal angles can end a rounding step below 1
         return float("nan"), rbar_total
     sc = np.zeros(k, dtype=np.float64)
     ss = np.zeros(k, dtype=np.float64)
     np.add.at(sc, inverse, c)
     np.add.at(ss, inverse, s)
-    v_within = 1.0 - float(np.hypot(sc, ss).sum()) / n
-    v_total = 1.0 - rbar_total
-    if v_total <= 0.0:
-        return float("nan"), rbar_total
-    return 1.0 - v_within / v_total, rbar_total
+    explained = float(((sc**2 + ss**2) / n_g).sum())
+    ms_between = (explained - n * rbar_total**2) / (k - 1)
+    ms_within = (n - explained) / (n - k)
+    n0 = (n - float((n_g**2).sum()) / n) / (k - 1)
+    return (ms_between - ms_within) / (ms_between + (n0 - 1.0) * ms_within), rbar_total

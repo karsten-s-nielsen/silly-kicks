@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-10-08 |
-| **Status** | Accepted |
+| **Status** | Superseded by ADR-111, amendment "One pipeline": a run scores each match of a fixed list, so nothing is declared |
 | **Deciders** | owner (Karsten); implementing session |
 
 ## Context

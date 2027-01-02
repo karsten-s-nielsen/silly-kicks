@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import scipy.stats
 
+from scripts._reliability import icc1
 from silly_kicks.coordination._kernels._circular import (
     HIST_BIN_CENTRES_DEG,
     circular_reliability,
@@ -13,31 +15,6 @@ from silly_kicks.coordination._kernels._circular import (
     near_in_phase,
     wrap_deg,
 )
-
-
-def _ref_circular_reliability(values_deg, groups):
-    """Independent reference: ``1 - V_within / V_total`` via mean resultant lengths."""
-    v = np.asarray(values_deg, dtype="float64")
-    g = np.asarray(groups, dtype=object)
-    m = np.isfinite(v)
-    v, g = v[m], g[m]
-    n = v.size
-    c, s = np.cos(np.radians(v)), np.sin(np.radians(v))
-    s_all = float(np.hypot(c.sum(), s.sum()))
-    rbar_total = s_all / n if n else float("nan")
-    uniq = list(dict.fromkeys(g.tolist()))
-    k = len(uniq)
-    if n == 0 or k < 2 or n <= k:
-        return float("nan"), rbar_total
-    sg = 0.0
-    for key in uniq:
-        sel = g == key
-        sg += float(np.hypot(c[sel].sum(), s[sel].sum()))
-    v_within = 1.0 - sg / n
-    v_total = 1.0 - rbar_total
-    if v_total <= 0.0:
-        return float("nan"), rbar_total
-    return 1.0 - v_within / v_total, rbar_total
 
 
 def test_circular_summary_parity_with_scipy():
@@ -110,11 +87,10 @@ def test_circular_reliability_matches_worked_case():
     values = [10.0, 20.0, 100.0, 110.0]
     groups = ["A", "A", "B", "B"]
     rel, rbar = circular_reliability(values, groups)
-    ref_rel, ref_rbar = _ref_circular_reliability(values, groups)
-    assert abs(rel - ref_rel) < 1e-12
-    assert abs(rbar - ref_rbar) < 1e-12
-    assert abs(rel - 0.98712616) < 1e-6  # hand-computed
-    assert 0.0 < rbar < 1.0
+    # By hand: MSB = 2 cos(5)^2 (1 - cos 90) and MSW = 1 - cos 10 over the unit vectors, and two values in a group.
+    between, within = 2 * np.cos(np.radians(5)) ** 2, 1 - np.cos(np.radians(10))
+    assert abs(rel - (between - within) / (between + within)) < 1e-12
+    assert abs(rbar - np.cos(np.radians(5)) * np.cos(np.radians(45))) < 1e-12
 
 
 def test_circular_reliability_is_rotation_invariant():
@@ -127,8 +103,6 @@ def test_circular_reliability_is_rotation_invariant():
         rel, _ = circular_reliability(base + offset, groups)
         assert abs(rel - rel0) < 1e-9
     # non-vacuity: a naive component ICC(1) on cos IS origin-dependent (that is why it is wrong here).
-    from scripts._reliability import icc1
-
     icc_cos_0 = icc1(np.cos(np.radians(base)), np.asarray(groups))
     icc_cos_90 = icc1(np.cos(np.radians(base + 90.0)), np.asarray(groups))
     assert abs(icc_cos_0 - icc_cos_90) > 1e-3
@@ -142,12 +116,23 @@ def test_circular_reliability_perfect_within_concentration_is_one():
     assert 0.0 < rbar < 1.0
 
 
-def test_circular_reliability_no_discrimination_is_zero():
-    # Every group holds the SAME pair of angles -> within spread == total spread -> reliability 0.
-    values = [0.0, 90.0, 0.0, 90.0]
-    groups = ["A", "A", "B", "B"]
-    rel, _ = circular_reliability(values, groups)
-    assert abs(rel - 0.0) < 1e-12
+@pytest.mark.parametrize("spread_deg", [10.0, 60.0, 90.0])
+@pytest.mark.parametrize("n_values", [2, 3, 10])
+def test_circular_reliability_is_zero_where_a_group_says_nothing(n_values, spread_deg):
+    groups = np.repeat(np.arange(20_000), n_values)
+    rel, _ = circular_reliability(np.random.default_rng(1).normal(0.0, spread_deg, groups.size), groups)
+    assert abs(rel) < 0.02
+
+
+def test_circular_reliability_of_small_angles_is_the_linear_icc():
+    """Also with groups of unequal size: with a few, the mean size in place of ``n0`` is far off."""
+    rng = np.random.default_rng(1)
+    for sizes, means in ((rng.integers(1, 8, 400), rng.normal(0.0, 0.5, 400)), ([2, 3, 40], np.array([0.0, 1.0, 2.0]))):
+        groups = np.repeat(np.arange(means.size), sizes)
+        values = means[groups] + rng.normal(0.0, 0.5, groups.size)
+        linear = icc1(values, groups)
+        assert 0.4 < linear < 0.95
+        assert abs(circular_reliability(values + 170.0, groups)[0] - linear) < 1e-3
 
 
 def test_circular_reliability_reports_rbar_for_the_floor():
@@ -160,11 +145,14 @@ def test_circular_reliability_reports_rbar_for_the_floor():
 
 def test_circular_reliability_undefined_when_total_variance_zero():
     # All observations in one direction -> no total variance -> reliability undefined (NaN), rbar == 1.
-    values = [45.0, 45.0, 45.0, 45.0]
-    groups = ["A", "A", "B", "B"]
-    rel, rbar = circular_reliability(values, groups)
-    assert np.isnan(rel)
-    assert abs(rbar - 1.0) < 1e-12
+    # The sum of equal unit vectors can end a rounding step below n: 37 degrees in 7 groups of 3 (then 1.0) and
+    # 224 degrees in 2 groups of 2 (then -1.0) do.
+    for angle in (45.0, 224.0, *np.arange(0.0, 360.0, 37.0)):
+        for n_groups, n_values in ((2, 2), (7, 3), (40, 5)):
+            groups = np.repeat(np.arange(n_groups), n_values)
+            rel, rbar = circular_reliability(np.full(groups.size, angle), groups)
+            assert np.isnan(rel)
+            assert abs(rbar - 1.0) < 1e-12
 
 
 def test_circular_reliability_guards_and_nan_handling():

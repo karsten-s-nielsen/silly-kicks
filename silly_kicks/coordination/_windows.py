@@ -18,7 +18,15 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, missing_rows, time_range, with_values
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    frame_rates,
+    missing_rows,
+    time_range,
+    with_values,
+)
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW_KINDS, COORD_WINDOW_SOURCES
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
@@ -156,9 +164,9 @@ def _assign_window_ids(df: pd.DataFrame) -> pd.DataFrame:
 def _period_bounds(frames: pd.DataFrame) -> pd.DataFrame:
     frames = frames[rows_with_content(frames)]  # a frame that holds nothing is no edge of a period (ADR-145)
     timed = frames.assign(time_seconds=float_values(frames["time_seconds"]))  # numeric text is its number
-    g = timed.groupby(["game_id", "period_id"], sort=True, observed=True)
-    out = g.agg(start=("time_seconds", "min"), last=("time_seconds", "max"), fr=("frame_rate", "first")).reset_index()
-    out["end"] = out["last"] + 1.0 / out["fr"]
+    g = timed.assign(rate=frame_rates(timed)).groupby(["game_id", "period_id"], sort=True, observed=True)
+    out = g.agg(start=("time_seconds", "min"), last=("time_seconds", "max"), rate=("rate", "first")).reset_index()
+    out["end"] = out["last"] + 1.0 / out["rate"]
     return out
 
 
@@ -402,12 +410,12 @@ def possession_windows_from_frames(
         .reset_index(drop=True)
     )
     rows: list[dict[str, Any]] = []
-    times = float_values(per["time_seconds"])  # read once (ADR-141); each group takes its rows (per has a RangeIndex)
+    # read once (ADR-141); each group takes its rows (per has a RangeIndex)
+    times, rates = float_values(per["time_seconds"]), frame_rates(per)
     for (game, period), grp in per.groupby(["game_id", "period_id"], sort=True, observed=True):
         t = times[grp.index.to_numpy()]
         team = grp["team_in_possession"].to_numpy(dtype=object)
-        fr = _f(grp["frame_rate"].iloc[0])
-        rows.extend(_spells(game, _i(period), t, team, gap_s, fr, n_phases))
+        rows.extend(_spells(game, _i(period), t, team, gap_s, float(rates[grp.index[0]]), n_phases))
     return _assign_window_ids(_window_df(rows))
 
 

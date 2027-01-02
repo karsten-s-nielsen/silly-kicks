@@ -1,11 +1,11 @@
-"""The D2 / D3 reducers on REAL ``match_tables`` output (review A-03, round 2).
+"""The reducers on REAL ``match_tables`` output (review A-03, round 2).
 
 ``match_tables`` melts every family table -- and the windows table -- into ONE long frame: an outer union in which
 each table's rows carry every other table's columns as NaN. The reducers were only ever tested on single-table
 stand-ins, so two faults hid there: the hypotheses' windows merge met a second ``attacking_team_id`` (a ``KeyError``
-on the real frame, so D2's confirm and D3's reduce could not finish), and ``_metric_samples`` read a pair slice through
+on the real frame, so the reduce could not finish), and ``_metric_samples`` read a pair slice through
 its foreign, all-NaN ``team_id`` (every reliability sample came out empty). These tests drive real ``match_tables``
-output, from several synthetic matches, through both drivers' table split and their reducers.
+output, from several synthetic matches, through the one table split and the reducers.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ if str(_SCRIPTS) not in sys.path:
 
 from _fake_corpus import make_loaded  # noqa: E402
 
-import scripts.calibrate_coordination as d2  # noqa: E402
 import scripts.validate_team_coordination as d3  # noqa: E402
 from scripts._coordination_corpus import match_tables  # noqa: E402
 from scripts._coordination_hypotheses import evaluate_hypotheses  # noqa: E402
@@ -82,19 +81,17 @@ def test_fixture_preconditions(real_frame):
     assert {"shot", "tackle"} <= set(windows["terminal_action"].dropna())
 
 
-@pytest.mark.parametrize("split", [d3.split_tables, d2.split_tables], ids=["D3", "D2"])
-def test_each_split_table_carries_only_its_own_columns(real_frame, split):
+def test_each_split_table_carries_only_its_own_columns(real_frame):
     # the outer union's foreign columns are gone: a table's slice has no column that is all-NaN there and absent from
     # its own schema -- in particular no pair slice carries windows' attacking_team_id or spectral's team_id.
-    tables = split(real_frame)
+    tables = d3.split_tables(real_frame)
     assert "attacking_team_id" not in tables["pair_phase"].columns
     assert "team_id" not in tables["pair"].columns
     assert "attacking_team_id" in tables["windows"].columns
 
 
-@pytest.mark.parametrize("split", [d3.split_tables, d2.split_tables], ids=["D3", "D2"])
-def test_hypotheses_run_on_real_match_tables(real_frame, split):
-    results = evaluate_hypotheses(split(real_frame), seed=CoordinationParams().surrogate_seed)
+def test_hypotheses_run_on_real_match_tables(real_frame):
+    results = evaluate_hypotheses(d3.split_tables(real_frame), seed=CoordinationParams().surrogate_seed)
     assert set(results) == {"H1", "H2", "H3", "H4", "H5", "H6", "H7"}
     assert np.isfinite(results["H3"]["p_anti_phase"]) and np.isfinite(results["H3"]["p_attack_phase"])
     assert np.isfinite(results["H5"]["p_x_gt_y"])
@@ -141,31 +138,3 @@ def test_switch_event_schemas_match_their_producers(real_frame):
     assert list(tables["possession_changes"].columns) == [*lead, *POSSESSION_CHANGE_COLUMNS]
     switches = real_frame[real_frame["table"] == "rsi_switch_times"]
     assert switches[list(RSI_SWITCH_COLUMNS)].notna().all().all()  # non-vacuity: the declared columns carry data
-
-
-def _to_sorted_categorical(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
-    for col in out.columns:
-        if out[col].dtype == object or isinstance(out[col].dtype, pd.StringDtype):
-            cats = sorted(x for x in out[col].dropna().unique())
-            out[col] = out[col].astype(pd.CategoricalDtype(categories=cats, ordered=False))
-    return out
-
-
-def test_d2_reliability_over_folds_byte_identical_under_categorical(real_frame):
-    # D-5 (D2 leg): the D2 objective's held-out reliability is byte-identical on an object match_tables frame and
-    # the same frame with string columns cast to a sorted CategoricalDtype -- exactly what the generalized
-    # categorical combine (combine_levels categorical=True) feeds the D2 reduce; observed=True keeps it exact.
-    from silly_kicks.calibration import match_cv_splits
-
-    splits = match_cv_splits(d2._join_keys(real_frame))  # keys identical under categorical (astype(str))
-    obj_mean, obj_folds = d2.reliability_over_folds(real_frame, d2.COORD_METHOD_FAMILIES, splits)
-    cat_mean, cat_folds = d2.reliability_over_folds(
-        _to_sorted_categorical(real_frame), d2.COORD_METHOD_FAMILIES, splits
-    )
-
-    def _eq(a: float, b: float) -> bool:
-        return a == b or (np.isnan(a) and np.isnan(b))
-
-    assert _eq(obj_mean, cat_mean)
-    assert len(obj_folds) == len(cat_folds) and all(_eq(a, b) for a, b in zip(obj_folds, cat_folds, strict=True))

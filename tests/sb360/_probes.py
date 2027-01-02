@@ -31,17 +31,18 @@ _PITCH_CORNERS: tuple[tuple[float, float], ...] = (
 _MOVED_DELTA = 1e-9
 
 
-def _value(entry: Sb360Entry, column: str, frames: pd.DataFrame, actions, links) -> float:
-    """Scalar summary of a column, robust to NaN AND to non-float dtypes.
-
-    Routed through nullable ``Float64`` before going to numpy: a plain ``fillna(0.0)`` raises
-    ``TypeError: Invalid value '0.0' for dtype 'boolean'`` on a nullable-boolean column such as
-    ``packing_secured``. Non-numeric columns coerce to all-NaN and summarise to 0.0, which is
-    correct for a probe -- an unmoved string column is genuinely unmoved.
-    """
+def _values(entry: Sb360Entry, column: str, frames: pd.DataFrame, actions, links) -> np.ndarray:
+    """The column as floats, robust to non-float dtypes: a non-numeric column coerces to all-NaN, and an unmoved
+    string column is genuinely unmoved. Routed through nullable ``Float64``, which takes a nullable boolean too."""
     out = entry.call(actions, frames, links, F.HOME_TEAM_ID)
-    numeric = pd.to_numeric(out[column], errors="coerce").astype("Float64")
-    return float(np.nansum(numeric.to_numpy(dtype="float64", na_value=np.nan)))
+    return pd.to_numeric(out[column], errors="coerce").astype("Float64").to_numpy(dtype="float64", na_value=np.nan)
+
+
+def _delta(base: np.ndarray, moved: np.ndarray) -> float:
+    """How far the sum of the column moved, over the rows with a value on both sides: a value that appears or goes is a
+    change of visibility, which the other axis records, and no move."""
+    both = ~np.isnan(base) & ~np.isnan(moved)
+    return float(abs(moved[both].sum() - base[both].sum()))
 
 
 def _shift(frames: pd.DataFrame, *, extreme: bool) -> pd.DataFrame:
@@ -101,10 +102,10 @@ def derive_applicability(entry: Sb360Entry, column: str) -> tuple[str, dict[str,
     being circular, because a hull over visible players is 100% observed by construction.
     """
     actions, frames, links = F.build_leg_a(variant=F.ENTRY_VARIANTS.get(entry.name))
-    base = _value(entry, column, frames, actions, links)
+    base = _values(entry, column, frames, actions, links)
 
-    extreme_delta = abs(_value(entry, column, _shift(frames, extreme=True), actions, links) - base)
-    near_delta = abs(_value(entry, column, _shift(frames, extreme=False), actions, links) - base)
+    extreme_delta = _delta(base, _values(entry, column, _shift(frames, extreme=True), actions, links))
+    near_delta = _delta(base, _values(entry, column, _shift(frames, extreme=False), actions, links))
     deltas = {"extreme": extreme_delta, "near": near_delta}
 
     if extreme_delta > _MOVED_DELTA:

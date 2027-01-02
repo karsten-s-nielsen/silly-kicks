@@ -7,7 +7,7 @@ welch windows), and ``coord_vc_n_stationary`` is identically 0 (``vc_epsilon == 
 fires). Those columns are therefore exercised in the regime where the math is well-posed -- a contiguous
 synthetic match for spectral/coherence, a positive-epsilon fixture for the stationary count -- and a
 precondition test pins that the committed real fixtures / interim epsilon cannot reach them. Real-data liveness
-of these columns moves to D3 (Task 23) under the D2-calibrated params. The interim base params are NOT changed.
+of these columns is in the report of D3, under the derived params. The interim base params are NOT changed.
 """
 
 from __future__ import annotations

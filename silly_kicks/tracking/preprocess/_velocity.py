@@ -14,12 +14,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import frame_rates, require_rate
+
 from ..schema import FRAME_FLOAT_STORAGE_DTYPE, SPEED_SOURCE_UNAVAILABLE
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, entity_order, segments, sorted_group_slices
 from ._guard import apply_plausibility_guard
 from ._kalman import KalmanOut, kalman_ca, kalman_ca_many
-from ._savgol import savgol_filter
+from ._savgol import savgol_filter, window_length
 
 # game_id in the key so a two-game frame never derives velocity across the game boundary (TF-65 §4.1a;
 # mirrors the A-31 fix in _smoothing.py). Single-game frames are byte-identical (game_id is constant).
@@ -223,15 +225,7 @@ def derive_velocities(
     original_index = sorted_frames["index"].to_numpy()
     sorted_frames = sorted_frames.drop(columns="index")
 
-    # an empty frame has no rate to read: it runs through and returns empty, with this function's columns
-    has_rate = "frame_rate" in sorted_frames.columns and len(sorted_frames) > 0
-    if has_rate and sorted_frames["frame_rate"].isna().all():  # no rate to read: refused (owner ruling 2026-12-04)
-        raise ValueError("derive_velocities: frame_rate is all missing; set it, or drop the column for 25.0 Hz")
-    hz = float(sorted_frames["frame_rate"].dropna().iloc[0]) if has_rate else 25.0
-    window_frames = max(round(cfg.sg_window_seconds * hz) | 1, cfg.sg_poly_order + 2)
-    if window_frames % 2 == 0:
-        window_frames += 1
-
+    rates = require_rate(frame_rates(sorted_frames), "derive_velocities")
     method_used = _parse_method(frames, cfg)
     x_sm = sorted_frames["x_smoothed"].to_numpy(dtype=float)
     y_sm = sorted_frames["y_smoothed"].to_numpy(dtype=float)
@@ -251,32 +245,35 @@ def derive_velocities(
     # W7.3 (spec 2026-11-08 tracking-batch): each group is one contiguous slice of the sorted frames. H10: the
     # Kalman of every group runs batched, shortest dense grid first, a block of _KALMAN_GROUPS_PER_PASS groups at a
     # time; each group's outputs are written to its own rows, so the order is free.
-    groups = list(sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball))
-    spans = [int(fid_all[g].max()) - int(fid_all[g].min()) for g in groups]
-    order = sorted(range(len(groups)), key=lambda g: spans[g])
-    for start in range(0, len(order), _KALMAN_GROUPS_PER_PASS):
-        block = order[start : start + _KALMAN_GROUPS_PER_PASS]
-        raw = [_raw_dense(fid_all[groups[g]], raw_x[groups[g]], raw_y[groups[g]]) for g in block]
-        kal = kalman_ca_many([s for pair in raw for s in pair], 1.0 / hz, cfg, chunk=2 * len(block))
-        for j, g in enumerate(block):
-            rows = groups[g]
-            gvx, gvy, gax, gay, gpv, gvv, gav, gsrc = _derive_group_dense(
-                fid_all[rows],
-                x_sm[rows],
-                y_sm[rows],
-                raw_x[rows],
-                raw_y[rows],
-                method_used,
-                window_frames,
-                cfg.sg_poly_order,
-                cfg,
-                hz,
-                kalman=(kal[2 * j], kal[2 * j + 1]),
-            )
-            vx[rows], vy[rows] = gvx, gvy
-            ax[rows], ay[rows] = gax, gay
-            pos_var[rows], vel_var[rows], acc_var[rows] = gpv, gvv, gav
-            mark[rows] = gsrc
+    every_group = list(sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball))
+    for hz in np.unique(rates).tolist():  # each period is read at its own rate
+        groups = [g for g in every_group if rates[g][0] == hz]
+        window_frames = window_length(cfg.sg_window_seconds, hz, cfg.sg_poly_order)
+        spans = [int(fid_all[g].max()) - int(fid_all[g].min()) for g in groups]
+        order = sorted(range(len(groups)), key=lambda g: spans[g])
+        for start in range(0, len(order), _KALMAN_GROUPS_PER_PASS):
+            block = order[start : start + _KALMAN_GROUPS_PER_PASS]
+            raw = [_raw_dense(fid_all[groups[g]], raw_x[groups[g]], raw_y[groups[g]]) for g in block]
+            kal = kalman_ca_many([s for pair in raw for s in pair], 1.0 / hz, cfg, chunk=2 * len(block))
+            for j, g in enumerate(block):
+                rows = groups[g]
+                gvx, gvy, gax, gay, gpv, gvv, gav, gsrc = _derive_group_dense(
+                    fid_all[rows],
+                    x_sm[rows],
+                    y_sm[rows],
+                    raw_x[rows],
+                    raw_y[rows],
+                    method_used,
+                    window_frames,
+                    cfg.sg_poly_order,
+                    cfg,
+                    hz,
+                    kalman=(kal[2 * j], kal[2 * j + 1]),
+                )
+                vx[rows], vy[rows] = gvx, gvy
+                ax[rows], ay[rows] = gax, gay
+                pos_var[rows], vel_var[rows], acc_var[rows] = gpv, gvv, gav
+                mark[rows] = gsrc
 
     # F1b (ADR-106): kinematic STORAGE is float32 (compute upcasts at kernel boundaries). NaN preserved.
     # accel COMPONENT columns are accel_x/accel_y (NOT ax/ay -- _kernels.py uses ax/ay as triangle

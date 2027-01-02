@@ -1226,6 +1226,24 @@ def _corner_toy(root: pathlib.Path) -> pathlib.Path:
     return root
 
 
+def _coordination_toy(root: pathlib.Path) -> pathlib.Path:
+    """Two synthetic matches: IDSSE, and SkillCorner with sightings. A surrogate percentile needs about 450 s. One
+    outfield player of the IDSSE match has no position in one frame, as in the real files (ADR-148)."""
+    from scripts._toy_coordination import make_coordination_actions, make_coordination_match
+
+    shards, actions_dir = root / "toycoord" / "shards" / TOY_GENERATION, root / "toycoord" / "_actions"
+    shards.mkdir(parents=True)
+    actions_dir.mkdir()
+    for provider, drop in (("idsse", 0.0), ("skillcorner", 0.02)):
+        frames = make_coordination_match(seconds=450.0, n_outfield=5, provider=provider, visibility_drop=drop)
+        if provider == "idsse":
+            frames.loc[frames["player_id"].eq("103") & frames["frame_id"].eq(1000), ["x", "y"]] = np.nan
+        staged_frames(frames, PROVIDER_ID_KIND[provider]).to_parquet(shards / f"{provider}__100.parquet", index=False)
+        actions = staged_actions(make_coordination_actions(frames), provider)
+        actions.to_parquet(actions_dir / f"{provider}__100.parquet", index=False)
+    return root
+
+
 def _corner_gk_toy(root: pathlib.Path) -> pathlib.Path:
     """The corner toy with what ``scripts/stage_corner_gk_inputs.py`` adds: the start of a possession 1.5 s after each
     kick (SkillCorner), the two keepers by time (StatsBomb), and the seasons. A second dataset has Gradient Sports."""
@@ -1453,6 +1471,18 @@ TOY_PARAMS: dict[str, tuple[str, ...]] = {
     "scripts.train_gk_retention": ("--dataset", "toygkret", "--provider", "skillcorner", "--variant", "skillcorner"),
     "scripts.train_corner_routines": ("--dataset", "toycorner"),
     "scripts.validate_corner_gk": ("--dataset", "toycorner", "--pool-dataset", "toypool", "--n-orders", "50"),
+    "scripts.validate_team_coordination": (
+        "--dataset",
+        "toycoord",
+        "--corpus-visibility",
+        "sc_extended",
+        "--n-surrogates",
+        "19",
+        "--n-boot",
+        "20",
+        "--n-draws",
+        "5",
+    ),
     # --- scaffold: toys above ---
 }
 
@@ -1474,6 +1504,7 @@ TOY_BUILDERS: dict[str, Callable[[pathlib.Path], pathlib.Path]] = {
     "scripts.train_gk_retention": _gk_retention_toy,
     "scripts.train_corner_routines": _corner_toy,
     "scripts.validate_corner_gk": _corner_gk_toy,
+    "scripts.validate_team_coordination": _coordination_toy,
     # --- scaffold: toy builders above ---
 }
 

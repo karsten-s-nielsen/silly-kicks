@@ -48,6 +48,7 @@ def _scenario():
     frames["period_id"] = 1
     frames["frame_id"] = 250
     frames["time_seconds"] = 10.0
+    frames["frame_rate"] = 25.0  # one frame has no step of its times, so the table states its rate
     frames["is_ball"] = False
     frames["source_provider"] = "snapshot"
     frames["is_goalkeeper"] = frames["player_id"].isin(["hgk", "agk"])

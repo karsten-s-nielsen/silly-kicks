@@ -66,14 +66,8 @@ _REASONS: dict[str, str] = {
 }
 
 #: The declared (file, qualified name) pairs of the end state of cycle 3a: a file line with its reason key, then one
-#: indented line per private name that the file imports or names in a string. 249 pairs in 53 files.
+#: indented line per private name that the file imports or names in a string. 225 pairs in 49 files.
 _DECLARED_TABLE = """
-scripts/_coordination_corpus.py D1
-    silly_kicks.coordination._compute._result_from_signals
-scripts/_coordination_params_codegen.py D1
-    silly_kicks.coordination._config._merge_override
-scripts/_coordination_reliability.py D1
-    silly_kicks.coordination._columns.COVERAGE_COLUMNS
 scripts/_das_path_timing.py PROBE
     silly_kicks.tracking._das_engine
 scripts/_label_path_flags.py FROZEN
@@ -139,11 +133,6 @@ scripts/build_tf60_layer3_arm_values.py RESEARCH
     silly_kicks.restdefense._counterfactual
     silly_kicks.tracking._ghost_gk.GhostGkModel
     silly_kicks.tracking._ghost_outfield.GhostOutfieldModel
-scripts/calibrate_coordination.py RESEARCH
-    silly_kicks.coordination._columns.CIRCULAR_MEAN_COLUMNS
-    silly_kicks.coordination._columns.COORD_METHOD_FAMILIES
-    silly_kicks.coordination._kernels._circular.circular_reliability
-    silly_kicks.tracking._geometry.GEOMETRY_VERSION
 scripts/calibrate_tracking_defaults.py RESEARCH
     silly_kicks.calibration._carrier_objective.CarrierAccuracyObjective
     silly_kicks.calibration._vaep_brier_objective.AugmentedVaepBrierObjective
@@ -163,24 +152,15 @@ scripts/check_stage1_argmax.py VALIDATION
     silly_kicks.calibration._cv.match_cv_splits
     silly_kicks.calibration._spaces.stage1_config
     silly_kicks.tracking._ball_carrier.infer_ball_carrier
-scripts/derive_coordination_params.py RESEARCH
+scripts/_coordination_derivation.py RESEARCH
     silly_kicks.coordination._columns.COORD_METHOD_FAMILIES
     silly_kicks.coordination._columns.TEAM_SIGNALS
-    silly_kicks.coordination._columns.reliability_kind
-    silly_kicks.coordination._compute._result_from_signals
-    silly_kicks.coordination._config.CoordinationParams
-    silly_kicks.coordination._kernels._circular.wrap_deg
     silly_kicks.coordination._kernels._spectral.median_frequency_cpm
     silly_kicks.coordination._kernels._spectral.min_spectral_samples
     silly_kicks.coordination._kernels._spectral.pooled_median_frequency
     silly_kicks.coordination._kernels._surrogates.key_words
     silly_kicks.coordination._signals._build_coordination_signals
     silly_kicks.coordination._signals._split_indices
-    silly_kicks.tracking._geometry.GEOMETRY_VERSION
-    silly_kicks.tracking._provider_visibility.detected_mask
-    silly_kicks.tracking.preprocess._butterworth.butterworth_min_length
-    silly_kicks.tracking.preprocess._butterworth.residual_analysis_cutoff
-    silly_kicks.tracking.preprocess._butterworth.residual_analysis_noise_rms
 scripts/derive_opengoal_range.py RESEARCH
     silly_kicks.gkdv._engine
     silly_kicks.gkdv._validate.LAYER3_HEADROOM_RANGE_FRACTION
@@ -254,9 +234,8 @@ scripts/stamp_feature_contracts.py FIXTURE
 scripts/tune_structural_pass_sigma.py RESEARCH
     silly_kicks.tracking._link_identity.linked_frame_rows
     silly_kicks.tracking._structural_pass._structural_pass_core
-scripts/validate_coordination_numerics.py VALIDATION
+scripts/_coordination_numerics.py VALIDATION
     silly_kicks.coordination._compute.REFERENCE_NUMERICS_ENV
-    silly_kicks.tracking._geometry.GEOMETRY_VERSION
 scripts/validate_corners.py VALIDATION
     silly_kicks.corners._zones._gaussian_responsibilities
     silly_kicks.tracking._ball_contact.detect_ball_contacts
@@ -296,13 +275,6 @@ scripts/validate_shot_goalmouth_sb.py VALIDATION
     silly_kicks.tracking._shot_goalmouth.ShotGoalmouthParams
     silly_kicks.tracking._shot_goalmouth.ShotGoalmouthReport
 scripts/validate_team_coordination.py VALIDATION
-    silly_kicks.coordination._columns.COORDINATION_CLUSTER_PLAYER_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_PAIR_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_PAIR_PHASE_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_RSI_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_SPECTRAL_METRIC_COLUMNS
-    silly_kicks.coordination._columns.COORDINATION_TEAM_SYNC_METRIC_COLUMNS
     silly_kicks.coordination._windows.resolve_stoppages
     silly_kicks.tracking._geometry.GEOMETRY_VERSION
 scripts/validate_territorial_defense.py VALIDATION
@@ -389,7 +361,7 @@ def _parse(table: str) -> dict[tuple[str, str], str]:
 
 DECLARED: dict[tuple[str, str], str] = _parse(_DECLARED_TABLE)
 #: The size of ``DECLARED``. A change that removes a pair lowers it in the same diff, so a pair can never come back.
-DECLARED_CEILING = 249
+DECLARED_CEILING = 225
 
 
 # --------------------------------------------------------------------------- the reader

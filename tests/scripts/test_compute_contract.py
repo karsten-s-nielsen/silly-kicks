@@ -31,7 +31,6 @@ _NOT_A_PIPELINE: dict[str, str] = {
         "a DGX STAGING tool: it adds the possession starts, the keepers by time and the seasons to the staged corner "
         "corpus, from the raw events files; it fits and validates nothing."
     ),
-    "_coordination_corpus": "a LIBRARY helper (`run_pass` of the TF-58 drivers); its pipeline is its caller's.",
     "_xt_corpus": "a LIBRARY helper (the xT corpus pass) called by drivers; its pipeline is its caller's.",
     "_stages": (
         "the stage-contract ENGINE itself (ADR-128): it calls for_each only to run one ItemStage unit; every "
@@ -66,11 +65,9 @@ _LEGACY_UNMIGRATED: dict[str, dict[str, str]] = {
             "build_tf19_instrument_responsiveness",
             "build_tf56_positioning_validity",
             "build_tf60_layer3_arm_values",
-            "calibrate_coordination",
             "calibrate_tracking_defaults",
             "calibrate_xt_bandwidth",
             "check_stage1_argmax",
-            "derive_coordination_params",
             "derive_opengoal_range",
             "evolve_xsuccess_features",
             "measure_ball_contact_validation",
@@ -81,13 +78,11 @@ _LEGACY_UNMIGRATED: dict[str, dict[str, str]] = {
             "measure_rc4_orientation",
             "run_signoff_power",
             "tune_structural_pass_sigma",
-            "validate_coordination_numerics",
             "validate_das_native_parity",
             "validate_gk_decision",
             "validate_match_outcome_calibration",
             "validate_sb360_licensed_corpus",
             "validate_shot_goalmouth_sb",
-            "validate_team_coordination",
             "validate_team_kpi_reliability",
             "validate_territorial_defense",
             "validate_territory_counterfactual",
@@ -116,7 +111,7 @@ def _population() -> dict[str, ast.AST]:
     return {
         name: tree
         for name, tree in clr.all_script_trees().items()
-        if name.startswith("train_") or ({"for_each", "ItemStage", "run_pass"} & _calls(tree))
+        if name.startswith("train_") or ({"for_each", "ItemStage"} & _calls(tree))
     }
 
 
@@ -252,4 +247,5 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "train_gk_retention",
         "train_corner_routines",  # the first burn-down item (ruling 10)
         "validate_corner_gk",  # the keeper battery of the corners (ADR-151)
+        "validate_team_coordination",
     }

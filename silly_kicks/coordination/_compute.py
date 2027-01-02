@@ -12,7 +12,6 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Literal, Protocol, cast
@@ -29,6 +28,7 @@ from silly_kicks.coordination._columns import (
     COORDINATION_PAIR_COLUMNS,
     COORDINATION_PAIR_KEYS,
     COORDINATION_PAIR_PHASE_COLUMNS,
+    COORDINATION_PAIR_PHASE_KEYS,
     COORDINATION_RSI_COLUMNS,
     COORDINATION_SPECTRAL_COLUMNS,
     COORDINATION_TEAM_SYNC_COLUMNS,
@@ -36,7 +36,7 @@ from silly_kicks.coordination._columns import (
     HIST_BIN_LABELS,
     TEAM_SIGNALS,
 )
-from silly_kicks.coordination._config import CoordinationParams
+from silly_kicks.coordination._config import OWN_BAR_FAMILIES, CoordinationParams
 from silly_kicks.coordination._detection import DetectionCounts, insufficient_detection, row_detected_share
 from silly_kicks.coordination._kernels import _cluster_reference
 from silly_kicks.coordination._kernels._circular import circular_summary, hist_bin_index, near_in_phase
@@ -168,6 +168,10 @@ def _f(v) -> float:
 
 
 # --------------------------------------------------------------------------- report accumulation
+#: The tokens of a row with a value.
+_SCORED = ("scored", "partly_scored")
+
+
 @dataclass
 class _Accum:
     family: str
@@ -187,7 +191,7 @@ class _Accum:
 
     def note(self, wkey, source: str) -> None:
         self.rows_by_source[source] = self.rows_by_source.get(source, 0) + 1
-        if source == "scored":
+        if source in _SCORED:
             self.windows_scored.add(wkey)
         else:
             self.windows_drop_reason.setdefault(wkey, set()).add(source)
@@ -292,18 +296,49 @@ def _open_row(row: dict[str, Any], source_col: str, surr_col: str | None) -> Non
     kept = ("coord_detected_share", "coord_observed_fraction", "coord_on_pitch_s")
     lost = [c for c in row if c.startswith("coord_") and not c.endswith("_source") and not c.startswith(kept)]
     row.update(dict.fromkeys(lost, float("nan")), coord_stoppage_source="events_open")
-    if row[source_col] == "scored":
+    if row[source_col] in _SCORED:
         tokens = (source_col, source_col.replace("_source", "_sampen_source"))
         row.update(dict.fromkeys((c for c in tokens if c in row), "stoppage_open"))
         if surr_col is not None:
             row[surr_col] = "not_scored"
 
 
+def _construct(row: Mapping[str, Any]) -> str:
+    """The keys of a row's constructs, as D1 names them (``min_observed_fraction_by_construct``)."""
+    keys = ("level", "signal_a", "signal_b", "axis") if "level" in row else ("axis",)
+    return "|".join(f"{k}={row[k]}" for k in keys)
+
+
+def _lowest_bar(params: CoordinationParams, family: str, row: Mapping[str, Any]) -> float:
+    """The share from which a row has a metric with a value."""
+    return min([params.min_observed_fraction[family], *params.own_bars(family, _construct(row)).values()])
+
+
+def _withhold(row: dict[str, Any], params: CoordinationParams, source_col: str, surr_col: str | None) -> None:
+    """Empty each metric of a scored row whose bar the row's share misses. A part of a window (``phase_index``) keeps
+    the bar of the family: the lower bars were judged on whole windows. The surrogate columns of a metric keep it too:
+    no study judged them under a camera."""
+    (family, starts), share = OWN_BAR_FAMILIES.get(source_col, (None, ())), row["coord_detected_share"]
+    if family is None or row[source_col] != "scored" or share >= params.min_observed_fraction[family] or pd.isna(share):
+        return
+    own = {} if "phase_index" in row else params.own_bars(family, _construct(row))
+    kept = {metric for metric, bar in own.items() if metric in row and share >= bar}
+    mine = [c for c in row if c.startswith(starts) and not c.endswith("_source")]
+    row.update(dict.fromkeys((c for c in mine if c not in kept), float("nan")))
+    row[source_col] = "partly_scored" if kept else "insufficient_detection"
+    entropy = source_col.replace("_source", "_sampen_source")  # its own token, for the metric with the entropy
+    if entropy in row and not any(metric.endswith("_sampen") for metric in kept):
+        row[entropy] = "insufficient_detection"
+    if surr_col is not None and all(pd.isna(row[c]) for c in mine if c.endswith("_percentile")):
+        row[surr_col] = "not_scored"
+
+
 def _accum_from_rows(
     signals: CoordinationSignals, family: str, rows: list[dict[str, Any]], source_col: str, surr_col: str | None
 ) -> _Accum:
-    """Derive a family accum from its emitted rows (one source + one surrogate token per row), after each row that an
-    open dead-ball interval can change has its mark (:func:`_open_row`)."""
+    """Derive a family accum from its emitted rows (one source + one surrogate token per row), after each row below the
+    bar of its family keeps its own metrics alone (:func:`_withhold`), and each row that an open dead-ball interval can
+    change has its mark (:func:`_open_row`)."""
     acc = _Accum.new(family)
     open_parts = {
         _wkey(ps, wrow): {part for part, samples in ps.open_samples.items() if samples[s:e].any()}
@@ -312,6 +347,7 @@ def _accum_from_rows(
     }
     for row in rows:
         wk = (str(_cid(row["game_id"])), int(row["period_id"]), row["window_kind"], int(row["window_id"]))
+        _withhold(row, signals.params, source_col, surr_col)
         if _reads_open(family, row, open_parts.get(wk, set())):
             _open_row(row, source_col, surr_col)
         acc.note(wk, row[source_col])
@@ -521,10 +557,10 @@ def _coverage(ctx: _Ctx, fs: float, s: int, e: int) -> dict[str, Any]:
 
 def _pair_gate(ps: PeriodSignals, spec: PairSpec, b: _Binding, row: dict[str, Any], params, family: str) -> str | None:
     """The tokens that precede a pair family's own scoring, in the Task 14 precedence: ``goal_end_unresolved``, then
-    ``insufficient_detection`` (the row's ``coord_detected_share`` below the family threshold); ``None`` to score."""
+    ``insufficient_detection`` (the row's ``coord_detected_share`` below each bar of its metrics); ``None`` to score."""
     if _goal_unresolved(ps, spec, b):
         return "goal_end_unresolved"
-    if insufficient_detection(row["coord_detected_share"], params.min_observed_fraction[family]):
+    if insufficient_detection(row["coord_detected_share"], _lowest_bar(params, family, row)):
         return "insufficient_detection"
     return None
 
@@ -581,7 +617,7 @@ _NULL_CHUNK_ELEMENTS = 1 << 21
 #: Set to ``"1"`` to score through the AS-BUILT reference numerics (ADR-111): every surrogate null by the DIRECT
 #: estimators -- the batched per-draw loop -- instead of the spec 7.9 identities (D2(b)), and the cluster/team-sync
 #: family by its as-built complex arithmetic (``_cluster_reference``) instead of D4's. The parity oracle of the tests
-#: and the reference leg of the corpus no-flip gate (``scripts/validate_coordination_numerics.py``); production never
+#: and the reference leg of the corpus no-flip gate (``scripts/_coordination_numerics.py``); production never
 #: sets it. Read per call, like ``SILLY_KICKS_COORDINATION_FORCE_NUMPY``.
 REFERENCE_NUMERICS_ENV = "SILLY_KICKS_COORDINATION_REFERENCE_NUMERICS"
 
@@ -1175,7 +1211,7 @@ def compute_cross_correlation(
     pairs: Sequence[PairSpec] | None = None,
     dyad_windows: Literal["period", "all"] = "period",
 ) -> tuple[pd.DataFrame, CoordinationReport]:
-    """Lagged cross-correlation pair table + report (spec 7.8.2).
+    """Lagged cross-correlation pair table + report (spec 7.8.2). A single possession is mostly too short for a value.
 
     Examples
     --------
@@ -1444,6 +1480,10 @@ def compute_coherence(
 ) -> tuple[pd.DataFrame, CoordinationReport]:
     """Pooled-Welch coherence pair table + report (spec 7.8.5).
 
+    A value needs four overlapping pieces of ``welch_segment_s`` in runs without a break. The pieces are minutes long,
+    so a football half seldom has them, and the source column then says why. Relative phase and cross-correlation give
+    a value there. The family serves play that is not cut, for example a training game.
+
     Examples
     --------
     Frequency-domain coupling over the analysis band (needs a long, contiguous match)::
@@ -1548,6 +1588,8 @@ def _segments_in(segments: np.ndarray, s: int, e: int) -> list[tuple[int, int]]:
 # --------------------------------------------------------------------------- spectral
 def compute_spectral(signals: CoordinationSignals) -> tuple[pd.DataFrame, CoordinationReport]:
     """Median-frequency spectral table: one row per (team, signal, window) + a possession row (spec 7.8.4).
+
+    The window of a single possession is mostly too short for a value: a swing takes one to four minutes.
 
     The signal ``possession`` holds the last team across a possession that has no window because one of its edges is an
     action with no time, so its row for a window of a half can hold the wrong team for that time.
@@ -1980,7 +2022,7 @@ def _cluster_team_and_players(
     team_share = team_det.share(s, e)
     t_row["coord_observed_fraction"] = team_share
     t_row["coord_detected_share"] = team_share
-    threshold = params.min_observed_fraction["cluster"]
+    threshold = _lowest_bar(params, "cluster", t_row)
     pids = c.pids if c is not None else []
     dets = c.detections if c is not None else []
     shares = [row_detected_share((team_det, d), s, e) for d in dets]
@@ -2063,7 +2105,7 @@ def _team_sync_row(ps, wrow, axis, cache, s, e, fs, params, signals, kern: _Clus
     ca = cache[ta, axis]
     cb = cache[tb, axis]
     reason: str | None = None
-    if insufficient_detection(share, params.min_observed_fraction["team_sync"]):
+    if insufficient_detection(share, _lowest_bar(params, "team_sync", row)):
         reason = "insufficient_detection"
     elif ca is None or cb is None:
         reason = "insufficient_players"
@@ -2196,7 +2238,6 @@ def compute_relative_stretch(signals: CoordinationSignals) -> tuple[pd.DataFrame
     from scipy.stats import kurtosis, skew
 
     fs = signals.fs
-    threshold = signals.params.min_observed_fraction["rsi"]
     rows: list[dict[str, Any]] = []
     axis_signal = {"x": "stretch_x", "y": "stretch_y"}
     for ps, wrow, s, e in _iter_windows(signals):
@@ -2206,7 +2247,7 @@ def compute_relative_stretch(signals: CoordinationSignals) -> tuple[pd.DataFrame
         for axis, sig in axis_signal.items():
             row = _rsi_base(ps, wrow, axis, ta, tb, signals)
             row["coord_detected_share"] = share
-            if insufficient_detection(share, threshold):
+            if insufficient_detection(share, _lowest_bar(signals.params, "rsi", row)):
                 row["coord_rsi_source"] = "insufficient_detection"
                 rows.append(row)
                 continue
@@ -2288,6 +2329,9 @@ def rsi_switch_times(signals: CoordinationSignals) -> pd.DataFrame:
     Single-sourced with :func:`compute_relative_stretch` (the same ``SI_A - SI_B`` series over ``_both_runs``) and
     :func:`_switch_count` (the same sign-change rule); computed over the period (match-half) windows only.
 
+    A half whose detected share is below the bar of ``coord_rsi_switch_rate_per_min`` gives no row. The reason stands in
+    ``coord_rsi_source`` of :func:`compute_relative_stretch`.
+
     A part that an action with no time can change gives no row (ADR-141). ``open_samples`` of each entry of
     ``signals.periods`` names these samples, by (team, player), with ``None`` for the segments of a team.
 
@@ -2304,7 +2348,12 @@ def rsi_switch_times(signals: CoordinationSignals) -> pd.DataFrame:
         if wrow["window_kind"] != "period":
             continue
         ta, tb = ps.team_ids
+        share = row_detected_share((_team_det(ps, ta), _team_det(ps, tb)), s, e)
         for axis, sig in axis_signal.items():
+            own = signals.params.own_bars("rsi", f"axis={axis}")
+            family_bar = signals.params.min_observed_fraction["rsi"]
+            if insufficient_detection(share, own.get("coord_rsi_switch_rate_per_min", family_bar)):
+                continue
             si_a, si_b = ps.team_signal[(ta, sig)], ps.team_signal[(tb, sig)]
             runs = _sure_runs(ps, _both_runs(ps.segments[ta], ps.segments[tb], s, e), (ta, None), (tb, None))
             idx = np.concatenate([np.arange(lo, hi) for lo, hi in runs]) if runs else np.empty(0, dtype=np.int64)
@@ -2391,71 +2440,53 @@ def compute_team_coordination(
     signals = build_coordination_signals(
         frames, windows=windows, params=params, actions=actions, goal_map=goal_map, links=links
     )
-    result = _result_from_signals(signals, levels=levels, dyad_windows=dyad_windows)
+    result = score_coordination_signals(signals, levels=levels, dyad_windows=dyad_windows)
     if (message := _coverage_message(result.report)) is not None:  # ONE call-level warning (spec 7.13)
         warnings.warn(message, CoordinationCoverageWarning, stacklevel=2)
     return result
 
 
-def _no_stage(_name: str) -> AbstractContextManager[None]:
-    return nullcontext()
-
-
-def _result_from_signals(
+def score_coordination_signals(
     signals: CoordinationSignals,
     *,
     levels: Sequence[str] = DEFAULT_LEVELS,
     dyad_windows: Literal["period", "all"] = "period",
-    on_stage: Callable[[str], AbstractContextManager[Any]] | None = None,
 ) -> CoordinationResult:
     """Run all seven coordination families on ALREADY-PREPARED signals and assemble the result.
 
     Split out of :func:`compute_team_coordination` so a caller that prepares signals once can re-score
     them under a different *post-preparation* ``params`` (Welch segment length, vector-coding epsilon,
     surrogate shift, analysis band) via ``dataclasses.replace(signals, params=...)`` without rebuilding
-    the filtered/resampled series -- the D2 Tier-C sweep reuse (spec 8.4) and the shared corpus plumbing
-    (``scripts/_coordination_corpus.match_tables``). ``compute_team_coordination`` is exactly
-    ``build_coordination_signals`` followed by this, so its output is unchanged.
-
-    ``on_stage(name)``, when given, returns a context manager wrapped around each family (``relative_phase``,
-    ``cross_correlation``, ``vector_coding``, ``coherence``, ``spectral``, ``cluster_phase``, ``relative_stretch``)
-    and the table ``combine`` -- the drivers' per-stage timing hook (R8). The result never depends on it.
+    the filtered/resampled series. ``compute_team_coordination`` is exactly ``build_coordination_signals`` followed by
+    this, so its output is unchanged.
 
     It never warns: the families' coverage warnings are suppressed here, and the one call-level warning (spec 7.13)
     is the public caller's to raise, so it names that caller's code.
+
+    Examples
+    --------
+    Score one preparation under two sets of parameters (needs a real match)::
+
+        signals = build_coordination_signals(frames, windows=period_windows(frames))
+        other = score_coordination_signals(dataclasses.replace(signals, params=params))
     """
-    stage = on_stage if on_stage is not None else _no_stage
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CoordinationCoverageWarning)
-        with stage("relative_phase"):
-            rp_pair, rp_phase, rep_rp = compute_relative_phase(signals, levels=levels, dyad_windows=dyad_windows)
-        with stage("cross_correlation"):
-            xc_pair, rep_xc = compute_cross_correlation(signals, levels=levels, dyad_windows=dyad_windows)
-        with stage("vector_coding"):
-            vc_pair, vc_phase, rep_vc = compute_vector_coding(signals, levels=levels)
-        with stage("coherence"):
-            coh_pair, rep_coh = compute_coherence(signals, levels=levels)
-        with stage("spectral"):
-            spectral, rep_sp = compute_spectral(signals)
-        with stage("cluster_phase"):
-            cluster_team, cluster_player, team_sync, rep_cl = compute_cluster_phase(signals)
-        with stage("relative_stretch"):
-            rsi, rep_rsi = compute_relative_stretch(signals)
-    from silly_kicks.coordination._columns import COORDINATION_PAIR_KEYS, COORDINATION_PAIR_PHASE_KEYS
-
-    with stage("combine"):
-        pair = _combine_on_keys(
-            [rp_pair, xc_pair, vc_pair, coh_pair], COORDINATION_PAIR_KEYS, COORDINATION_PAIR_COLUMNS
-        )
-        pair_phase = _combine_on_keys(
-            [rp_phase, vc_phase], COORDINATION_PAIR_PHASE_KEYS, COORDINATION_PAIR_PHASE_COLUMNS
-        )
-        accums: list[_Accum] = []
-        iaaft_nc = 0
-        for rep in (rep_rp, rep_xc, rep_vc, rep_coh, rep_sp, rep_cl, rep_rsi):
-            accums.extend(getattr(rep, "_family_accums", []))
-            iaaft_nc += rep.iaaft_nonconverged
-        report = _report_from(signals, accums, iaaft_nonconverged=iaaft_nc)
+        rp_pair, rp_phase, rep_rp = compute_relative_phase(signals, levels=levels, dyad_windows=dyad_windows)
+        xc_pair, rep_xc = compute_cross_correlation(signals, levels=levels, dyad_windows=dyad_windows)
+        vc_pair, vc_phase, rep_vc = compute_vector_coding(signals, levels=levels)
+        coh_pair, rep_coh = compute_coherence(signals, levels=levels)
+        spectral, rep_sp = compute_spectral(signals)
+        cluster_team, cluster_player, team_sync, rep_cl = compute_cluster_phase(signals)
+        rsi, rep_rsi = compute_relative_stretch(signals)
+    pair = _combine_on_keys([rp_pair, xc_pair, vc_pair, coh_pair], COORDINATION_PAIR_KEYS, COORDINATION_PAIR_COLUMNS)
+    pair_phase = _combine_on_keys([rp_phase, vc_phase], COORDINATION_PAIR_PHASE_KEYS, COORDINATION_PAIR_PHASE_COLUMNS)
+    accums: list[_Accum] = []
+    iaaft_nc = 0
+    for rep in (rep_rp, rep_xc, rep_vc, rep_coh, rep_sp, rep_cl, rep_rsi):
+        accums.extend(getattr(rep, "_family_accums", []))
+        iaaft_nc += rep.iaaft_nonconverged
+    report = _report_from(signals, accums, iaaft_nonconverged=iaaft_nc)
     return CoordinationResult(
         windows=signals.windows,
         pair=pair,

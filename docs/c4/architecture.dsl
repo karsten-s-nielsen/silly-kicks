@@ -220,7 +220,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> gkdv "Builds the arm values and probes the instruments of" "build_gkdv_arm_values / validate_xs_probe"
         calibration -> restdefense "Builds the layer-3 arm values of" "build_tf60_layer3_arm_values"
         calibration -> causal "Runs the sensitivity, power and spell studies with" "validate_*_causal / run_signoff_power"
-        calibration -> coordination "Derives the parameters and validates the measures of" "calibrate_coordination / validate_*"
+        calibration -> coordination "Derives the parameters and validates the measures of" "validate_team_coordination"
         calibration -> positioning "Validates the positioning gap of" "build_tf56_positioning_validity"
         calibration -> gk_decision "Validates the decision value of" "validate_gk_decision"
         calibration -> team_metrics "Measures the reliability of the team KPIs of" "validate_team_kpi_reliability"

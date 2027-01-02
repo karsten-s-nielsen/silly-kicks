@@ -10,9 +10,9 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 | Adjudication | Count | Meaning |
 |---|---|---|
-| `differs_by_design` | 167 | Differs, but coherently -- a weaker model, not an invented value. |
+| `differs_by_design` | 169 | Differs, but coherently -- a weaker model, not an invented value. |
 | `not_exercised` | 94 | The fixture does not reach this column on this axis. |
-| `honest_nan` | 220 | Declines cleanly. Absence stays visible downstream. |
+| `honest_nan` | 218 | Declines cleanly. Absence stays visible downstream. |
 | `works` | 451 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
@@ -692,14 +692,14 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_visible_area_coverage` | `visible_area_source` | defender_absent | `identical` | `works` | no_support |
 | `add_visible_area_coverage` | `visible_area_fraction` | gk_one_end | `identical` | `works` | no_support |
 | `add_visible_area_coverage` | `visible_area_source` | gk_one_end | `identical` | `works` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | gk_absent | `no_signal` | `not_exercised` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | defender_absent | `all_nan` | `honest_nan` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | gk_one_end | `no_signal` | `not_exercised` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `no_signal` | `not_exercised` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | defender_absent | `all_nan` | `honest_nan` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `add_xcross_attempt` | `xcross_attempt` | velocity | `differs` | `differs_by_design` | region_support |
+| `add_xcross_attempt` | `xcross_attempt` | gk_absent | `no_signal` | `not_exercised` | region_support |
+| `add_xcross_attempt` | `xcross_attempt` | defender_absent | `differs` | `differs_by_design` | region_support |
+| `add_xcross_attempt` | `xcross_attempt` | gk_one_end | `no_signal` | `not_exercised` | region_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | velocity | `differs` | `differs_by_design` | region_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `no_signal` | `not_exercised` | region_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | defender_absent | `differs` | `differs_by_design` | region_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `no_signal` | `not_exercised` | region_support |
 | `corners.add_corner_gk` | `gk_setup_source` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_gk` | `gk_intervention` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_gk` | `gk_intervention_type` | velocity | `identical` | `works` | no_support |
