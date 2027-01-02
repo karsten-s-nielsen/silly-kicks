@@ -31,8 +31,9 @@ import pandas as pd
 import pytest
 
 from silly_kicks.atomic.spadl.utils import add_gk_distribution_metrics, add_gk_role
+from silly_kicks.typed_ids import to_typed_ids
+from tests.atomic._atomic_test_fixtures import _df as _number_rows
 from tests.atomic._atomic_test_fixtures import (
-    _df,
     _make_atomic_action,
     _make_atomic_gk_action,
     _make_atomic_interception,
@@ -41,6 +42,10 @@ from tests.atomic._atomic_test_fixtures import (
     _make_atomic_pass_action,
     _make_atomic_receival,
 )
+
+
+def _df(rows: list[dict]) -> pd.DataFrame:
+    return to_typed_ids(_number_rows(rows))
 
 
 def _save_then_pass_then_outcome(
@@ -305,11 +310,11 @@ class TestXtDelta:
         result = add_gk_distribution_metrics(actions, xt_grid=grid)
         assert result["gk_xt_delta"].iloc[1] == pytest.approx(8.0)
 
-    def test_xt_delta_with_a_missing_string_game_id(self):
-        """A missing game in a ``string`` column (``pd.NA``) is no crash in the pass check (ADR-019)."""
-        actions = _save_then_pass_then_outcome(pass_dx=65.0)
+    def test_xt_delta_with_a_missing_game_id(self):
+        """A missing game is no crash in the pass check (ADR-019)."""
+        actions = to_typed_ids(_save_then_pass_then_outcome(pass_dx=65.0))
         actions = pd.concat([actions, actions.tail(1).assign(action_id=3)], ignore_index=True)
-        actions["game_id"] = pd.array(["1", "1", "1", None], dtype="string")  # the missing game sorts last
+        actions["game_id"] = ["1", "1", "1", None]  # the missing game sorts last
         result = add_gk_distribution_metrics(actions, xt_grid=self._identity_grid())
         assert result["gk_xt_delta"].iloc[1] == pytest.approx(8.0)
 

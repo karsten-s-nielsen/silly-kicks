@@ -15,7 +15,6 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
 from ._orientation import reflect_into_team_frame
@@ -54,7 +53,7 @@ def compute_pressing_kpis(
         ga = game_groups.get(game_id)
         notna = ga["team_id"].notna().to_numpy()
         for team_id in pd.unique(ga["team_id"].dropna()):
-            is_team = ids_match(ga["team_id"], team_id).to_numpy()
+            is_team = ga["team_id"].to_numpy() == team_id
             team_actions = ga.iloc[is_team]
             opp_actions = ga.iloc[(~is_team) & notna]
             team_spells = spell_groups.get(game_id, team_id)

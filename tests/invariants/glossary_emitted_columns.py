@@ -47,6 +47,8 @@ from __future__ import annotations
 import inspect
 import re
 
+from silly_kicks.typed_ids import to_typed_ids
+
 # Gamestate-slot marker emitted by lift_to_states (``f"{name}_a{i}"``) and the vaep feature
 # functions (``f"{col}_a{i}"``). No base/semantic column name ends in ``_a<digit>``, so the strip
 # is loss-free.
@@ -147,7 +149,7 @@ def _spadl_enricher_columns() -> set[str]:
         ]
     )
     for fn in _public_add_enrichers(atomic_spadl):
-        cols |= _run_enricher(fn, atomic_actions, None)
+        cols |= _run_enricher(fn, to_typed_ids(atomic_actions), None)
     return cols
 
 
@@ -160,7 +162,7 @@ def _vaep_columns() -> set[str]:
     from tests.tracking._add_star_catalogue import _actions
 
     # The prev-only hybrid features need >= 1 previous action; use the VAEP default depth (3).
-    gamestates = vaep_features.gamestates(add_names(_actions()), 3)
+    gamestates = vaep_features.gamestates(add_names(to_typed_ids(_actions())), 3)
     cols: set[str] = set()
     for fn in list(xfns_default) + list(hybrid_xfns_default):
         cols |= set(fn(gamestates).columns)
@@ -215,7 +217,7 @@ def _shot_stopping_columns() -> set[str]:
     actions["shot_blocked"] = actions["shot_blocked"].astype("boolean")
     actions["defending_gk_player_id"] = actions["defending_gk_player_id"].astype("object")
     actions["defending_gk_team_id"] = actions["defending_gk_team_id"].astype("object")
-    samples, _ = compute_shot_stopping(actions, psxg_column="psxg")
+    samples, _ = compute_shot_stopping(to_typed_ids(actions), psxg_column="psxg")
     return set(SHOT_STOPPING_METRIC_COLUMNS) & set(samples.columns)
 
 
@@ -279,7 +281,7 @@ def _territory_columns() -> set[str]:
             "time_seconds": 20.0,
         }
     )
-    actions = pd.DataFrame(rows)
+    actions = to_typed_ids(pd.DataFrame(rows))
     actions["action_id"] = range(len(actions))
 
     cols: set[str] = set()
@@ -342,7 +344,7 @@ def _duel_columns() -> set[str]:
             }
         ]
     )
-    samples, _ = compute_duel_ratings(actions)
+    samples, _ = compute_duel_ratings(to_typed_ids(actions))
     return set(DUEL_METRIC_COLUMNS) & set(samples.columns)
 
 
@@ -419,7 +421,7 @@ def _team_metrics_columns() -> set[str]:
     actions["end_x"] = actions["start_x"]
     actions["end_y"] = 34.0
     actions["action_id"] = range(len(actions))
-    samples, _ = compute_team_kpis(actions, xg_column="xg")
+    samples, _ = compute_team_kpis(to_typed_ids(actions), xg_column="xg")
     return {*TEAM_KPI_METRIC_COLUMNS, "n_open_spells"} & set(samples.columns)
 
 
@@ -454,7 +456,7 @@ def _match_outcome_columns() -> set[str]:
     actions["end_x"] = actions["start_x"]
     actions["end_y"] = 34.0
     actions["action_id"] = range(len(actions))
-    samples, _ = compute_match_outcome(actions, xg_column="xg")
+    samples, _ = compute_match_outcome(to_typed_ids(actions), xg_column="xg")
     return {*MATCH_OUTCOME_METRIC_COLUMNS, "n_open_shots"} & set(samples.columns)
 
 
@@ -485,7 +487,7 @@ def _win_probability_columns() -> set[str]:
     actions = pd.DataFrame(rows)
     actions["game_id"] = 1
     actions["action_id"] = range(len(actions))
-    games = pd.DataFrame({"game_id": [1], "home_team_id": [10]})
+    actions, games = to_typed_ids(actions), to_typed_ids(pd.DataFrame({"game_id": [1], "home_team_id": [10]}))
     model = WinProbabilityModel().fit(actions, games=games)
     samples, _ = compute_win_probability(actions, model=model, games=games)
     metric = {"p_win", "p_draw", "p_loss", "win_prob_leverage"}
@@ -504,7 +506,6 @@ def _positioning_columns() -> set[str]:
     import numpy as np
 
     from silly_kicks.positioning import POSITIONING_METRIC_COLUMNS, PositioningParams, SAParams, compute_positioning_gap
-    from silly_kicks.typed_ids import to_typed_ids
     from silly_kicks.xthreat import ExpectedThreat
     from tests.tracking._gk_test_helpers import _make_two_team_frame
 

@@ -10,9 +10,9 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadl
 from silly_kicks._missing import agreed, float_values, in_each_reading, missing_rows, scan_rows, time_range
-from silly_kicks.id_compat import ids_differ, ids_equal, ids_match
 from silly_kicks.spadl._goals import goal_mask as _is_goal
 from silly_kicks.spadl._goals import owngoal_mask as _is_owngoal
+from silly_kicks.typed_ids import require_typed_ids
 
 # The goal and own-goal predicates are the library's one goal rule (ADR-138, ADR-018), in
 # silly_kicks.spadl._goals, imported above as _is_goal / _is_owngoal. They read type_id, else type_name,
@@ -107,11 +107,11 @@ def scores(
         y_scores = scores(actions, window="time", window_seconds=15.0)
     """
     _warn_if_nr_actions_ignored(nr_actions, window)
+    actions = require_typed_ids("scores", actions)
 
     if window == "action":
-        if xg_column is not None:
-            return _scores_xg(actions, nr_actions, xg_column)
-        return _scores_action(actions, nr_actions)
+        events = {"goal": _is_goal(actions), "owngoal": _is_owngoal(actions)}
+        return _in_the_next_rows("scores", actions, nr_actions, xg_column, **events)
     elif window == "possession":
         _require_column(actions, "possession_id", window)
         return _scores_possession(actions, xg_column)
@@ -120,24 +120,6 @@ def scores(
         return _scores_time(actions, window_seconds, xg_column)
     else:
         raise ValueError(f"Unknown window mode: {window!r}")
-
-
-def _scores_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
-    """Original VAEP action-count windowed scoring labels."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
-    team_id = actions["team_id"]
-
-    result = goal.copy()
-    for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        result = result | (shifted_goal & same_team) | (shifted_owngoal & other_team)
-
-    return pd.DataFrame({"scores": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def concedes(
@@ -186,11 +168,11 @@ def concedes(
         # concedes within the next 10 actions.
     """
     _warn_if_nr_actions_ignored(nr_actions, window)
+    actions = require_typed_ids("concedes", actions)
 
     if window == "action":
-        if xg_column is not None:
-            return _concedes_xg(actions, nr_actions, xg_column)
-        return _concedes_action(actions, nr_actions)
+        events = {"goal": _is_goal(actions), "owngoal": _is_owngoal(actions)}
+        return _in_the_next_rows("concedes", actions, nr_actions, xg_column, **events)
     elif window == "possession":
         _require_column(actions, "possession_id", window)
         return _concedes_possession(actions, xg_column)
@@ -201,84 +183,31 @@ def concedes(
         raise ValueError(f"Unknown window mode: {window!r}")
 
 
-def _concedes_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
-    """Original VAEP action-count windowed conceding labels."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
-    team_id = actions["team_id"]
-
-    result = owngoal.copy()
-    for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        result = result | (shifted_goal & other_team) | (shifted_owngoal & same_team)
-
-    return pd.DataFrame({"concedes": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
-
-
-def _scores_xg(
+def _in_the_next_rows(
+    name: str,
     actions: pd.DataFrame,
     nr_actions: int,
-    xg_column: str,
+    xg_column: str | None,
     *,
-    goal: pd.Series | None = None,
-    owngoal: pd.Series | None = None,
+    goal: pd.Series,
+    owngoal: pd.Series,
 ) -> pd.DataFrame:
-    """Compute xG-weighted scoring labels using shift-based vectorization.
-
-    The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
-    goal = _is_goal(actions) if goal is None else goal
-    owngoal = _is_owngoal(actions) if owngoal is None else owngoal
-    xg = _label_xg(actions, xg_column, goal)
-    team_id = actions["team_id"]
-
-    # i = 0 is the row itself, whatever its team id: its own goal is in its window, as in the boolean label
-    result = xg.where(goal, 0.0)
+    """Labels by rows: in the window of an action (itself and the next ``nr_actions - 1`` rows), a goal of its own team
+    or an own goal of the other team (``"scores"``), or the reverse (``"concedes"``). With an xG column it is the
+    largest xG of these rows. Both VAEP flavours pass their masks: atomic SPADL has goal and own-goal atoms."""
+    same_event, other_event = (goal, owngoal) if name == "scores" else (owngoal, goal)
+    xg = None if xg_column is None else _label_xg(actions, xg_column, goal)
+    team = actions["team_id"]
+    # the row itself is in its window, whatever its team id
+    label = same_event if xg is None else xg.where(same_event, 0.0)
     for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_xg = xg.shift(-i, fill_value=0.0)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        score_xg = shifted_xg.where(shifted_goal & same_team, 0.0)
-        owngoal_xg = shifted_xg.where(shifted_owngoal & other_team, 0.0)
-        result = np.maximum(result, score_xg + owngoal_xg)
-    return pd.DataFrame({"scores": result})
-
-
-def _concedes_xg(
-    actions: pd.DataFrame,
-    nr_actions: int,
-    xg_column: str,
-    *,
-    goal: pd.Series | None = None,
-    owngoal: pd.Series | None = None,
-) -> pd.DataFrame:
-    """Compute xG-weighted conceding labels using shift-based vectorization.
-
-    The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
-    goal = _is_goal(actions) if goal is None else goal
-    owngoal = _is_owngoal(actions) if owngoal is None else owngoal
-    xg = _label_xg(actions, xg_column, goal)
-    team_id = actions["team_id"]
-
-    # i = 0 is the row itself, whatever its team id: its own own goal is in its window, as in the boolean label
-    result = xg.where(owngoal, 0.0)
-    for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_xg = xg.shift(-i, fill_value=0.0)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        concede_xg = shifted_xg.where(shifted_goal & other_team, 0.0)
-        owngoal_xg = shifted_xg.where(shifted_owngoal & same_team, 0.0)
-        result = np.maximum(result, concede_xg + owngoal_xg)
-    return pd.DataFrame({"concedes": result})
+        later = team.shift(-i)
+        other_team = team.notna() & later.notna() & (team != later)
+        hit = (same_event.shift(-i, fill_value=False) & (team == later)) | (
+            other_event.shift(-i, fill_value=False) & other_team
+        )
+        label = label | hit if xg is None else np.maximum(label, xg.shift(-i, fill_value=0.0).where(hit, 0.0))
+    return pd.DataFrame({name: label})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def _suffix_after(ev: np.ndarray) -> np.ndarray:
@@ -310,8 +239,8 @@ def _possession_labels(
     at the position itself. **Team-aware:** a possession holds at most two teams (carve-outs can add a
     second to a mostly-one-team chain), so per team present we take the reverse-cumulative aggregate
     of that team's eligible downstream events and index each position by its OWN team. Semantics are
-    byte-identical to the prior nested loop: ``same_id`` for same-team (``ids_match``), both-present-
-    and-different for opponent (``pd.notna & ~ids_match``); xG path takes the MAX over eligible
+    byte-identical to the prior nested loop: an equal id for same-team, both-present-
+    and-different for opponent; xG path takes the MAX over eligible
     downstream events (the old loop's no-break ``max``), boolean path the OR.
     """
     team = actions["team_id"].to_numpy()
@@ -332,9 +261,8 @@ def _possession_labels(
         g_other = other_event[pos_idx]
         for tteam in pd.unique(g_team):
             if pd.isna(tteam):
-                continue  # a NULL-team position matches no team (same_id NA-never-equal) -> self only
-            # ndarray (not Series) so the boolean-index reads below stay positional
-            same_team = np.asarray(ids_match(g_team, tteam))  # team[j] == tteam (NA-never-equal)
+                continue  # a NULL-team position matches no team -> self only
+            same_team = g_team == tteam
             other_team = pd.notna(g_team) & ~same_team  # opponent: both present AND different
             eligible = (g_same & same_team) | (g_other & other_team)
             ev = np.where(eligible, xg[pos_idx], 0.0) if xg is not None else eligible
@@ -404,7 +332,7 @@ def _in_each_window(
         rows = rows[np.argsort(place[rows])]
         for k in np.flatnonzero(same_event[rows] | other_event[rows]):
             at, before = rows[k], rows[:k]
-            same = np.asarray(ids_match(team[before], team[at]))
+            same = team[before] == team[at]
             other = pd.notna(team[before]) & pd.notna(team[at]) & ~same
             hit = (same_event[at] & same) | (other_event[at] & other)
             for label, since, until in ((sure, first, last), (possible, last, first)):

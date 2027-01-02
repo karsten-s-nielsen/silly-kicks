@@ -8,6 +8,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
+
 _TACKLE, _TAKE_ON = 9, 7
 _SUCCESS, _FAIL = 1, 0
 
@@ -62,7 +64,7 @@ def _derived_actions() -> pd.DataFrame:
 def test_compute_does_not_mutate_actions(factory):
     from silly_kicks.duels import compute_duel_ratings
 
-    actions = factory()
+    actions = to_typed_ids(factory())
     snapshot = actions.copy(deep=True)
     out, _ = compute_duel_ratings(actions)
     pd.testing.assert_frame_equal(actions, snapshot)  # input untouched

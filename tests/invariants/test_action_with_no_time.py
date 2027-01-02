@@ -67,7 +67,7 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 
 def _by_action(answers: pd.DataFrame, table: pd.DataFrame) -> pd.DataFrame:
     """``answers``, one row for each row of ``table`` in its order, named by the match and the action."""
-    names = pd.MultiIndex.from_arrays([table["game_id"].to_numpy(), table["action_id"].to_numpy()])
+    names = pd.MultiIndex.from_arrays([table["game_id"].astype("int64"), table["action_id"].to_numpy()])
     return answers.set_axis(names, axis=0)
 
 
@@ -105,9 +105,15 @@ def _by_cell(table, at):
     return [at(int(zone)) for zone in zones]
 
 
+#: The answers of a strict package: its tables hold text ids (ADR-155).
+def _typed(answers):
+    return lambda *tables: answers(*map(to_typed_ids, tables))
+
+
 def _turnover_targets(window_seconds):
     """The xG that a turnover brings into the mean of its cell; missing for an action that is in no mean."""
 
+    @_typed
     def answers(table):
         fitted = EmpiricalTurnoverValue(window_seconds=window_seconds, min_support=1).fit(
             table, xg_column="xg", pressure_column="pressure"
@@ -122,11 +128,12 @@ def _turnover_targets(window_seconds):
     return answers
 
 
+@_typed
 def _possession_outcomes(table):
     """The outcome that each action brings into the mean of its cell. A second match brings a known 1 into each cell,
     so a mean of 1 says that the action is in no mean."""
     table = su.add_possessions(table)
-    ones = table.assign(game_id=-1, possession_id=0, type_id=spadlconfig.actiontype_id["pass"], xg=np.nan)
+    ones = table.assign(game_id="-1", possession_id=0, type_id=spadlconfig.actiontype_id["pass"], xg=np.nan)
     shot = ones.iloc[[-1]].assign(type_id=spadlconfig.actiontype_id["shot"], xg=1.0, start_x=104.0, start_y=67.0)
     both = pd.concat([table, ones, shot], ignore_index=True)
     out = {}
@@ -142,6 +149,7 @@ def _possession_outcomes(table):
 def _labels(**arguments):
     """The labels of VAEP, as they are and with the xG."""
 
+    @_typed
     def answers(table):
         if arguments.get("window") == "possession":
             table = su.add_possessions(table)
@@ -155,6 +163,7 @@ def _labels(**arguments):
     return answers
 
 
+@_typed
 def _values(table):
     """The two chances of a row are never equal: with equal ones the VAEP value of the next row reads no gap."""
     k = np.arange(len(table))
@@ -176,6 +185,7 @@ def _corner_chances(table):
     return answers.set_axis(pd.MultiIndex.from_frame(out[["game_id", "corner_id"]].astype("int64")), axis=0)
 
 
+@_typed
 def _shot_place(table):
     out = xg_features(table)
     return _by_action(out[["after_set_piece"]], table.loc[out.index])
@@ -203,28 +213,25 @@ def _named(out, *names):
     )
 
 
-def _typed(answers):
-    """The answers of a strict package: its tables hold text ids (ADR-155)."""
-    return lambda table, pictures: answers(to_typed_ids(table), to_typed_ids(pictures))
-
-
 def _figures(function, **arguments):
     """The figures of a match. A figure that the report calls open is read as missing."""
 
+    @_typed
     def answers(table):
         out, report = function(table, xg_column="xg", with_range=True, **arguments)
         out = _named(out, "team_id").astype(float).drop(columns=["n_open_spells", "n_open_shots"], errors="ignore")
         for figure in report.open_figures:
-            out.loc[(figure.game_id, figure.team_id), figure.figure] = np.nan
+            out.loc[(int(figure.game_id), figure.team_id), figure.figure] = np.nan
         return out
 
     return answers
 
 
 def _games(table):
-    return pd.DataFrame({"game_id": table["game_id"].unique(), "home_team_id": 1})
+    return pd.DataFrame({"game_id": table["game_id"].unique(), "home_team_id": "1"})
 
 
+@_typed
 def _chances_to_win(table):
     """The probabilities. Those with the mark of an unknown end of the match are read as missing."""
     out, _ = compute_win_probability(table, model=WinProbabilityModel.bundled(), games=_games(table))
@@ -233,11 +240,13 @@ def _chances_to_win(table):
     return _named(out[["game_id", "action_id", *chances, "win_prob_source"]], "action_id")
 
 
+@_typed
 def _leverage(table):
     out = goal_leverage(table, model=WinProbabilityModel.bundled(), games=_games(table))
     return _by_action(out.to_frame("leverage"), table)
 
 
+@_typed
 def _hazard_rows(table):
     """The training rows of the win probability, named by the match, the minutes to its end and the team."""
     x, y, games = _build_interval_training(table, _games(table), None, WinProbabilityModel().params)
@@ -437,7 +446,7 @@ REGISTRY: dict[str, Entry] = {
     ),
     "retention": Entry(
         holds=("silly_kicks.xtgk._retention_labels.retains",),
-        answers=lambda t: _by_action(retains(t).to_frame(), t),
+        answers=_typed(lambda t: _by_action(retains(t).to_frame(), t)),
         tables={
             "sure": actions(
                 "1 goalkick 0", "1 pass 2", "1 pass ?", "1 shot 5", "2 goalkick 25", "2 pass 27", "2 pass 45"
@@ -1126,8 +1135,6 @@ def test_a_row_at_the_limit_stays_on_its_side(name, column, row, want):
 @pytest.mark.parametrize(
     "name",
     [
-        "turnover",
-        "retention",
         "secured reception",
         "packing",
         "first contact after an action",

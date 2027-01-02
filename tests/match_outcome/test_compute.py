@@ -13,13 +13,18 @@ from silly_kicks.match_outcome import (
     OpenFigure,
     compute_match_outcome,
 )
-from tests.invariants._no_time import actions as made
+from silly_kicks.typed_ids import to_typed_ids
+from tests.invariants._no_time import actions as _made
 from tests.match_outcome._helpers import PASS, SHOT, make_actions, rows_by
 from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 #: The naive baseline (both corrections OFF) -- used where a test asserts exact Poisson-binomial math.
 #: The package DEFAULT is now both corrections ON (ADR-097), so PB-core assertions pin this explicitly.
 _INDEP = MatchOutcomeParams(same_possession="independent", team_dependence="independent")
+
+
+def made(*rows: str) -> pd.DataFrame:
+    return to_typed_ids(_made(*rows))
 
 
 def _two_team(xgs_home, xgs_away, *, home=10, away=20, game_id=1):
@@ -31,7 +36,7 @@ def _two_team(xgs_home, xgs_away, *, home=10, away=20, game_id=1):
 def test_two_team_rows_are_mirror_consistent():
     s, _ = compute_match_outcome(_two_team([0.5, 0.2], [0.3]), xg_column="xg")
     r = rows_by(s)
-    r10, r20 = r[10], r[20]
+    r10, r20 = r["10"], r["20"]
     assert r10["p_win"] == pytest.approx(r20["p_loss"])
     assert r10["p_loss"] == pytest.approx(r20["p_win"])
     assert r10["p_draw"] == pytest.approx(r20["p_draw"])
@@ -57,7 +62,7 @@ def test_no_shots_team_scores_zero():
     fx = make_actions([{"team_id": 10, "type_id": SHOT, "xg": 0.6}, {"team_id": 20, "type_id": PASS}], game_id=1)
     s, _ = compute_match_outcome(fx, xg_column="xg")
     r = rows_by(s)
-    r10, r20 = r[10], r[20]
+    r10, r20 = r["10"], r["20"]
     # team 20 has no shot -> P(0)=1; team 10 wins iff it scores its one shot
     assert r10["p_win"] == pytest.approx(0.6)
     assert r20["p_loss"] == pytest.approx(0.6)
@@ -71,13 +76,13 @@ def test_nan_xg_shot_excluded_but_counted():
     assert rep.n_shots == 3 and rep.n_shots_with_xg == 2 and rep.n_shots_null_xg == 1
     # the NaN shot is dropped from the pmf -> team 10 pmf is that of a single 0.5 shot
     r = rows_by(s)
-    assert r[10]["p_win"] == pytest.approx(0.35)  # 0.5*(1-0.3)=0.35
+    assert r["10"]["p_win"] == pytest.approx(0.35)  # 0.5*(1-0.3)=0.35
 
 
 def test_missing_xg_column_is_honest_all_draw():
     s, _ = compute_match_outcome(_two_team([0.5], [0.4]), xg_column="not_a_column")
     r = rows_by(s)
-    assert r[10]["p_draw"] == pytest.approx(1.0)  # no xG -> 0-0 with certainty
+    assert r["10"]["p_draw"] == pytest.approx(1.0)  # no xG -> 0-0 with certainty
 
 
 def test_face_validity_ordering_and_magnitude():
@@ -86,7 +91,7 @@ def test_face_validity_ordering_and_magnitude():
     westham = [0.4, 0.3, 0.25, 0.2, 0.15, 0.12, 0.1, 0.1, 0.1]  # ~1.72
     s, _ = compute_match_outcome(_two_team(arsenal, westham), xg_column="xg", params=_INDEP)  # PB-core anchor
     r = rows_by(s)
-    r10, r20 = r[10], r[20]
+    r10, r20 = r["10"], r["20"]
     assert r20["p_win"] > r10["p_win"]  # higher-xG team more likely to win
     for col in ("p_win", "p_draw", "p_loss"):
         assert 0.15 < r10[col] < 0.55  # rough magnitude band (no tune-to-target)
@@ -119,33 +124,9 @@ def test_default_is_both_corrections():
     )
     default = rows_by(compute_match_outcome(fx, xg_column="xg")[0])  # both (bundled rho)
     indep = rows_by(compute_match_outcome(fx, xg_column="xg", params=_INDEP)[0])
-    assert abs(default[10]["p_win"] - indep[10]["p_win"]) > 1e-3  # corrections move the number
+    assert abs(default["10"]["p_win"] - indep["10"]["p_win"]) > 1e-3  # corrections move the number
     for r in (default, indep):  # both remain valid simplices
-        assert abs(r[10]["p_win"] + r[10]["p_draw"] + r[10]["p_loss"] - 1.0) < 1e-12
-
-
-def test_two_spellings_of_one_team_score_as_one_team():
-    # ADR-019: 10 and "10" are ONE team, and its row takes the first spelling (base excluded the match). With the
-    # default params, spadl.add_possessions must also see one team (no possession break at a spelling change).
-    one = _two_team([0.5, 0.2], [0.3])
-    two = one.astype({"team_id": object})
-    two.loc[1, "team_id"] = "10"  # team 10's second shot
-    for params in (_INDEP, MatchOutcomeParams()):
-        (s1, r1), (s2, r2) = (compute_match_outcome(x, xg_column="xg", params=params) for x in (one, two))
-        assert r2 == r1 and r1.n_matches_scored == 1
-        pd.testing.assert_frame_equal(s2, s1)
-
-
-def test_one_type_ids_compute_no_canonical_key(monkeypatch):
-    # The speed path: one-type game_id and team_id columns key by their raw ids, never by canonical keys (ADR-019).
-    import silly_kicks.id_compat as idc
-    from silly_kicks.match_outcome import _compute
-
-    for mod in (idc, _compute):
-        monkeypatch.setattr(mod, "canonical_id_series", lambda s: pytest.fail("keyed"), raising=False)
-    actions = _two_team([0.3, 0.2], [0.1])
-    for frame in (actions, actions.astype({"team_id": str})):
-        compute_match_outcome(frame, xg_column="xg")
+        assert abs(r["10"]["p_win"] + r["10"]["p_draw"] + r["10"]["p_loss"] - 1.0) < 1e-12
 
 
 def test_match_outcome_census_uses_goal_mask(monkeypatch):
@@ -187,10 +168,10 @@ def test_a_shot_that_can_be_in_the_possession_of_another_shot():
     are one chance of 1 - 0.8 * 0.7 = 0.44. From 7 s on they are two: one goal at 0.38 and two at 0.06."""
     table = made("1 shot 0 fail xg=0.2", "1 shot ? fail xg=0.3", "1 pass 12", "2 shot 30 fail xg=0.5")
     samples, report = compute_match_outcome(table, xg_column="xg", params=_COLLAPSE, with_range=True)
-    assert rows_by(samples)[1]["p_win"] == pytest.approx(0.44 * 0.5)
+    assert rows_by(samples)["1"]["p_win"] == pytest.approx(0.44 * 0.5)
     assert samples["n_open_shots"].tolist() == [2, 2] and samples["n_open_shots"].dtype == "Int64"
     ranges = {(o.team_id, o.figure): o for o in report.open_figures or ()}
-    got = ranges[1, "p_win"]
+    got = ranges["1", "p_win"]
     assert isinstance(got, OpenFigure)
     assert (got.lowest, got.highest) == (pytest.approx(0.22), pytest.approx(0.38 * 0.5 + 0.06))
     assert {figure for _, figure in ranges} == {"p_win", "p_draw", "p_loss", "xpoints"}  # no goal more is expected

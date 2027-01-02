@@ -16,6 +16,7 @@ from silly_kicks.tracking._kernels import _defenders_in_triangle_to_goal, _neare
 from silly_kicks.tracking._provider_visibility import seen_rows
 from silly_kicks.tracking._xshot_occurrence import GOAL_WIDTH, _open_goal_fraction
 from silly_kicks.tracking.utils import _resolve_action_frame_context
+from silly_kicks.typed_ids import require_typed_ids
 
 _PLACE = ("distance", "goal_angle", "distance_x_angle", "is_header", "is_free_kick", "after_set_piece")
 _PLAYERS = (
@@ -79,6 +80,7 @@ def xg_features(actions: pd.DataFrame, frames: pd.DataFrame | None = None) -> pd
 
         rows = pd.concat([xg_features(actions, frames) for actions, frames in matches])
     """
+    actions, frames = require_typed_ids("xg_features", actions, frames)
     own = [actions[key] for key in ("game_id", "period_id", "team_id")]
     first, last = (pd.Series(ends, index=actions.index) for ends in time_range(actions))
     is_kick = actions["type_id"].isin(_SET_PIECES)

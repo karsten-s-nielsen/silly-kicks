@@ -91,7 +91,7 @@ def test_vaep_integration_adds_column(fitted_xt: xt.ExpectedThreat) -> None:
     from silly_kicks.vaep.base import xfns_default
 
     actions = _moves(n_per_zone=15, seed=2)
-    game = pd.Series({"game_id": 1, "home_team_id": 1})
+    game = pd.Series({"game_id": "1", "home_team_id": "1"})
     v = VAEP(xfns=xfns_default + xt_xfns(model=fitted_xt), nb_prev_actions=3)
     X = v.compute_features(game, actions)
     for c in ("xt__singh_counts_a0", "xt__singh_counts_a1", "xt__singh_counts_a2"):

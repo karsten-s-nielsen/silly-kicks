@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
+
 # Both tests below pass ``home_team_id=1``, so team 1 attacks left-to-right in the
 # frame convention and team 2 attacks right-to-left. Previously EVERY frame row was
 # labelled "ltr", which is a physically impossible scene (both teams attacking the same
@@ -142,8 +144,7 @@ def _make_synthetic_match(seed: int = 42, n_actions: int = 200):
                     source_provider="synth",
                 )
             )
-    frames = pd.DataFrame(rows)
-    return actions, frames
+    return to_typed_ids(actions), to_typed_ids(pd.DataFrame(rows))
 
 
 @pytest.mark.slow
@@ -158,7 +159,7 @@ def test_hybrid_vaep_with_tracking_lifecycle():
     from silly_kicks.vaep.hybrid import HybridVAEP, hybrid_xfns_default
 
     actions, frames = _make_synthetic_match()
-    game = pd.Series({"game_id": 1, "home_team_id": _HOME_TEAM_ID, "away_team_id": _AWAY_TEAM_ID})
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
 
     v = HybridVAEP(xfns=hybrid_xfns_default + tracking_default_xfns)
     X = v.compute_features(game, actions, frames=frames)
@@ -191,7 +192,7 @@ def _make_synthetic_match_with_gk(seed: int = 42, n_actions: int = 200):
     actions, frames = _make_synthetic_match(seed=seed, n_actions=n_actions)
     actions = actions.copy()
     is_shot = actions["type_id"] == 11
-    actions["defending_gk_player_id"] = np.where(is_shot, 99.0, np.nan)
+    actions["defending_gk_player_id"] = pd.Series("99", index=actions.index).where(is_shot, np.nan)
     # For each shot's linked frame, append a defending-GK row (player 99 on opposite team).
     extra_rows = []
     for _, a in actions[is_shot].iterrows():
@@ -229,7 +230,7 @@ def _make_synthetic_match_with_gk(seed: int = 42, n_actions: int = 200):
             )
         )
     if extra_rows:
-        frames = pd.concat([frames, pd.DataFrame(extra_rows)], ignore_index=True)
+        frames = pd.concat([frames, to_typed_ids(pd.DataFrame(extra_rows))], ignore_index=True)
     return actions, frames
 
 
@@ -248,7 +249,7 @@ def test_hybrid_vaep_with_pre_shot_gk_lifecycle():
     from silly_kicks.vaep.hybrid import HybridVAEP, hybrid_xfns_default
 
     actions, frames = _make_synthetic_match_with_gk()
-    game = pd.Series({"game_id": 1, "home_team_id": _HOME_TEAM_ID, "away_team_id": _AWAY_TEAM_ID})
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
 
     v = HybridVAEP(xfns=hybrid_xfns_default + tracking_default_xfns + pre_shot_gk_default_xfns)
     X = v.compute_features(game, actions, frames=frames)
@@ -280,7 +281,7 @@ def _match_with_three_marks():
 
 
 def _fits_and_rates_with_the_mark(model, actions, frames):
-    game = pd.Series({"game_id": 1, "home_team_id": _HOME_TEAM_ID, "away_team_id": _AWAY_TEAM_ID})
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
     X = model.compute_features(game, actions, frames=frames)
     assert X.columns.is_unique
     mark = X["pre_shot_gk_reads_estimate_a0"]

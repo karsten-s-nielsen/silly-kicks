@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 
 from . import _model as pmodel
 from ._features import FEATURE_NAMES
@@ -25,10 +26,11 @@ def _model_class() -> type:
     return pmodel.PassCompletionModel
 
 
-def _training_rows(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
-    """The rows of one match that a fit reads (pure), with ``match_id`` as text in ``game_id``."""
+def _training_rows(actions: pd.DataFrame, match_id: str) -> pd.DataFrame:
+    """The rows of one match that a fit reads (pure), with ``match_id`` in ``game_id``."""
     rows = pmodel._pass_rows(actions)[["type_id", "result_id", "start_x", "start_y", "end_x", "end_y"]].copy()
-    rows.insert(0, "game_id", str(match_id))
+    require_typed_ids("training_rows", match_id=match_id)
+    rows.insert(0, "game_id", match_id)
     return rows.reset_index(drop=True)
 
 
@@ -56,9 +58,10 @@ def _cross_val_metrics(pooled: pd.DataFrame, *, on_fold=None) -> dict:
     from silly_kicks.calibration_metrics import ece
     from silly_kicks.expected_passing import PassCompletionModel
 
+    pooled = require_typed_ids("cross_val_metrics", pooled)
     success = spadlconfig.result_id["success"]
     y = (pooled["result_id"].to_numpy() == success).astype(int)
-    groups = pooled["game_id"].to_numpy()
+    groups = pooled["game_id"].fillna("nan").to_numpy()  # the rows with no match are one group
     n_splits = min(5, len(np.unique(groups)))
     oof = np.full(len(y), np.nan)
     if n_splits < 2:
@@ -105,7 +108,7 @@ class PassCompletionTraining:
     name: str
     model_class: Callable[[], type]
     feature_names: tuple[str, ...]
-    training_rows: Callable[[pd.DataFrame, object], pd.DataFrame]
+    training_rows: Callable[[pd.DataFrame, str], pd.DataFrame]
     cross_val_metrics: Callable[..., dict]
 
 

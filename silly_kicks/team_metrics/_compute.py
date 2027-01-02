@@ -7,6 +7,7 @@ match + shot-xG population in a :class:`TeamKpiReport`. Pure: never mutates ``ac
 
 from __future__ import annotations
 
+from collections.abc import Hashable
 from functools import partial
 
 import numpy as np
@@ -14,9 +15,9 @@ import pandas as pd
 
 from silly_kicks._missing import float_values, in_the_middle, scan_rows, time_range
 from silly_kicks._open_figures import figures_over_range
-from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.utils import _possession_starts
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._buildup import compute_buildup_kpis
 from ._columns import (
@@ -79,19 +80,11 @@ def compute_team_kpis(
         home_ppda = samples.loc[samples["team_id"] == home_team_id, "ppda"]
         assert report.n_matches_scored + report.n_matches_excluded_not_two_teams == report.n_matches_in
     """
-    games = list(pd.unique(actions["game_id"])) if len(actions) else []
-    n_matches_in = len(games)
-    scored_games, n_excluded = [], 0
-    for g in games:
-        teams = pd.unique(actions.loc[ids_match(actions["game_id"], g).to_numpy(), "team_id"].dropna())
-        if len(teams) == 2:
-            scored_games.append(g)
-        else:
-            n_excluded += 1
-
-    scored_canon = {canonical_id(g) for g in scored_games}
-    scored_mask = canonical_id_series(actions["game_id"]).isin(scored_canon).to_numpy()
-    a_scored = actions.iloc[scored_mask]
+    actions = require_typed_ids("compute_team_kpis", actions)
+    nteams = actions.groupby("game_id", sort=False)["team_id"].nunique()
+    scored = nteams.index[nteams == 2]
+    n_matches_in = actions["game_id"].nunique(dropna=False)
+    a_scored = actions[actions["game_id"].isin(scored)]
 
     figures = partial(_figures, xg_column=xg_column, params=params)
     middle = in_the_middle(a_scored)
@@ -99,7 +92,7 @@ def compute_team_kpis(
     samples["n_open_spells"] = pd.Series(0, index=samples.index, dtype="Int64")
     if middle is not a_scored:
         n_open = _open_spells(a_scored, middle["time_seconds"], params)
-        samples["n_open_spells"] = canonical_id_series(samples["game_id"]).map(n_open).astype("Int64")
+        samples["n_open_spells"] = samples["game_id"].map(n_open).astype("Int64")
     limits = {0.0, params.possession_max_gap_seconds, params.counterpress_seconds, params.retained_after_seconds}
     limits |= {params.post_recovery_window_seconds, params.counterpress_window.seconds or 0.0}
 
@@ -107,8 +100,8 @@ def compute_team_kpis(
     report = TeamKpiReport(
         params=params,
         n_matches_in=n_matches_in,
-        n_matches_scored=len(scored_games),
-        n_matches_excluded_not_two_teams=n_excluded,
+        n_matches_scored=len(scored),
+        n_matches_excluded_not_two_teams=n_matches_in - len(scored),
         n_shots=n_shots,
         n_shots_with_xg=n_with_xg,
         n_shots_null_xg=n_null_xg,
@@ -132,12 +125,11 @@ def _figures(actions: pd.DataFrame, *, xg_column: str | None, params: TeamKpiPar
 
 
 def _open_spells(actions: pd.DataFrame, middle: pd.Series, params: TeamKpiParams) -> pd.Series:
-    """The number of open spells by match (canonical id). A spell is open where it or the next one starts at some of the
+    """The number of open spells by match. A spell is open where it or the next one starts at some of the
     possible times alone, and where its first or its last action has no time."""
-    keyed = actions.assign(game_id=canonical_id_series(actions["game_id"]))
-    first, last = time_range(keyed)
-    order = scan_rows(keyed, first)
-    keyed, untimed = keyed.iloc[order], (first < last)[order]
+    first, last = time_range(actions)
+    order = scan_rows(actions, first)
+    keyed, untimed = actions.iloc[order], (first < last)[order]
     rules = {
         "max_gap_seconds": params.possession_max_gap_seconds,
         "retain_on_set_pieces": params.possession_retain_on_set_pieces,
@@ -168,17 +160,14 @@ def _post_recovery_mask(ctx: pd.DataFrame, spells: pd.DataFrame, window: float) 
     if recov.empty or len(ctx) == 0:
         return mask
 
-    def _ck(key):
-        return tuple(canonical_id(k) for k in key)
-
-    rstarts = {
-        _ck(key): np.sort(grp["start_time"].to_numpy(dtype="float64"))
+    rstarts: dict[Hashable, np.ndarray] = {
+        key: np.sort(grp["start_time"].to_numpy(dtype="float64"))
         for key, grp in recov.groupby(["game_id", "period_id", "team_id"], sort=False)
     }
     ctx_reset = ctx.reset_index(drop=True)
     times = float_values(ctx_reset["time_seconds"])
     for key, idx in ctx_reset.groupby(["game_id", "period_id", "team_id"], sort=False).indices.items():
-        starts = rstarts.get(_ck(key))
+        starts = rstarts.get(key)
         if starts is None:
             continue
         t = times[idx]

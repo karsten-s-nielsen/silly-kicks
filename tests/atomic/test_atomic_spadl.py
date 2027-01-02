@@ -84,7 +84,9 @@ def test_an_atomic_id_is_text(spadl_actions: pd.DataFrame, col, kind, dtype) -> 
     """Each spelling of an id gives the same text, and a missing id stays missing (A6; None infers `str`)."""
     spadl_actions = spadl_actions.assign(original_event_id=spadl_actions["action_id"])  # the file has no numbers
     big = 2**60 * (dtype == "Int64")  # float64 joins two ids above 2**53; 88: pass, then goalkick; 30|31: two games
-    ids = [kind(v + big + (i > 30)) if i % 7 and i != 88 else None for i, v in enumerate(spadl_actions[col])]
+    ids = [
+        kind(v + big + (i > 30)) if i % 7 and i != 88 else None for i, v in enumerate(spadl_actions[col].astype(int))
+    ]
     actions = spadl_actions.assign(**{col: pd.Series(ids, index=spadl_actions.index, dtype=dtype)})
     out = convert_to_atomic(actions)
     assert out[col].isna().any() and set(out[col].dropna()) == {str(v) for v in ids if v is not None}

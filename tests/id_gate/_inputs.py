@@ -221,7 +221,7 @@ def _gamestates(fam: str) -> list[pd.DataFrame]:
     else:
         from silly_kicks.spadl import add_names
         from silly_kicks.vaep.features import gamestates
-    return gamestates(add_names(fixture("AT" if fam.startswith("atomic") else "SP")), 3)
+    return gamestates(to_typed_ids(add_names(fixture("AT" if fam.startswith("atomic") else "SP"))), 3)
 
 
 def _tracking_value(pname: str, fam: str, entry: Entry) -> Any:

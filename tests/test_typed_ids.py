@@ -15,6 +15,7 @@ import pytest
 
 from silly_kicks.typed_ids import TEXT_ID_ENDINGS, require_typed_ids, row_keys, to_typed_id, to_typed_ids
 from tests.id_gate._population import (
+    NO_CHECK,
     STRICT_PACKAGES,
     _entry,
     derive_population,
@@ -94,15 +95,20 @@ def test_the_check_gives_the_tables_back_with_one_mark_and_with_numbers():
         assert numbers.dtype == "float64"  # a compare gives a bool for each row
     other = pd.DataFrame({"period_id": ["1", "first"]})  # the reader of the column refuses it (ADR-141)
     assert require_typed_ids("f", other) is other
+    part = pd.DataFrame({"team_id": pd.Categorical(["7", None], ["7", "9"])})
+    assert require_typed_ids("f", part)["team_id"].dtype == object  # a group over it has no row for the team "9"
+    assert require_typed_ids("f", frames := part.assign(is_ball=[False, True])) is frames  # ADR-106
 
 
 #: The names with ``_id`` in the strict packages that no check reads: numbers, results that a package makes from ids
 #: that it checked, names of its own code, and ``decision_id``, which groups the rows of its own table alone. An id that
-#: a caller gives joins :data:`TEXT_ID_ENDINGS`.
+#: a caller gives joins :data:`TEXT_ID_ENDINGS`. ``match_id`` is a parameter: its functions name it to the check.
 NOT_READ = set(
     "action_id actiontype_id cluster_id corner_id end_frame_id entry_action_id entry_frame_id frame_id gk_id period_id "
     "possession_id result_id seg_id segment_id type_id window_id decision_id defender_id opponent_id "
-    "player_a_id player_b_id team_a_id team_b_id _id".split()
+    "player_a_id player_b_id team_a_id team_b_id _id bodypart_id foot_id left_foot_id right_foot_id head_id other_id "
+    "head_other_id dribble_id receival_id shot_id home_id match_id competition_id objective_id shootout_period_id "
+    "require_possession_id _sort_actions_chronological_or_action_id".split()
 )
 
 
@@ -112,30 +118,6 @@ def test_each_id_name_of_a_strict_package_is_read_or_is_no_id_of_a_caller():
     files = [path for folder in folders for path in folder.rglob("*.py")]
     names = {n for path in files for n in re.findall(r"\b\w*_id\b", path.read_text(encoding="utf-8"))}
     assert {n for n in names if not n.endswith(TEXT_ID_ENDINGS)} == NOT_READ
-
-
-#: The functions of the strict packages that a caller can reach with a table, and that do not call the check, each with
-#: its ground. A caller reaches the public functions, and a script reaches the private names that it imports.
-NO_CHECK = {
-    "they read no id": (
-        "causal.matching.estimate_atnt causal.matching.estimate_att causal.matching.placebo_shift "
-        "causal.power.att_power_curve causal.sensitivity.e_value causal.sensitivity.marginal_sensitivity "
-        "causal.sensitivity.sensitivity_analysis corners._reflect.reflect_corners_to_canonical_side "
-        "gk_decision._value.option_value gkdv._validate.behavioural_anchoring_verdict "
-        "positioning._probe.discrimination_verdict positioning._probe.predictive_verdict "
-        "territorial_defense._engine.remove_player_row territorial_defense._probe.impose_defender_dose "
-        "territorial_defense._probe.layer1_responsiveness_verdict"
-    ),
-    "they give the table to a function that checks it": (
-        "coordination._compute.compute_team_coordination gkdv._arms.delta_das "
-        "positioning._objectives.CappedContribution.score positioning._objectives.WeightedSum.score "
-        "restdefense._arms.rest_defense_gk_deterrent restdefense._arms.rest_defense_outfield_deterrent"
-    ),
-    "they are protocols with no code": (
-        "positioning._constraints.Constraint.is_feasible positioning._objectives.Objective.score "
-        "positioning._optimizer.Optimizer.optimize"
-    ),
-}
 
 
 def reached_functions():

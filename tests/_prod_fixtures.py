@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.tracking.schema import TRACKING_FRAMES_COLUMNS
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.feature_framework import gamestates
 from tests.tracking._add_star_catalogue import make_actions, make_frames
 
@@ -265,7 +266,7 @@ def make_single_game_inputs(seed: int = 20261108, *, dense: bool = False) -> tup
 def make_gamestate_slots(actions: pd.DataFrame, nb_prev_actions: int = 3) -> list[pd.DataFrame]:
     """The VAEP gamestate slots of ``actions`` (duplicate ``action_id``s by construction), from the public
     ``silly_kicks.vaep.feature_framework.gamestates``."""
-    return gamestates(actions, nb_prev_actions)
+    return gamestates(to_typed_ids(actions), nb_prev_actions)
 
 
 def spec_4_9_reproduction_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:

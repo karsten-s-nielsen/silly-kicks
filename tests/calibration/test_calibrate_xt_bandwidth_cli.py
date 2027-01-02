@@ -5,6 +5,7 @@ import math
 import silly_kicks
 from scripts._item_outcome import Load
 from scripts.calibrate_xt_bandwidth import build_manifest, run_xt_bandwidth, xt_quality_cross_check
+from silly_kicks.typed_ids import to_typed_ids
 from tests._xthreat_helpers import _corpus_with_shots, _sparse_overfit_corpus
 
 
@@ -16,7 +17,7 @@ def _multi_game_shots(n_games=6):
         d = _corpus_with_shots(n_per_zone=20, seed=g)
         d["game_id"] = g
         parts.append(d)
-    return pd.concat(parts, ignore_index=True)
+    return to_typed_ids(pd.concat(parts, ignore_index=True))
 
 
 def test_run_xt_bandwidth_smoke_returns_finite_best(tmp_path):
@@ -93,9 +94,9 @@ def test_scores_per_game_does_not_leak_goal_across_game_boundary():
     succ = cfg.result_id["success"]
     rows = [
         # game A: a single trailing pass (no goal in A) -> label MUST be 0
-        [1, 0, 1, 0.0, 7, 7, 0, pas, succ, 50.0, 34.0, 60.0, 34.0],
+        ["1", 0, 1, 0.0, "7", "7", 0, pas, succ, 50.0, 34.0, 60.0, 34.0],
         # game B: an immediate goal by the same team within k actions of A's last row
-        [2, 1, 1, 0.0, 7, 7, 0, shot, succ, 100.0, 34.0, 105.0, 34.0],
+        ["2", 1, 1, 0.0, "7", "7", 0, shot, succ, 100.0, 34.0, 105.0, 34.0],
     ]
     df = pd.DataFrame(rows, columns=cols)
     y = _scores_per_game(df, k=10)

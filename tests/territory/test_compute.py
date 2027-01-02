@@ -11,6 +11,7 @@ import pytest
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import TerritoryParams, compute_territorial_dominance
 from silly_kicks.territory._columns import TERRITORY_COLUMNS
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xthreat import ExpectedThreat
 
 #: v1 completed_failed golden captured from main @ the pre-cone _compute.py (Task 5 step 2). Object key
@@ -69,7 +70,7 @@ def _pass(game, team, sx, sy, ex, ey, *, completed):
 def _actions(rows):
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 # Defender team 10, player 1: a rectangle hull x in [5,15], y in [20,48] (own half), centroid (10,34).
@@ -98,7 +99,7 @@ def test_completed_failed_byte_identical_to_v1():
     # this passes before the rewrite (a real regression guard) and MUST still pass after it.
     out, _ = compute_territorial_dominance(_v1_snapshot_scene(), xt=_toy_xt(0.1), params=_KEEP_ALL)
     assert list(out.columns) == list(TERRITORY_COLUMNS)
-    expected = pd.read_parquet(_V1_SNAPSHOT_PATH).astype(TERRITORY_COLUMNS)
+    expected = to_typed_ids(pd.read_parquet(_V1_SNAPSHOT_PATH)).astype(TERRITORY_COLUMNS)
     pd.testing.assert_frame_equal(out, expected)
 
 
@@ -110,7 +111,7 @@ def test_conceded_prevented_exact():
         _pass(1, 20, 40, 40, 50, 40, completed=True),  # reflected (55,28) -> OUT of hull -> ignored
     ]
     out, rep = compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), params=_KEEP_ALL)
-    r = out[out["player_id"] == 1].iloc[0]
+    r = out[out["player_id"] == "1"].iloc[0]
     assert r["territory_xt_conceded"] == pytest.approx(0.1)
     assert r["territory_xt_prevented"] == pytest.approx(0.1)
     assert r["territory_xt_net"] == pytest.approx(0.0)
@@ -129,7 +130,7 @@ def test_failed_pass_end_is_death_location_undercount():
         _pass(1, 20, 60, 40, 30, 40, completed=False),  # death end (30,40) -> reflected (75,28) OUT -> NOT prevented
     ]
     out, _ = compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), params=_KEEP_ALL)
-    r = out[out["player_id"] == 1].iloc[0]
+    r = out[out["player_id"] == "1"].iloc[0]
     assert r["territory_xt_prevented"] == pytest.approx(0.0)
     assert r["territory_passes_into_hull"] == 0
 
@@ -140,7 +141,7 @@ def test_forward_flag_split():
         _pass(1, 20, 70, 40, 95, 40, completed=True),  # end_x 95 > start_x 70 -> forward, IN hull
     ]
     out, _ = compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), params=_KEEP_ALL)
-    r = out[out["player_id"] == 1].iloc[0]
+    r = out[out["player_id"] == "1"].iloc[0]
     assert r["territory_xt_conceded"] == pytest.approx(0.1)
     assert r["territory_xt_conceded_forward"] == pytest.approx(0.1)
 
@@ -156,7 +157,7 @@ def test_degenerate_hull_row_kept_with_provenance():
     # 2 defensive actions -> no hull -> row kept with NaN metrics + hull_source='degenerate', counted.
     rows = [_def(1, 1, 10, 5, 20), _def(1, 1, 10, 15, 20)]
     out, rep = compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), params=_KEEP_ALL)
-    r = out[out["player_id"] == 1].iloc[0]
+    r = out[out["player_id"] == "1"].iloc[0]
     assert r["territory_hull_source"] == "degenerate"
     assert pd.isna(r["territory_xt_conceded"])
     assert (rep.n_scored, rep.n_degenerate_hull, rep.n_players_in) == (0, 1, 1)
@@ -181,20 +182,6 @@ def test_method_family():
         compute_territorial_dominance(acts, xt=_toy_xt(), method="bogus")
 
 
-def test_mixed_dtype_player_id_does_not_fragment():
-    # ADR-019: a defender whose player_id appears as int 1 and str "1" must NOT split into two rows.
-    rows = [
-        _def(1, 1, 10, 5, 20),
-        _def(1, "1", 10, 15, 20),
-        _def(1, 1, 10, 15, 48),
-        _def(1, "1", 10, 5, 48),
-    ]
-    df = _actions(rows)
-    df["player_id"] = df["player_id"].astype("object")
-    out, _ = compute_territorial_dominance(df, xt=_toy_xt(0.1), params=_KEEP_ALL)
-    assert len(out) == 1
-
-
 def test_nan_team_pass_does_not_crash():
     # A pass carrying a NaN team_id must be EXCLUDED from the opponent set (not raise on the NA mask).
     rows = [
@@ -202,10 +189,8 @@ def test_nan_team_pass_does_not_crash():
         _pass(1, 20, 80, 40, 95, 40, completed=True),  # legit opponent pass -> conceded 0.1
         _pass(1, np.nan, 80, 40, 95, 40, completed=True),  # NaN team -> excluded, must not crash
     ]
-    df = _actions(rows)
-    df["team_id"] = df["team_id"].astype("object")
-    out, _ = compute_territorial_dominance(df, xt=_toy_xt(0.1), params=_KEEP_ALL)
-    r = out[out["player_id"] == 1].iloc[0]
+    out, _ = compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), params=_KEEP_ALL)
+    r = out[out["player_id"] == "1"].iloc[0]
     assert r["territory_xt_conceded"] == pytest.approx(0.1)  # only the legit pass counted
     assert r["territory_passes_into_hull"] == 1
 
@@ -220,7 +205,7 @@ def test_window_aggregation_pools_and_rederives_hull():
         _def(2, 1, 10, 5, 48),
         _pass(2, 20, 80, 30, 98, 30, completed=True),
     ]
-    out, _ = compute_territorial_dominance(_actions(g1 + g2), xt=_toy_xt(0.1), window=[1, 2], params=_KEEP_ALL)
+    out, _ = compute_territorial_dominance(_actions(g1 + g2), xt=_toy_xt(0.1), window=["1", "2"], params=_KEEP_ALL)
     assert len(out) == 1  # per-player row
     r = out.iloc[0]
     assert pd.isna(r["game_id"])  # pooled grain
@@ -228,3 +213,26 @@ def test_window_aggregation_pools_and_rederives_hull():
     # window=None returns per-(game, player) atoms unchanged (2 rows here).
     atoms, _ = compute_territorial_dominance(_actions(g1 + g2), xt=_toy_xt(0.1), params=_KEEP_ALL)
     assert len(atoms) == 2
+
+
+@pytest.mark.parametrize("kind", [np.array, pd.Series, pd.Index, set, iter])
+def test_a_window_may_be_each_kind_of_collection(kind):
+    games = [(g, *row) for g in (1, 2, 3) for row in ((5, 20), (15, 20), (15, 48), (5, 48))]
+    rows = [_def(g, 1, 10, x, y) for g, x, y in games]
+    a = _actions(rows + [_pass(g, 20, 80, 40, 95, 40, completed=True) for g in (1, 2, 3)])
+
+    def of(window):
+        return compute_territorial_dominance(a, xt=_toy_xt(0.1), window=window, params=_KEEP_ALL)[0]
+
+    assert of(["1", "2"])["territory_xt_conceded"].tolist() == pytest.approx([0.2])
+    pd.testing.assert_frame_equal(of(kind(["1", "2"])), of(["1", "2"]))
+
+
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA])
+def test_a_missing_match_in_the_window_is_the_rows_with_no_match(mark):
+    def of(match):
+        rows = [_def(g, 1, 10, x, y) for g in (1, match) for x, y in ((5, 20), (15, 20), (15, 48), (5, 48))]
+        return compute_territorial_dominance(_actions(rows), xt=_toy_xt(0.1), window=[match], params=_KEEP_ALL)[0]
+
+    assert len(of("2")) == 1
+    pd.testing.assert_frame_equal(of(mark), of("2"))

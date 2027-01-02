@@ -27,6 +27,7 @@ from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._missing import float_values, in_each_reading
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xtgk._possession_value import PressureLevel
 from silly_kicks.xthreat._grid import M, N, _get_flat_indexes, _rows_in_cells
 
@@ -78,6 +79,7 @@ class EmpiricalPossessionValue:
     ) -> EmpiricalPossessionValue:
         from silly_kicks.xtgk._pressure_levels import PressureLevels
 
+        actions = require_typed_ids("EmpiricalPossessionValue.fit", actions)
         pl = pressure_levels or PressureLevels().fit(actions[pressure_column])
         a = actions.reset_index(drop=True).copy()
         zones = None

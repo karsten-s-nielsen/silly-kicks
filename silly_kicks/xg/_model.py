@@ -13,6 +13,7 @@ from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._chirality import chirality_fingerprint, verify_chirality
 from silly_kicks.tracking._feature_contract import contract_probe_frame, feature_contract, verify_feature_contract
 from silly_kicks.tracking._xshot_occurrence import GOAL_WIDTH, IntegrityError
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xg._features import FREE_SHOT_M, SET_PIECE_SECONDS, XG_FEATURES, xg_features
 
 
@@ -164,6 +165,7 @@ def out_of_fold_xg(features: pd.DataFrame, goals, game_ids, *, variant: str, n_f
 
         rows["xg"] = out_of_fold_xg(rows, rows["goal"], rows["game_id"], variant="place")
     """
+    require_typed_ids("out_of_fold_xg", game_ids=game_ids)
     match = pd.factorize(pd.Series(np.asarray(game_ids)), sort=True)[0]
     if match.max(initial=-1) < 1:
         raise ValueError("out_of_fold_xg needs the shots of at least 2 matches")

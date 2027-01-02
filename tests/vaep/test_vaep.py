@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep import VAEP, HybridVAEP
 from silly_kicks.vaep import features as fs
 
@@ -54,7 +55,7 @@ def vaep_model(sb_worldcup_data: pd.HDFStore) -> VAEP:
             [
                 model.compute_features(
                     game,  # type: ignore[arg-type]  # itertuples namedtuple has the right shape at runtime
-                    cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"]),  # type: ignore[attr-defined]
+                    to_typed_ids(cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"])),  # type: ignore[attr-defined]
                 )
                 for game in games.iloc[:-1].itertuples()
             ]
@@ -68,7 +69,7 @@ def vaep_model(sb_worldcup_data: pd.HDFStore) -> VAEP:
             [
                 model.compute_labels(
                     game,  # type: ignore[arg-type]
-                    cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"]),  # type: ignore[attr-defined]
+                    to_typed_ids(cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"])),  # type: ignore[attr-defined]
                 )
                 for game in games.iloc[:-1].itertuples()
             ]
@@ -86,7 +87,7 @@ def vaep_model(sb_worldcup_data: pd.HDFStore) -> VAEP:
 def test_predict(sb_worldcup_data: pd.HDFStore, vaep_model: VAEP) -> None:
     games = cast(pd.DataFrame, sb_worldcup_data["games"])
     game = games.iloc[-1]
-    actions = cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"])
+    actions = to_typed_ids(cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"]))
     ratings = vaep_model.rate(game, actions)
     expected_rating_columns = {"offensive_value", "defensive_value", "vaep_value"}
     assert set(ratings.columns) == expected_rating_columns
@@ -95,7 +96,7 @@ def test_predict(sb_worldcup_data: pd.HDFStore, vaep_model: VAEP) -> None:
 def test_predict_with_missing_features(sb_worldcup_data: pd.HDFStore, vaep_model: VAEP) -> None:
     games = cast(pd.DataFrame, sb_worldcup_data["games"])
     game = games.iloc[-1]
-    actions = cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"])
+    actions = to_typed_ids(cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{game.game_id}"]))
     X = vaep_model.compute_features(game, actions)
     del X["period_id_a0"]
     with pytest.raises(ValueError):

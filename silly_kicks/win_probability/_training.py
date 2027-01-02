@@ -4,9 +4,7 @@ The trainer script (``scripts/train_win_probability.py``) keeps the stages, the 
 model card. It reads from one ``WinProbabilityTraining`` the leakage-free strength, the strength attach, the games
 frame, the per-match goal count, the out-of-fold calibration, the model's expected goals and the corpus goal rate.
 
-Team keys are canonical inside (ADR-019): a team spelled two ways (366 and ``"366"``) is one team. The returned dicts
-keep raw keys: the goal count has one entry per team, under its first spelling; the per-row lookup dicts have one entry
-per spelling that occurs, all with the team's value. sklearn loads only inside the calibration.
+Each id is text (ADR-155). sklearn loads only inside the calibration.
 """
 
 from __future__ import annotations
@@ -18,8 +16,8 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.id_compat import canonical_id_series, ids_match, same_id
 from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
+from silly_kicks.typed_ids import require_typed_ids
 
 from . import _model as wmodel
 
@@ -34,7 +32,7 @@ def _model_class() -> type:
 def _final_goals(g: pd.DataFrame) -> dict:
     """Final goal count per team of one match: the library goal rule over the match rows (ADR-018, ADR-138).
 
-    One entry per team, under its first spelling (ADR-019); a shoot-out goal is no goal of the match, and a goal
+    One entry per team; a shoot-out goal is no goal of the match, and a goal
     on a row with no team counts for no team (owner ruling 134: 4.149.0 kept it under a missing-team key, so a drawn
     match had two winners).
     """
@@ -45,39 +43,26 @@ def _chronological_strength(pooled: pd.DataFrame) -> dict:
     """{(game_id, team_id): base_strength} = mean xG-supremacy over the team's STRICTLY-EARLIER matches.
 
     Leakage-free by match_date (spec sec. 5.2): a match's strength uses only prior matches. Ties on date keep
-    insertion order. The running mean is keyed by the canonical team (ADR-019); each spelling of a team in a match
-    gets the team's strength.
+    insertion order.
     """
+    pooled = require_typed_ids("chronological_strength", pooled)
     per = []
     for gid, g in pooled.groupby("game_id", sort=False):
-        spellings: dict = {}
-        for raw, key in zip(g["team_id"].to_numpy(), canonical_id_series(g["team_id"]).to_numpy(), strict=True):
-            if isinstance(key, str) and raw not in spellings.setdefault(key, []):
-                spellings[key].append(raw)
-        teams = list(spellings)
+        teams = list(pd.unique(g["team_id"].dropna()))
         date = str(g["match_date"].iloc[0])
         shots = g[g["type_id"].isin(_SHOT_IDS).to_numpy() & in_match_mask(g)]  # no shoot-out shot
-        xg_for = {t: float(shots[ids_match(shots["team_id"], t).to_numpy()]["xg"].sum(skipna=False)) for t in teams}
+        xg_for = {t: float(shots[shots["team_id"] == t]["xg"].sum(skipna=False)) for t in teams}
         for t in teams:
-            opp = [x for x in teams if not same_id(x, t)]
+            opp = [x for x in teams if x != t]
             xa = xg_for.get(opp[0], 0.0) if len(opp) == 1 else 0.0
-            per.append(
-                {
-                    "game_id": gid,
-                    "team": t,
-                    "spellings": spellings[t],
-                    "date": date,
-                    "supremacy": xg_for.get(t, 0.0) - xa,
-                }
-            )
+            per.append({"game_id": gid, "team": t, "date": date, "supremacy": xg_for.get(t, 0.0) - xa})
     df = pd.DataFrame(per).sort_values(["date", "game_id"], kind="stable").reset_index(drop=True)
     out: dict = {}
-    running: dict = {}  # canonical team -> [sum, n] over strictly-earlier matches
+    running: dict = {}  # team -> [sum, n] over strictly-earlier matches
     for _date, block in df.groupby("date", sort=True):
         for _, r in block.iterrows():
             s, n = running.get(r["team"], (0.0, 0))
-            for raw in r["spellings"]:
-                out[(r["game_id"], raw)] = s / n if n else 0.0
+            out[(r["game_id"], r["team"])] = s / n if n else 0.0
         for _, r in block[block["supremacy"].notna()].iterrows():  # a match with a shot of no xG is in no mean
             s, n = running.get(r["team"], (0.0, 0))
             running[r["team"]] = (s + float(r["supremacy"]), n + 1)
@@ -85,26 +70,20 @@ def _chronological_strength(pooled: pd.DataFrame) -> dict:
 
 
 def _actual_win(pooled: pd.DataFrame) -> dict:
-    """{(game_id, team_id): 1.0 if the team won the match else 0.0}, one entry per spelling of a team."""
+    """{(game_id, team_id): 1.0 if the team won the match else 0.0}."""
     out: dict = {}
     for gid, g in pooled.groupby("game_id", sort=False):
         goals = _final_goals(g)
         teams = list(goals)
-        won = {}
         for t in teams:
-            opp = [x for x in teams if not same_id(x, t)]
+            opp = [x for x in teams if x != t]
             og = goals.get(opp[0], 0) if len(opp) == 1 else 0
-            won[t] = 1.0 if goals[t] > og else 0.0
-            out[(gid, t)] = won[t]
-        for raw in pd.unique(g["team_id"].dropna()):
-            t = next((x for x in teams if same_id(x, raw)), None)
-            if t is not None:
-                out.setdefault((gid, raw), won[t])
+            out[(gid, t)] = 1.0 if goals[t] > og else 0.0
     return out
 
 
 def _attach_strength(pooled: pd.DataFrame, strength: dict) -> pd.DataFrame:
-    out = pooled.copy()
+    out = require_typed_ids("attach_strength", pooled).copy()
     out["base_strength"] = [strength.get((gid, t), 0.0) for gid, t in zip(out["game_id"], out["team_id"], strict=False)]
     return out
 
@@ -234,9 +213,9 @@ class WinProbabilityTraining:
     >>> from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
     >>> WIN_PROBABILITY_TRAINING.name
     'win_probability'
-    >>> g = pd.DataFrame({"team_id": [366, "366", 512], "type_id": 11, "result_id": 1})
+    >>> g = pd.DataFrame({"team_id": ["366", "366", "512"], "type_id": 11, "result_id": 1})
     >>> WIN_PROBABILITY_TRAINING.final_goals(g)
-    {366: 2, 512: 1}
+    {'366': 2, '512': 1}
     """
 
     name: str

@@ -42,6 +42,7 @@ from silly_kicks.atomic import spadl as asp
 from silly_kicks.bridge import on_pitch_view
 from silly_kicks.corners import add_corner_gk, add_corner_windows
 from silly_kicks.tracking import features as F
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xg import add_xg
 
 # The tracking and atomic tracking entries come from the catalogue (tests/tracking/_add_star_catalogue.py),
@@ -195,12 +196,12 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
     "atomic.spadl:add_gk_distribution_metrics": [
         (
             "gk_role_present",
-            lambda: [_atomic_actions(with_gk_role=True)],
+            lambda: [to_typed_ids(_atomic_actions(with_gk_role=True))],
             lambda i: asp.add_gk_distribution_metrics(i[0]),
         ),
         (
             "gk_role_absent",
-            lambda: [_atomic_actions(with_gk_role=False)],
+            lambda: [to_typed_ids(_atomic_actions(with_gk_role=False))],
             lambda i: asp.add_gk_distribution_metrics(i[0]),
         ),
     ],

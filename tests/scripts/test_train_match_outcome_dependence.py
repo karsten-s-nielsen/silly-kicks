@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import numpy as np
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 
 def test_match_tuples_read_the_match_rows_and_the_library_rule():
     from scripts.train_match_outcome_dependence import _match_tuples
 
-    (home_xgs, away_xgs, home_goals, away_goals) = _match_tuples(_match_rows(_SHOOTOUT_MATCH), "xg")[0]
+    (home_xgs, away_xgs, home_goals, away_goals) = _match_tuples(to_typed_ids(_match_rows(_SHOOTOUT_MATCH)), "xg")[0]
     assert (home_goals, away_goals) == (1, 1)  # the shoot-out decides no score; the own goal counts for team 2
     assert np.allclose(sorted(home_xgs), [0.4]) and np.allclose(sorted(away_xgs), [0.1])  # no shoot-out xG
 

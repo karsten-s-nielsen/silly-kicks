@@ -4,7 +4,6 @@ import pandas as pd
 
 import silly_kicks.spadl.config as _spadl
 from silly_kicks._missing import float_values, numeric_key
-from silly_kicks.id_compat import _same_as_next
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.spadl.base import _add_dribbles
 from silly_kicks.spadl.utils import (
@@ -114,7 +113,7 @@ def convert_to_atomic(
 def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     """Compute receival/interception/out/offside extras for pass-like actions."""
     next_actions = actions.shift(-1)
-    same_team = pd.Series(_same_as_next(actions["team_id"]), index=actions.index)
+    same_team = actions["team_id"] == next_actions["team_id"]
 
     passlike = [
         "pass",
@@ -139,7 +138,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     ]
     interception_ids = [_spadl.actiontype_id[ty] for ty in interceptionlike]
 
-    samegame = pd.Series(_same_as_next(actions["game_id"]), index=actions.index)
+    samegame = actions["game_id"] == next_actions["game_id"]
     sameperiod = actions.period_id == next_actions.period_id
     # samephase = next_actions.time_seconds - actions.time_seconds < max_pass_duration
     extra_idx = (
@@ -181,7 +180,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     )
     is_interception = extra["type_id"] == ar["interception"]
     extra["team_id"] = prev.team_id.mask(is_interception, nex.team_id)
-    extra["player_id"] = nex.player_id.mask(out | offside, prev.player_id).astype(prev.player_id.dtype)
+    extra["player_id"] = nex.player_id.mask(out | offside, prev.player_id)
 
     return extra
 
@@ -193,7 +192,7 @@ def _compute_shot_extras(actions: pd.DataFrame) -> pd.DataFrame:
     shotlike = ["shot", "shot_freekick", "shot_penalty"]
     shot_ids = [_spadl.actiontype_id[ty] for ty in shotlike]
 
-    samegame = pd.Series(_same_as_next(actions["game_id"]), index=actions.index)
+    samegame = actions["game_id"] == next_actions["game_id"]
     sameperiod = actions.period_id == next_actions.period_id
 
     shot = actions.type_id.isin(shot_ids)

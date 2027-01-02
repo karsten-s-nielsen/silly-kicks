@@ -23,12 +23,12 @@ _SUCCESS = spadlconfig.result_id["success"]
 
 def _act(aid, team, typ, res, sx, sy, t, *, poss, game=1, xg=0.0, pressure=0.5):
     return dict(
-        game_id=game,
+        game_id=str(game),
         period_id=1,
         action_id=aid,
         time_seconds=t,
-        team_id=team,
-        player_id=1,
+        team_id=str(team),
+        player_id="1",
         type_id=typ,
         result_id=res,
         start_x=sx,

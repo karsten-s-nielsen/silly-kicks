@@ -36,7 +36,7 @@ def _rows(time_of_the_penalty: float = np.nan) -> pd.DataFrame:
         (2, 2700.0, 2, "pass"),
     ]
     table = pd.DataFrame(rows, columns=["period_id", "time_seconds", "team_id", "type_name"])
-    return table.assign(
+    table = table.assign(
         game_id=7,
         action_id=range(len(table)),
         original_event_id=[f"e{i}" for i in range(len(table))],
@@ -50,6 +50,7 @@ def _rows(time_of_the_penalty: float = np.nan) -> pd.DataFrame:
         end_x=50.0,
         end_y=34.0,
     )
+    return to_typed_ids(table)
 
 
 # ---- the readers of a score by time ----------------------------------------------------------
@@ -58,16 +59,16 @@ def _rows(time_of_the_penalty: float = np.nan) -> pd.DataFrame:
 def _score_lookup():
     from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
-    score = _build_score_lookup(_rows(), home_team_id=1)
+    score = _build_score_lookup(_rows(), home_team_id="1")
     at = [(1, 99.0), (1, 100.0), (1, 1059.9), (1, 1060.0), (1, 1499.0), (1, 1500.0), (2, 0.0)]
-    np.testing.assert_array_equal([score(7, p, t) for p, t in at], [0.0, 1.0, np.nan, 2.0, 2.0, 1.0, 1.0])
+    np.testing.assert_array_equal([score("7", p, t) for p, t in at], [0.0, 1.0, np.nan, 2.0, 2.0, 1.0, 1.0])
 
 
 def _win_probability_fit():
     from silly_kicks.win_probability import WinProbabilityParams
     from silly_kicks.win_probability._model import _build_interval_training
 
-    games = pd.DataFrame({"game_id": [7], "home_team_id": [1]})
+    games = pd.DataFrame({"game_id": ["7"], "home_team_id": ["1"]})
     params = WinProbabilityParams.default()
     (x, y, _), (want_x, want_y, _) = (
         _build_interval_training(table, games, None, params) for table in (_rows(), _rows(1060.0))
@@ -88,7 +89,7 @@ def _win_probability_states():
     from silly_kicks.win_probability import WinProbabilityParams
     from silly_kicks.win_probability._state import derive_match_states
 
-    games = pd.DataFrame({"game_id": [7], "home_team_id": [1]})
+    games = pd.DataFrame({"game_id": ["7"], "home_team_id": ["1"]})
     states = derive_match_states(_rows(), games=games, params=WinProbabilityParams.default()).set_index("action_id")
     assert states["own_score"].tolist() == [0, 0, 1, 1, 0, 0, 2, 1]
     assert states["opp_score"].tolist() == [0, 0, 0, 0, 2, 2, 1, 2]
@@ -159,8 +160,8 @@ def _coordination_spans():
     from silly_kicks.coordination._windows import _event_intervals
 
     spans, others = (_event_intervals(t, 30.0)[0] for t in (_rows(), _rows().drop(index=[_PENALTY])))
-    assert spans.keys() == others.keys() == {(7, 1)}
-    np.testing.assert_array_equal(spans[7, 1], others[7, 1])
+    assert spans.keys() == others.keys() == {("7", 1)}
+    np.testing.assert_array_equal(spans["7", 1], others["7", 1])
 
 
 def _stoppage_spans():
@@ -175,7 +176,7 @@ def _corner_window():
     from silly_kicks.corners import compute_corner_chance_quality
 
     corners = pd.DataFrame({"game_id": "7", "corner_id": [0, 1], "period_id": 1, "t_kick": 999.0})
-    counts = compute_corner_chance_quality(corners.assign(t_outcome=[1100.0, 1030.0]), to_typed_ids(_rows()))
+    counts = compute_corner_chance_quality(corners.assign(t_outcome=[1100.0, 1030.0]), _rows())
     assert counts["n_goals"].fillna(-1).tolist() == [1, -1]
 
 
@@ -194,7 +195,7 @@ def _end_frames():
 
 
 def _goals_of_the_match():
-    assert match_goal_counts(_rows()) == match_goal_counts(_rows(1030.0)) == {2: 1, 1: 2}
+    assert match_goal_counts(_rows()) == match_goal_counts(_rows(1030.0)) == {"2": 1, "1": 2}
 
 
 _LABELS = "silly_kicks/vaep/labels.py"
@@ -205,12 +206,10 @@ _READERS: dict[tuple[str, str], Callable[[], None] | str] = {
     ("silly_kicks/win_probability/_state.py", "derive_match_states"): _win_probability_states,
     ("silly_kicks/spadl/utils.py", "add_game_state"): _game_state,
     ("silly_kicks/vaep/features/context.py", "goalscore"): _goalscore,
-    (_LABELS, "_scores_action"): _labels,
-    (_LABELS, "_concedes_action"): _labels,
+    (_LABELS, "scores"): _labels,
+    (_LABELS, "concedes"): _labels,
     (_LABELS, "_scores_time"): _labels_by_time,
     (_LABELS, "_concedes_time"): _labels_by_time,
-    (_LABELS, "_scores_xg"): "the row order of _scores_action, with an xG in place of the goal",
-    (_LABELS, "_concedes_xg"): "the row order of _concedes_action, with an xG in place of the goal",
     (_LABELS, "_scores_possession"): "the rows of one possession; it reads no time",
     (_LABELS, "_concedes_possession"): "the rows of one possession; it reads no time",
     (_LABELS, "goal_from_shot"): "a mask of the row itself",

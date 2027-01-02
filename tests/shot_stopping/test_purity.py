@@ -6,6 +6,7 @@ import pandas as pd
 
 from silly_kicks.shot_stopping import compute_shot_stopping
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 
 _SHOT = spadlconfig.actiontype_id["shot"]
 _FAIL = spadlconfig.result_id["fail"]
@@ -28,9 +29,7 @@ def _actions() -> pd.DataFrame:
         ]
     )
     df["shot_blocked"] = df["shot_blocked"].astype("boolean")
-    df["defending_gk_player_id"] = df["defending_gk_player_id"].astype("object")
-    df["defending_gk_team_id"] = df["defending_gk_team_id"].astype("object")
-    return df
+    return to_typed_ids(df)
 
 
 def test_compute_is_pure():

@@ -82,22 +82,6 @@ def test_match_tuples_extracts_goals_and_xgs():
     assert ag == 0
 
 
-def test_match_tuples_two_spellings_of_one_team():
-    # The id fix (ADR-019): 366 and "366" are ONE team, so the match is kept, and both goals and the own goal count.
-    fx = make_actions(
-        [
-            {"team_id": "366", "type_id": SHOT, "xg": 0.4, "result_id": SUCCESS},
-            {"team_id": 366, "type_id": SHOT, "xg": 0.3, "result_id": SUCCESS},
-            {"team_id": 512, "type_id": SHOT, "xg": 0.2, "result_id": FAIL},
-            {"team_id": 512, "type_id": BAD_TOUCH, "result_id": OWNGOAL},
-        ]
-    )
-    tuples = _match_tuples(fx, "xg")
-    assert len(tuples) == 1  # base: three raw teams, the match is dropped
-    (hxg, axg, hg, ag) = tuples[0]
-    assert (sorted(hxg), list(axg), hg, ag) == ([0.3, 0.4], [0.2], 3, 0)
-
-
 def _patch_pipeline_corpus(monkeypatch, matches):
     """Redirect the open-data listing and loader the PIPELINE calls to a synthetic corpus (no network)."""
     import scripts._sb_open_data as sod

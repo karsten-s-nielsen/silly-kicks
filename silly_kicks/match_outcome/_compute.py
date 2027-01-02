@@ -17,9 +17,9 @@ import pandas as pd
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import in_the_middle, scan_rows, time_range
 from silly_kicks._open_figures import figures_over_range
-from silly_kicks.id_compat import _id_keys, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import in_match_mask, owngoal_mask
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import MATCH_OUTCOME_COLUMNS
 from ._config import MatchOutcomeParams
@@ -63,28 +63,22 @@ def compute_match_outcome(
     --------
     Injected per-shot xG (e.g. StatsBomb's ``statsbomb_xg``) yields per-team outcome probabilities::
 
-        from silly_kicks.id_compat import ids_match
-
         samples, report = compute_match_outcome(actions, xg_column="xg")
-        home_xp = samples.loc[ids_match(samples["team_id"], home_team_id), "xpoints"]
+        home_xp = samples.loc[samples["team_id"] == home_team_id, "xpoints"]
     """
+    actions = require_typed_ids("compute_match_outcome", actions)
     if len(actions) == 0:
         return _finalize([]), MatchOutcomeReport(params, 0, 0, 0, 0, 0, 0, 0, () if with_range else None)
 
     # Distinct-team count per game in ONE vectorized groupby (never a per-game rescan; ADR-068).
-    canon = _id_keys(actions["game_id"])
-    nteams = (
-        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})
-        .groupby("_cg", sort=False)["team_id"]
-        .nunique(dropna=True)
-    )
+    nteams = actions.groupby("game_id", sort=False)["team_id"].nunique()
     n_matches_in = int(nteams.shape[0])
-    scored_canon = set(nteams.index[nteams == 2])
+    scored = nteams.index[nteams == 2]
     n_excluded = int((nteams != 2).sum())
 
     # Shots and goals of the match rows only (no shoot-out row). A new array, never `&=`: under pandas Copy-on-Write
     # `.to_numpy()` returns a read-only view (ADR-057).
-    scored_mask = canon.isin(scored_canon).to_numpy() & in_match_mask(actions)
+    scored_mask = actions["game_id"].isin(scored).to_numpy() & in_match_mask(actions)
     a_scored = actions.iloc[scored_mask]
 
     figures = partial(_figures, xg_column=xg_column, params=params)
@@ -101,7 +95,7 @@ def compute_match_outcome(
     report = MatchOutcomeReport(
         params=params,
         n_matches_in=n_matches_in,
-        n_matches_scored=len(scored_canon),
+        n_matches_scored=len(scored),
         n_matches_excluded_not_two_teams=n_excluded,
         n_shots=n_shots,
         n_shots_with_xg=n_with_xg,
@@ -125,13 +119,12 @@ def _figures(actions: pd.DataFrame, *, xg_column: str, params: MatchOutcomeParam
     rows: list[dict] = []
     for game_id in pd.unique(actions["game_id"]):
         ga = game_groups.get(game_id)
-        ct = _id_keys(ga["team_id"])  # one row per team (ADR-019 keys), under its first spelling
-        teams = list(pd.unique(ga.loc[ct.notna() & ~ct.duplicated(), "team_id"]))
-        pmfs = [_team_pmf(ga.iloc[ids_match(ga["team_id"], t).to_numpy()], xg_column, params) for t in teams]
+        teams = list(pd.unique(ga["team_id"].dropna()))
+        pmfs = [_team_pmf(ga[ga["team_id"] == t], xg_column, params) for t in teams]
         for idx, t in enumerate(teams):  # exactly two scored teams -> opponent is the other row
             own, opp = pmfs[idx], pmfs[1 - idx]
             p_win, p_draw, p_loss = match_outcome_probabilities(own, opp, params=params)
-            ta = ga.iloc[ids_match(ga["team_id"], t).to_numpy()]
+            ta = ga[ga["team_id"] == t]
             eg = float(ta.loc[ta["type_id"].isin(_SHOT_TYPE_IDS), xg_column].sum()) if xg_column in ta.columns else 0.0
             rows.append(
                 {
@@ -148,18 +141,17 @@ def _figures(actions: pd.DataFrame, *, xg_column: str, params: MatchOutcomeParam
 
 
 def _open_shots(actions: pd.DataFrame, xg_column: str, params: MatchOutcomeParams) -> dict:
-    """The number of open shots of a match, by each spelling of its id. Two shots of a team are open where they are in
+    """The number of open shots of each match. Two shots of a team are open where they are in
     one possession at some of the possible times alone."""
     from silly_kicks.spadl.utils import _other_possession
 
-    keyed = actions.assign(game_id=_id_keys(actions["game_id"]), _spelled=actions["game_id"])
-    keyed = keyed.iloc[scan_rows(keyed, time_range(keyed)[0])].drop(columns="possession_id", errors="ignore")
+    keyed = actions.iloc[scan_rows(actions, time_range(actions)[0])].drop(columns="possession_id", errors="ignore")
     apart = _other_possession(keyed, max_gap_seconds=params.possession_max_gap_seconds)
-    team = _id_keys(keyed["team_id"]).where(keyed["type_id"].isin(_SHOT_TYPE_IDS) & keyed[xg_column].notna())
+    team = keyed["team_id"].where(keyed["type_id"].isin(_SHOT_TYPE_IDS) & keyed[xg_column].notna())
     groups = keyed.groupby([keyed["game_id"], keyed["period_id"], team], sort=False).indices.values()
     pairs = [pair for shots in groups for pair in combinations(shots, 2) if apart(*pair) == (True, False)]
     is_open = pd.Series(np.isin(np.arange(len(keyed)), pairs)).groupby(keyed["game_id"].to_numpy()).transform("sum")
-    return dict(zip(keyed["_spelled"], is_open, strict=True))
+    return dict(zip(keyed["game_id"], is_open, strict=True))
 
 
 def _team_pmf(team_shots_and_actions: pd.DataFrame, xg_column: str, params: MatchOutcomeParams) -> np.ndarray:

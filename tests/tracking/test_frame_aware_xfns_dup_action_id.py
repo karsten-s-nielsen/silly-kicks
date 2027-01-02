@@ -15,6 +15,7 @@ import pytest
 import silly_kicks.atomic.tracking.features as AF
 import silly_kicks.tracking as T
 import silly_kicks.tracking.features as F
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.feature_framework import gamestates
 from tests.tracking.test_defensive_line import _make_frame_rows
 
@@ -118,7 +119,7 @@ def _frame_for(name):
     fr = _frame()
     if name in _NEEDS_TEAM_IN_POSSESSION:
         fr = fr.copy()
-        fr["team_in_possession"] = 1
+        fr["team_in_possession"] = "1"
     return fr
 
 
@@ -147,8 +148,8 @@ def _build(name, mod=F):
     # try/except cannot tell a wrong-but-accepted binding from a right one, so the shapes
     # are ordered most- to least-specific and the ambiguous one is the fallback.
     for args, kw in (
-        ((), {"home_team_id": 1}),
-        ((xt,), {"home_team_id": 1}),
+        ((), {"home_team_id": "1"}),
+        ((xt,), {"home_team_id": "1"}),
         ((), {}),
         ((xt,), {}),
     ):
@@ -227,17 +228,19 @@ def test_meta_gate_covers_every_ATOMIC_xfns_factory():
     )
 
 
-def _run_family(name, mod=F):
-    """Run every frame-aware transformer of `name` through a dup-action_id gamestate.
+def _run_family(name, mod=F, labels=(0, 1, 2, 3)):
+    """Run every frame-aware transformer of `name` through a dup-action_id gamestate, and give their features.
     Discriminates the target bug from a fixture gap so the fix lands on the bug, not the fixture."""
-    states = gamestates(_atomic_actions() if mod is AF else _actions(), nb_prev_actions=3)
+    actions = to_typed_ids(_atomic_actions() if mod is AF else _actions())
+    states = gamestates(actions.set_axis(list(labels), axis=0), nb_prev_actions=3)
     assert states[1]["action_id"].duplicated().any()  # precondition: dup exists
-    frame = _frame_for(name)
+    frame = to_typed_ids(_frame_for(name))
+    features = []
     for t in _build(name, mod):
         if not getattr(t, "_frame_aware", False):
             continue
         try:
-            t(states, frame)
+            features.append(t(states, frame))
         except Exception as exc:
             if _is_dup_symptom(str(exc)):
                 raise AssertionError(
@@ -248,6 +251,7 @@ def _run_family(name, mod=F):
                 f"{name}: non-dup error ({type(exc).__name__}: {exc}). This is a FIXTURE GAP -- "
                 f"extend _frame(), do NOT alter the family's logic."
             ) from exc
+    return pd.concat(features, axis=1) if features else pd.DataFrame(index=list(labels))
 
 
 @pytest.mark.parametrize("name", _XFNS_NAMES)
@@ -259,3 +263,13 @@ def test_xfns_survives_duplicate_action_id_gamestate(name):
 def test_atomic_xfns_survives_duplicate_action_id_gamestate(name):
     """Cycle B: the atomic mirrors were never covered by ADR-020's contract."""
     _run_family(name, AF)
+
+
+@pytest.mark.parametrize(("name", "mod"), [*((n, F) for n in _XFNS_NAMES), *((n, AF) for n in _ATOMIC_MIRROR_NAMES)])
+def test_a_state_function_takes_a_row_by_its_place(name, mod):
+    """Two rows share a label after a plain ``pd.concat`` of two matches (ADR-155, rule 9)."""
+    fresh = _run_family(name, mod)
+    for labels in ((0, 0, 1, 1), (0, 1, 0, 1), (1, 0, 3, 2)):
+        out = _run_family(name, mod, labels)
+        assert tuple(out.index) == labels
+        pd.testing.assert_frame_equal(out.reset_index(drop=True), fresh)

@@ -14,6 +14,7 @@ import os
 
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xtgk import apply_resolved_gk_geometry
 
 # Allowlist of known bronze providers — the ONLY values interpolated into a table name (M5).
@@ -156,7 +157,7 @@ def shape_action_values(df: pd.DataFrame) -> pd.DataFrame:
     out["type_id"] = out["action_type"].map(spadlconfig.actiontype_id).astype("Int64")
     out["result_id"] = out["action_result"].map(spadlconfig.result_id).astype("Int64")
     out["game_id"] = out["match_id"]
-    return out
+    return to_typed_ids(out)
 
 
 def fetch_idsse_events() -> pd.DataFrame:
@@ -252,7 +253,7 @@ def load_xtgk_cohort(data_source: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     # validate_xtgk_possession_value) inherit it, and rho features are necessarily built from the
     # resolved frame -- the actions-vs-features coherence hazard is closed by construction.
     actions = apply_resolved_gk_geometry(actions)
-    return actions, shot_xg
+    return to_typed_ids(actions), shot_xg
 
 
 def resolve_retention_model(provider: str, weights_dir: str | None = None):

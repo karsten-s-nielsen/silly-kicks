@@ -17,10 +17,20 @@ from silly_kicks.team_metrics import (
     _compute,
     compute_team_kpis,
 )
+from silly_kicks.typed_ids import to_typed_ids
 from tests._perf_structural import call_counter
 from tests.invariants._no_time import MS
-from tests.invariants._no_time import actions as made
-from tests.team_metrics._helpers import INTERCEPTION, PASS, SHOT, make_actions
+from tests.invariants._no_time import actions as _made
+from tests.team_metrics._helpers import INTERCEPTION, PASS, SHOT
+from tests.team_metrics._helpers import make_actions as _make_actions
+
+
+def made(*rows: str) -> pd.DataFrame:
+    return to_typed_ids(_made(*rows))
+
+
+def make_actions(records: list[dict], game_id=1) -> pd.DataFrame:
+    return to_typed_ids(_make_actions(records, game_id=game_id))
 
 
 def _two_team_fixture(game_id=1):
@@ -41,7 +51,7 @@ def _two_team_fixture(game_id=1):
 def test_two_rows_raw_ids_and_conservation():
     samples, report = compute_team_kpis(_two_team_fixture(), xg_column="xg")
     assert len(samples) == 2
-    assert set(samples["team_id"]) == {10, 20}
+    assert set(samples["team_id"]) == {"10", "20"}
     assert list(samples.columns) == list(TEAM_KPI_COLUMNS)
     assert report.n_matches_scored + report.n_matches_excluded_not_two_teams == report.n_matches_in
     assert report.n_shots_with_xg + report.n_shots_null_xg == report.n_shots
@@ -62,7 +72,15 @@ def test_not_two_teams_excluded_and_counted():
     assert report.n_matches_in == 2
     assert report.n_matches_scored == 1
     assert report.n_matches_excluded_not_two_teams == 1
-    assert set(samples["game_id"]) == {1}  # only the 2-team game is scored
+    assert set(samples["game_id"]) == {"1"}  # only the 2-team game is scored
+
+
+def test_the_rows_with_no_match_are_one_match_in_the_report():
+    actions = pd.concat([_two_team_fixture()] * 2, ignore_index=True)
+    actions.loc[7:, "game_id"] = pd.Series([None, np.nan, pd.NA, None, np.nan, pd.NA, None], range(7, 14), dtype=object)
+    assert len({repr(mark) for mark in actions["game_id"]}) == 4
+    _, report = compute_team_kpis(actions)
+    assert (report.n_matches_in, report.n_matches_scored, report.n_matches_excluded_not_two_teams) == (2, 1, 1)
 
 
 def test_purity_input_unmutated():
@@ -86,8 +104,8 @@ def test_no_xg_column_high_opp_nan_else_unchanged():
     fx = _two_team_fixture()
     with_xg, _ = compute_team_kpis(fx, xg_column="xg")
     no_xg, report = compute_team_kpis(fx, xg_column=None)
-    assert no_xg.set_index("team_id").loc[10, "high_opportunity_shots"] is pd.NA
-    assert no_xg.set_index("team_id").loc[10, "high_opportunity_shots_post_recovery"] is pd.NA
+    assert no_xg.set_index("team_id").loc["10", "high_opportunity_shots"] is pd.NA
+    assert no_xg.set_index("team_id").loc["10", "high_opportunity_shots_post_recovery"] is pd.NA
     # a non-xG KPI is identical with and without the xg column
     a = with_xg.sort_values("team_id").reset_index(drop=True)
     b = no_xg.sort_values("team_id").reset_index(drop=True)
@@ -117,13 +135,13 @@ def test_within_ns_companion():
     # `Series[bool]` inference that a Series-row `r["col"] == n` triggers.
     r = samples.set_index("team_id")
     # full-match counts (both twins)
-    assert r.loc[10, "final_third_entries"] == 2
-    assert r.loc[10, "box_touches"] == 2
-    assert r.loc[10, "shots"] == 2
+    assert r.loc["10", "final_third_entries"] == 2
+    assert r.loc["10", "box_touches"] == 2
+    assert r.loc["10", "shots"] == 2
     # each companion captures only the in-window twin -> half the full value (differs, per spec 4.5)
-    assert r.loc[10, "final_third_entries_post_recovery"] == 1
-    assert r.loc[10, "box_touches_post_recovery"] == 1
-    assert r.loc[10, "shots_post_recovery"] == 1
+    assert r.loc["10", "final_third_entries_post_recovery"] == 1
+    assert r.loc["10", "box_touches_post_recovery"] == 1
+    assert r.loc["10", "shots_post_recovery"] == 1
 
 
 def test_empty_actions():
@@ -146,7 +164,7 @@ def _swept(table: pd.DataFrame, places, params: TeamKpiParams = _QUICK) -> pd.Da
     for k, place in enumerate(places):
         times = given.copy()
         times[np.isnan(given)] = place
-        tables.append(table.assign(game_id=k, time_seconds=times))
+        tables.append(table.assign(game_id=str(k), time_seconds=times))
     parts = [
         compute_team_kpis(pd.concat(tables[k : k + 100], ignore_index=True), xg_column="xg", params=params)[0]
         for k in range(0, len(tables), 100)
@@ -193,7 +211,7 @@ def test_a_figure_stands_with_the_action_in_the_middle_of_its_range():
     before = table.copy(deep=True)
     samples, report = compute_team_kpis(table, xg_column="xg", params=_QUICK)
     figures = ["pass_tempo", "time_to_recovery_s", "time_to_defensive_action_s"]
-    assert samples.set_index("team_id").loc[[1], figures].to_numpy().tolist() == [[240.0, 2.5, 3.25]]
+    assert samples.set_index("team_id").loc[["1"], figures].to_numpy().tolist() == [[240.0, 2.5, 3.25]]
     assert samples["n_open_spells"].tolist() == [2, 2]  # the first one, which can hold the pass, and that of the pass
     assert report.open_figures is None
     pd.testing.assert_frame_equal(table, before)
@@ -210,8 +228,8 @@ def test_the_range_of_a_figure_beside_one_action_with_no_time():
         "buildup_stayed_phase_one": (0.0, 1.0),
     }
     for figure, (low, high) in by_hand.items():
-        got = ranges[1, figure]
-        assert (got.game_id, got.lowest, got.highest) == (1, pytest.approx(low), pytest.approx(high))
+        got = ranges["1", figure]
+        assert (got.game_id, got.lowest, got.highest) == ("1", pytest.approx(low), pytest.approx(high))
     assert _not_as_the_sweep(ranges, _swept(table, _fine(0.5, 3.5))) == []
 
 
@@ -225,18 +243,18 @@ def test_the_range_holds_two_actions_in_one_gap():
     rows = [f"{a} {b} {c} at={x},34" for a, b, c, x in zip(teams, kinds, seconds, at, strict=True)]
     table, params = made(*rows), TeamKpiParams()
     ranges = _ranges(table, params)
-    assert ranges[1, "pass_tempo"].lowest == pytest.approx(60 / 23.998)
+    assert ranges["1", "pass_tempo"].lowest == pytest.approx(60 / 23.998)
     far = [limit + side for limit in (0, 5, 7, 10) for side in (-MS, 0.0, MS)]
     whole = [float(second) for second in range(16, 44)]
     pairs = {(u, v) for u in whole for v in whole} | {(u, u + d) for u in whole for d in far}
     swept = _swept(table, sorted({(round(u, 3), round(v, 3)) for u, v in pairs if 16 <= u <= v <= 43}), params)
     outside = []
-    for figure, team in itertools.product(swept.columns, (1, 2)):
+    for figure, team in itertools.product(swept.columns, ("1", "2")):
         values = swept[figure].xs(team, level="team_id").astype("float64").dropna()
         if values.empty:
             continue
         low, high, one = values.min(), values.max(), float(values.iloc[0])
-        got = ranges.get((team, figure), OpenFigure(1, team, figure, one, one, False))
+        got = ranges.get((team, figure), OpenFigure("1", team, figure, one, one, False))
         if got.lowest > low + 1e-4 * abs(low) or got.highest < high - 1e-4 * abs(high):
             outside.append(f"{team} {figure}: {got}, and the sweep gives {low} to {high}")
     assert outside == []
@@ -247,14 +265,14 @@ def test_a_second_action_on_the_second_of_the_first_and_directly_after_it():
     defensive action counts from a loss to the first such action after it. Both at 2 s: the tackle at 6 s is the first
     one, 4 s after each loss. At 3.999 and 4 s: 1 ms after the one loss and 2 s after the other."""
     table = made("1 pass 0", "1 pass 1", "1 foul 2", "2 freekick_short ?", "1 tackle ?", "2 pass 4", "1 tackle 6")
-    got = _ranges(table, TeamKpiParams())[1, "time_to_defensive_action_s"]
+    got = _ranges(table, TeamKpiParams())["1", "time_to_defensive_action_s"]
     assert (got.lowest, got.highest, got.can_be_missing) == (pytest.approx(1.0005), pytest.approx(4.0), False)
 
 
 def test_a_rate_of_a_team_whose_whole_time_hangs_on_the_action():
     """Team 2 has the ball from 2 s to its pass with no time: 0 to 2 s. With 0 s there is no tempo."""
     table = made("1 pass 0", "1 pass 1", "2 pass 2", "2 pass ?", "1 pass 4", "1 pass 5")
-    got = _ranges(table, TeamKpiParams())[2, "pass_tempo"]
+    got = _ranges(table, TeamKpiParams())["2", "pass_tempo"]
     assert (got.lowest, got.can_be_missing) == (pytest.approx(60.0), True)
 
 
@@ -263,19 +281,19 @@ _LIMITS = {
     "two limits on one second": (
         ("2 pass 0", "1 tackle 4", "2 pass ?", "1 tackle 7", "2 pass 10"),
         (4, 7),
-        (2, "counterpress_regains", 1.0, 2.0, False),
+        ("2", "counterpress_regains", 1.0, 2.0, False),
     ),
     #: The possession is 5 s long at the end of the range alone.
     "a limit on an end of the range": (
         ("1 pass 0", "1 pass 3", "1 pass ?", "2 pass 5", "2 pass 6"),
         (3, 5),
-        (1, "possessions_retained_after_ns_pct", 0.0, 1.0, False),
+        ("1", "possessions_retained_after_ns_pct", 0.0, 1.0, False),
     ),
     #: On the second of the loss, the tackle is no action after it.
     "no value at one place": (
         ("1 pass 0", "1 foul 1", "2 freekick_short 2", "1 tackle ?", "2 pass 4"),
         (2, 4),
-        (1, "time_to_defensive_action_s", 0.001, 2.0, True),
+        ("1", "time_to_defensive_action_s", 0.001, 2.0, True),
     ),
 }
 
@@ -295,13 +313,13 @@ _GAPS = {
     "three gaps and a mean": (
         "1 pass 0,2 pass 1,1 pass ?,1 pass 2,2 pass 2.5,1 pass ?,1 pass 3.5,2 pass 4,1 pass ?,1 pass 5".split(","),
         ((1, 2), (2.5, 3.5), (4, 5)),
-        (1, "time_to_recovery_s", 2 / 3, 5 / 3),
+        ("1", "time_to_recovery_s", 2 / 3, 5 / 3),
     ),
     #: One possession of team 1, which each of the two can cut.
     "two gaps in one possession and a count": (
         ("2 pass 0", "1 pass 0.5", "1 pass ?", "1 pass 2", "1 pass ?", "1 pass 3.5", "2 pass 4"),
         ((0.5, 2), (2, 3.5)),
-        (1, "buildup_stayed_phase_one", 0.0, 2.0),
+        ("1", "buildup_stayed_phase_one", 0.0, 2.0),
     ),
 }
 
@@ -330,20 +348,20 @@ def test_a_count_that_needs_a_place_in_each_of_two_gaps_is_no_open_figure():
     at = (53, 32, 56, 23, 39, 74, 52, 42)
     table = made(*(f"{row} at={x},34" for row, x in zip((*kinds, "2 freekick_short 40"), at, strict=True)))
     params, name = TeamKpiParams(), "buildup_opp_won_own_half"
-    assert _swept(table, [(4.0, 34.0), (9.0, 32.0)], params)[name].xs(2, level="team_id").tolist() == [1, 0]
+    assert _swept(table, [(4.0, 34.0), (9.0, 32.0)], params)[name].xs("2", level="team_id").tolist() == [1, 0]
     ranges = _ranges(table, params)
-    assert ranges and (2, name) not in ranges
+    assert ranges and ("2", name) not in ranges
 
 
 def test_the_last_action_of_a_period_has_no_latest_second():
     """The value has the pass at its earliest second, 5 s. The search ends where the pass has passed the last limit."""
     table = made("1 pass 0", "2 pass 3", "2 pass 5", "2 pass ?")
     samples, report = compute_team_kpis(table, xg_column="xg", with_range=True)
-    assert samples.set_index("team_id").loc[2, "pass_tempo"] == 90.0
+    assert samples.set_index("team_id").loc["2", "pass_tempo"] == 90.0
     assert samples["n_open_spells"].tolist() == [1, 1]
     got = {(o.team_id, o.figure): (o.lowest, o.highest) for o in report.open_figures or ()}
-    assert got[2, "pass_tempo"] == (pytest.approx(3 / (8.999 / 60)), pytest.approx(90.0))
-    assert got[2, "possessions_retained_after_ns_pct"] == (0.0, 1.0)
+    assert got["2", "pass_tempo"] == (pytest.approx(3 / (8.999 / 60)), pytest.approx(90.0))
+    assert got["2", "possessions_retained_after_ns_pct"] == (0.0, 1.0)
 
 
 def test_a_possession_whose_last_action_has_no_time_is_open():
@@ -365,7 +383,7 @@ _OWN_LIMITS = TeamKpiParams(
     ],
 )
 def test_the_range_reads_the_own_limit_of_each_figure(figure, rows, highest):
-    assert _ranges(made(*rows), _OWN_LIMITS)[2, figure].highest == highest
+    assert _ranges(made(*rows), _OWN_LIMITS)["2", figure].highest == highest
 
 
 def test_a_match_with_each_time_is_computed_once(monkeypatch):
@@ -406,7 +424,7 @@ def test_an_action_with_no_time_opens_its_own_match_alone():
 )
 def test_the_range_leaves_out_a_limit_that_is_no_number_of_seconds(params):
     table = made("1 pass 0", "2 pass 3", "2 pass 5", "2 pass ?")
-    assert _ranges(table, params)[2, "possessions_retained_after_ns_pct"].highest == 1.0
+    assert _ranges(table, params)["2", "possessions_retained_after_ns_pct"].highest == 1.0
 
 
 def test_the_mark_is_no_figure():

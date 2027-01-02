@@ -25,6 +25,7 @@ import silly_kicks.spadl as std_spadl
 import silly_kicks.spadl.config as spadlcfg
 import silly_kicks.spadl.utils as std_utils
 import silly_kicks.tracking as tracking_pkg
+from silly_kicks.typed_ids import to_typed_ids
 from tests.id_gate._inputs import two_games
 from tests.tracking import _add_star_catalogue as catalogue
 
@@ -233,7 +234,7 @@ def atomic_nan_laced_actions() -> pd.DataFrame:
     keeper_save_id = atomic_spadlcfg.actiontype_id["keeper_save"]
     shot_id = atomic_spadlcfg.actiontype_id["shot"]
 
-    return pd.DataFrame(
+    actions = pd.DataFrame(
         {
             "game_id": [1] * 10,
             "period_id": [1] * 10,
@@ -265,6 +266,7 @@ def atomic_nan_laced_actions() -> pd.DataFrame:
             "dy": [0.0] * 10,
         }
     )
+    return to_typed_ids(actions)
 
 
 # ---------------------------------------------------------------------------
@@ -364,7 +366,7 @@ def _das_ran(actions: pd.DataFrame, out: pd.DataFrame) -> None:
     # default (NaN out, named cause) rather than the whole call degrading.
     nan_team = actions["team_id"].isna().to_numpy()
     assert (out["das_source"] == "computed").any(), "add_das degraded wholesale; gate is vacuous again"
-    assert out.loc[nan_team, "das_team"].isna().all()
+    assert out.loc[nan_team, ["das_team", "das_opponent"]].isna().all(axis=None)
     assert (out.loc[nan_team, "das_source"] == "team_unresolved").all()
 
 

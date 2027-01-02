@@ -5,6 +5,117 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.170.0] — 2027-01-02 — the event packages, `vaep`, `xthreat` and `calibration` read ids as text alone (PR-S236)
+
+### Changed (behaviour notice)
+
+> **Four groups of stored values can be wrong with no error, and this release corrects the code.**
+>
+> 1. **`rate` of `VAEP`, `HybridVAEP` and `AtomicVAEP`, and `value`, `offensive_value` and `defensive_value` of both
+>    formulas,** in each release up to 4.169.0, where the row labels of the actions are 0 to n-1 in another order.
+>    `rate_adjusted` and `rate_ximpact` were right.
+> 2. **Nine enrichers of `tracking` and the functions beside them** (the list is below), in each release up to 4.169.0,
+>    where two rows share a label. A plain `pd.concat` of two matches makes such a table.
+> 3. **The order of the ids in 4.169.0.** It made text of the ids of four converters, and text sorts `10` before `9`. In 16
+>    places the answer hangs on that order (the table is below). **The duel ratings are the one that this release repairs.**
+> 4. **The values of an action with no team:** VAEP, for that action and the one after it, and `das_opponent`, for that
+>    action, in each release up to 4.169.0. It took the value of a wrong team. There is no value now.
+>
+> **How to find out.** Groups 1 and 2: `table.index.equals(pd.RangeIndex(len(table)))` for the table that went into the
+> call. If it is true, the values are right. If it is false, compute them again. For the public functions of the formulas
+> the labels of the two probabilities count too. Group 4: `actions["team_id"].isna()` names the actions.
+>
+> **A table with number ids stops with a `TypeError` in these packages now** (ADR-155): `duels`, `expected_passing`,
+> `match_outcome`, `mcp`, `shot_stopping`, `team_metrics`, `territory`, `win_probability`, `xg`, `xsuccess`, `xtgk`,
+> `vaep`, `atomic.vaep`, `xthreat` and `calibration`. So does `add_gk_distribution_metrics` of `atomic.spadl.utils`, and
+> `play_left_to_right` beside it. `silly_kicks.typed_ids.to_typed_ids(table)`, one time for each own or stored table,
+> repairs it. Tables of `silly_kicks.bridge` and of a converter go in as they are.
+
+**What a user of `VAEP` and `xthreat` must do**
+
+| The call | With number ids now | The repair |
+|---|---|---|
+| `compute_features`, `compute_labels`, `rate`, `rate_adjusted`, `rate_ximpact` of `VAEP`, `HybridVAEP` and `AtomicVAEP` | `TypeError` | `actions = to_typed_ids(actions)` before the first call. The table of the games needs it too: `actions[actions["game_id"] == game.game_id]` finds no row, with no error, if one side holds numbers |
+| `VAEP.fit`, `VAEP.score` | as before: they hold no id | none. A fitted model keeps its value |
+| `ExpectedThreat.fit`, `rate`, `zone_counts`, the two transition functions | as before: they read no id | none |
+| `holdout_split`, `compute_holdout_nll_per_group` | `TypeError`, also for a named column of numbers such as a season | `to_typed_ids`, and `astype(str)` for a named column that is no id. `period_id`, `action_id` and `frame_id` may hold numbers |
+
+**Group 2, two rows with one label**
+
+- Nine enrichers: `add_actor_pre_window`, `add_gk_influence` and `add_shot_goalmouth`, with their atomic twins;
+  `add_defensive_line`, `add_obso`, `add_pausa`, `add_shape_graph`, `add_space_creation` and `add_team_shape`.
+- `run_tracking_features`, which calls them, and `compute_shot_goalmouth`.
+- The functions that give one value for each action: `actor_arc_length_pre_window`, `actor_displacement_pre_window`,
+  `defensive_line_x`, `back_line_high_x`, `compactness_x`, `lateral_width`, `max_lateral_gap`, `back_n_count`,
+  `gk_pitch_control_share_weighted`, `gk_reachable_area_m2`, `shot_crossing_y`, `shot_crossing_z`, `shot_speed`,
+  `shot_time_to_goal_line` and `shot_on_target_derived`. The atomic twins of the first two and of the last five too.
+- The state functions of `actor_pre_window_default_xfns` (and its atomic twin), `defensive_line_xfns`, `pausa_xfns`,
+  `shape_graph_xfns`, `space_creation_xfns` and `team_shape_xfns`.
+- `player_possession_time` in a direct call gave each row with a shared label two times.
+
+The answer is now the one of a table with a label for each row, and the labels of the caller stay.
+`add_pre_shot_gk_context` still gives new labels, until a later release.
+
+**Group 3, what 4.169.0 changed for number ids of several lengths**
+
+| Class | Functions | What changed in 4.169.0 | What to do |
+|---|---|---|---|
+| A state that goes from match to match | `compute_duel_ratings` | the ratings | compute them again with this release |
+| A random draw over sorted ids | `causal.placebo_shift(cluster_ids=)`, `causal.att_power_curve(clusters=)`, the private `icc_power_curve(blocks=)`; `paired_vector_controls` of `gkdv` and of `restdefense` can change (read, not run) | the draw; each order is a valid one | nothing; a new run gives other figures than an old one |
+| A split into folds | `xg.out_of_fold_xg`, `calibration.match_cv_splits`, `TwoArmTraining.public_folds`, the training figures of `expected_passing` and `win_probability` | the folds; each holds whole matches | the same |
+| The first of a tie | the owner of a possession in `restdefense`, `derive_goalkeepers`, `infer_ball_carrier`, `defending_gk_from_frames` with two keepers | the one that is taken | nothing |
+| A running number | `convert_to_atomic` on a table of several matches | `action_id`: the match that comes first in the text begins at 0 | make a stored table again, or convert match by match |
+
+A caller of the bridge, and a caller whose ids have one length, do not see this group. The ratings have one exception: the
+matches go by the number now, so text ids of several lengths give other ratings than in each earlier release. The Gradient
+Sports matches of the bridge are such ids.
+
+**Group 4, an action with no team**
+
+| The value | The team column | The releases that gave a wrong value |
+|---|---|---|
+| VAEP, of the action and the one after it | text (`object` or a category), or floats with `nan` | each one up to 4.169.0. Gradient Sports: from 4.160.0 with `bridge.to_actions`, whose ids are text since then; 4.169.0 alone with a direct call of the converter, which gave `Int64` before |
+| | `Int64`, or the pandas dtype `string` | none |
+| `das_opponent`, of the action | each form | 3.8.0 to 4.169.0. With `pd.NA` the call stopped with a `TypeError` before 4.15.0 |
+
+- **VAEP:** the `value`, `offensive_value` and `defensive_value` of both formulas, `vaep.adjusted.adjusted_value`, and
+  `rate`, `rate_adjusted` and `rate_ximpact` of the three classes. A value that does not read the action before stays.
+  That is each value after a goal or an own goal. In `vaep.formula` it is also each value after a gap of more than 10 seconds,
+  and the offensive value of a corner or a penalty.
+- **`das_opponent`:** `add_das`, and `enrich_invariant` and `enrich_full` of `calibration`, which call it. A model with
+  `tracking.das_xfns` gets a missing `das_opponent_a0` to `_a2` for such an action, where it got a number.
+
+**The other rows**
+
+| What | Before | Now | What a caller must do |
+|---|---|---|---|
+| an id column of the pandas dtype `string`; an own column whose name ends as an id, such as `opponent_team_id`, with numbers, also where the function does not use it | worked | `TypeError` | `to_typed_ids` |
+| `compute_duel_ratings`, each id of a match with a duel is a whole number | the order of the text in 4.169.0 | the order of the numbers. **One id that is no whole number puts all matches in the order of the text** | `match_order=`, if the order of the dates is known |
+| `compute_duel_ratings`, duels with no match | one match for each mark, at the place of its text | one match, the last one | nothing |
+| the VAEP formulas and `rate`, a cut, a missing or a doubled label | `IndexError` or `IndexingError` | the right answer, with the labels of the caller | nothing |
+| the six functions of the two formulas, another number of probabilities than actions | too many: `IndexError` or `IndexingError`. The last ones not there: the others were right. The first ones not there: the first value was wrong | `ValueError` | one probability for each action, in the order of the actions |
+| `add_off_ball_runs`, `add_off_ball_context`, `calibration.patch_trial_columns`: a label that stands two times; the first two also for an action with no game | `ValueError`; `KeyError` | the right answer; no value for that action | nothing |
+| `holdout_split` and `XtBandwidthObjective`, a missing game; for `holdout_split` also a missing id in another column of `key_cols` | a group for each mark, or a stop on pandas 3 | one group. Rows with the mark `None` or `pd.NA` can go to the other side of the split. `XtBandwidthObjective` with no game in any row: the `ValueError` for one game | nothing |
+| `fit_frozen_xt`, a missing id in `exclude_match_ids` | on pandas 3 the rows stayed in the fit, with no error | the rows with no match go out, for each mark | fit again, if the list held one |
+| `compute_win_probability`, `goal_leverage`, `VAEP.rate_ximpact`: a home team that is missing as `nan` or `pd.NA` | values, as if the away team played | no value, as for `None` | nothing |
+| `compute_team_kpis`, a missing game with several marks | the report counted one match for each | one match | nothing |
+| a table of the caller that a function of these packages gives back: a missing id; an id as a category; a `frame_id` of the dtype `Int64` that misses a number | the mark of the caller, for example `pd.NA`; the category; `Int64` | `nan`; plain text; `float64` | `isna()` |
+| `rate` and its two variants, `enrich_invariant`, `enrich_full`: `period_id` or `frame_id` as the text of a number | `ValueError` | the answer of the number | nothing |
+| a category that names an id with no row: `compute_team_kpis`, `build_ghost_frames`, `impose_defending_keeper_dose`, four functions of `restdefense`, `compute_holdout_nll_per_group` | an error, or one group too many | the right answer | nothing |
+| `enrich_invariant`, `enrich_full`, a player of a frame whose team is `pd.NA` | `TypeError` | the answer of `nan` | nothing |
+| `play_left_to_right` of `vaep` and `atomic.vaep`, a table with no column `team_id` | `AttributeError` | `KeyError` | nothing |
+
+### Added
+
+- **`compute_duel_ratings(match_order=)`:** the ids of the matches in the order of their dates. Ids hold no date, so no rule
+  on them can give this order.
+
+### Fixed
+
+- `compute_win_probability`, `goal_leverage` and `VAEP.rate_ximpact` stopped with a `KeyError` for a yellow card of a known
+  player with no team. The card counts for no team now.
+- `das_opponent` of an action with no team was the value of the team that stands first (group 4 above).
+
 ## [4.169.0] — 2026-12-31 — the converters give text ids, and seven more packages read text alone (PR-S235)
 
 ### Changed (behaviour notice)

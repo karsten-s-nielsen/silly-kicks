@@ -1,7 +1,7 @@
 """team_metrics is EVENT-ONLY: never imports silly_kicks.tracking; nothing imports team_metrics.
 
 Mirrors tests/shot_stopping/test_import_allowlist.py (AST module-level). Allowed silly-kicks deps:
-silly_kicks.spadl (config, add_possessions, reflection helpers), silly_kicks.id_compat,
+silly_kicks.spadl (config, add_possessions, reflection helpers), silly_kicks.typed_ids,
 silly_kicks.reflection, silly_kicks._frame_index. Banned: silly_kicks.tracking.
 """
 

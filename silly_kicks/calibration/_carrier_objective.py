@@ -28,8 +28,8 @@ import pandas as pd
 from ruthless.result import Candidate, Metrics
 
 from silly_kicks.calibration._gates import signal_sanity
-from silly_kicks.id_compat import ids_equal
 from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
+from silly_kicks.typed_ids import require_typed_ids
 
 _CARRIER_ACTION_TYPES = {"pass", "cross", "shot", "dribble"}
 
@@ -66,6 +66,7 @@ def _prepare_match(actions, frames) -> _PreparedMatch:
     from silly_kicks.tracking._ball_carrier import _pre_index_frames
     from silly_kicks.tracking.utils import link_actions_to_frames
 
+    actions, frames = require_typed_ids("CarrierAccuracyObjective", actions, frames)
     if "type_name" in actions.columns:
         mask = actions["type_name"].isin(_CARRIER_ACTION_TYPES)
     else:
@@ -132,10 +133,8 @@ def _accuracy(prepared: _PreparedMatch, *, tolerance_m, beta, gamma) -> tuple[fl
         pre=prepared.pre,
         links=prepared.links,
     )
-    # Compare as ids, positionally (ADR-019): Int64/int64/object and a float column left by one action
-    # with no carrier ("10.0" against "10" as raw strings) all compare by value. A NaN inference
-    # never equals an actor id, so a tolerance-induced miss correctly scores as not-matched.
-    matched = np.asarray(ids_equal(inferred.reset_index(drop=True), prepared.actor).to_numpy(), dtype=bool)
+    # Positional. A NaN inference never equals an actor id, so a tolerance-induced miss correctly scores as not-matched.
+    matched = (inferred.reset_index(drop=True) == prepared.actor).to_numpy(dtype=bool)
     return float(matched[prepared.linked_mask].mean()), prepared.n_linked
 
 

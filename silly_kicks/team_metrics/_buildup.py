@@ -25,8 +25,9 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import by_number
-from silly_kicks.id_compat import ids_differ, ids_match
 from silly_kicks.spadl import config as spadlconfig
+
+from ._possession import other_team
 
 _FL = spadlconfig.field_length
 _FW = spadlconfig.field_width
@@ -127,7 +128,7 @@ def _classify_buildups(sf: pd.DataFrame, build_up_zone_max_x, half_x, fq_x) -> p
     if bu.empty:
         bu["_state"] = pd.Series([], dtype=object)
         return bu
-    lost_to_opp = ids_differ(bu["team_id"], bu["next_team"]).fillna(False).to_numpy()
+    lost_to_opp = other_team(bu["team_id"], bu["next_team"]).to_numpy()
     max_x = bu["max_x"].to_numpy(dtype="float64")
     last_x = bu["last_x_ltr"].to_numpy(dtype="float64")
     # ``.eq`` yields a clean bool Series (a missing "next possession" compares False), avoiding the
@@ -177,7 +178,7 @@ def _buildup_row(game_id, team_id, game_bu, game_post, game_sgk) -> dict:
     row: dict = {"game_id": game_id, "team_id": team_id}
 
     # --- build-up outcome taxonomy ---
-    team_bu = game_bu[ids_match(game_bu["team_id"], team_id).to_numpy()] if len(game_bu) else game_bu
+    team_bu = game_bu[game_bu["team_id"] == team_id] if len(game_bu) else game_bu
     counts = team_bu["_state"].value_counts() if len(team_bu) else pd.Series(dtype=int)
     for state, col in _BUILDUP_STATE_COLUMNS.items():
         row[col] = int(counts.get(state, 0))
@@ -189,7 +190,7 @@ def _buildup_row(game_id, team_id, game_bu, game_post, game_sgk) -> dict:
         row["buildup_success_pct"] = np.nan
 
     # --- post-regain security ---
-    tp = game_post[ids_match(game_post["team_id"], team_id).to_numpy()] if len(game_post) else game_post
+    tp = game_post[game_post["team_id"] == team_id] if len(game_post) else game_post
     n_recov = len(tp)
     if n_recov > 0:
         row["post_regain_forward_first_pct"] = float(tp["forward_first"].mean())
@@ -202,15 +203,11 @@ def _buildup_row(game_id, team_id, game_bu, game_post, game_sgk) -> dict:
         row["post_regain_second_pass_pct"] = np.nan
 
     # --- switch-conditioned press (over the OPPONENT's short goal kicks) ---
-    opp_sgk = (
-        game_sgk[ids_differ(game_sgk["team_id"], pd.Series(team_id, index=game_sgk.index)).to_numpy()]
-        if len(game_sgk)
-        else game_sgk
-    )
+    opp_sgk = game_sgk[other_team(game_sgk["team_id"], team_id)] if len(game_sgk) else game_sgk
     n_sgk = len(opp_sgk)
     row["switch_press_n"] = n_sgk
     if n_sgk > 0:
-        regained = ids_match(opp_sgk["next_team"], team_id).to_numpy()
+        regained = opp_sgk["next_team"].to_numpy() == team_id
         no_switch = ~opp_sgk["has_switch"].to_numpy(dtype=bool)
         row["switch_press_success_pct"] = float(np.mean(regained & no_switch))
     else:

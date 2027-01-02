@@ -6,9 +6,9 @@ import pandas as pd
 import silly_kicks.atomic.spadl.config as atomicspadl
 import silly_kicks.spadl.config as stdspadl
 from silly_kicks.atomic.spadl.utils import _STANDARD_ENDPOINTS, _as_standard
-from silly_kicks.id_compat import canonical_id
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS
 from silly_kicks.spadl._goals import in_match_mask
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.vaep.feature_framework import (
     Actions,
     Features,
@@ -119,7 +119,7 @@ def feature_column_names(fs: list[FeatureTransfomer], nb_prev_actions: int = 3) 
     return _feature_column_names(fs, nb_prev_actions, columns=spadlcolumns)
 
 
-def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameStates:
+def play_left_to_right(gamestates: GameStates, home_team_id: str) -> GameStates:
     """Mirror away-team atomic gamestate rows from absolute-frame to SPADL LTR.
 
     Public boundary helper for callers who have absolute-frame-home-right
@@ -138,13 +138,8 @@ def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameS
     ----------
     gamestates : GameStates
         Atomic gamestates in absolute-frame-home-right convention.
-    home_team_id : int | str
-        ID of the home team. Must be comparable to the ``a0["team_id"]`` id
-        domain: ``team_id`` dtype is provider-dependent (``int64`` for
-        StatsBomb / Opta / Wyscout, object-string for the kloppy-family and
-        Sportec, nullable ``Int64`` for Gradient Sports). Comparison is
-        dtype-safe (ADR-019), so a value-equal scalar of either dtype resolves
-        identically -- but the VALUE must identify the home team.
+    home_team_id : str
+        ID of the home team, as text. The rows of each other team are mirrored.
 
     Returns
     -------
@@ -158,7 +153,7 @@ def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameS
         from silly_kicks.atomic.vaep.features import gamestates, play_left_to_right
 
         states = gamestates(atomic, nb_prev_actions=3)
-        ltr_states = play_left_to_right(states, home_team_id=100)
+        ltr_states = play_left_to_right(states, home_team_id="100")
         # All away-team rows in each slot now have flipped (x, y) and negated (dx, dy).
     """
     return _play_left_to_right(gamestates, home_team_id, kinds=ATOMIC_SPADL_REFLECTION_KINDS)
@@ -417,12 +412,8 @@ def _atomic_xt_delta_map(a0: pd.DataFrame, model) -> dict[tuple, float]:
     # silly_kicks.spadl.config field dims. Correct because atomic SPADL shares the standard
     # 105x68 pitch frame (atomicspadl.field_length/width == spadl.config.field_length/width).
     deltas = model.rate(synth)  # ndarray len(move_idx); NaN for failed/NaN-coord rows
-    # key parts: the canonical game id (7525, 7525.0 and "7525" key alike), the int period and action;
-    # gamestates' shift() can upcast id columns int->float on slots a1/a2, so the keys stay comparable.
-    keys = [
-        (canonical_id(g), int(p), int(a))
-        for g, p, a in zip(sub["game_id"], sub["period_id"], sub["action_id"], strict=False)
-    ]
+    # gamestates' shift() can upcast the period and the action int->float on slots a1/a2: int() keeps the keys equal.
+    keys = [(g, int(p), int(a)) for g, p, a in zip(sub["game_id"], sub["period_id"], sub["action_id"], strict=False)]
     # dict() collapses duplicate keys (e.g. the all-zero dummy used by feature_column_names),
     # so this never raises on non-unique keys the way a reindex/merge would.
     return dict(zip(keys, deltas, strict=False))
@@ -470,6 +461,7 @@ def xt_xfns(*, model=None) -> list[FeatureTransfomer]:
     col = f"xt__{model.method}"  # type: ignore[union-attr]
 
     def _xt(states: GameStates) -> Features:
+        states = [require_typed_ids(col, state) for state in states]
         a0 = states[0]
         delta_map = _atomic_xt_delta_map(a0, model)
         out = pd.DataFrame(index=a0.index)
@@ -477,7 +469,7 @@ def xt_xfns(*, model=None) -> list[FeatureTransfomer]:
             # the key parts of _atomic_xt_delta_map (shift() may have upcast these id columns to
             # float on slots a1/a2; boundary rows are filled, never NaN).
             keys = [
-                (canonical_id(g), int(p), int(a))
+                (g, int(p), int(a))
                 for g, p, a in zip(slot["game_id"], slot["period_id"], slot["action_id"], strict=False)
             ]
             out[f"{col}_a{i}"] = pd.Series([delta_map.get(k, np.nan) for k in keys], index=slot.index)

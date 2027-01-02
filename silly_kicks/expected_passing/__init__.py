@@ -6,7 +6,7 @@ house bundled-trained-artifact discipline -- pickle-free JSON + SHA256SUMS, a fe
 chirality probe, fail-closed load -- and inference imports NO sklearn (sklearn is imported
 function-locally inside ``PassCompletionModel.fit`` only).
 
-Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.id_compat`` + numpy ONLY;
+Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.typed_ids`` + numpy ONLY;
 NEVER ``silly_kicks.tracking`` (pinned by ``tests/expected_passing/test_import_allowlist.py``).
 
 See NOTICE for full bibliographic citations.

@@ -11,6 +11,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking._provider_inputs import load_provider_frames, synthesize_actions
 
 _HOME = "home_team"  # skillcorner slim team_id space is {"home_team", "away_team"}
@@ -107,7 +108,7 @@ def _carrier_match(game_id: str, *, correct: bool):
             "end_y": [34.0],
         }
     )
-    return actions, frames, 1
+    return to_typed_ids(actions), to_typed_ids(frames), "1"
 
 
 def _carrier_frame_rows(game_id: str, frame_id: int, time_seconds: float, layout: list[tuple]) -> list[dict]:
@@ -192,7 +193,7 @@ def _carrier_match_unreachable_actor(game_id: str):
             _carrier_action_row(game_id, 2, 0.04, actor=10),
         ]
     )
-    return actions, frames, 1
+    return to_typed_ids(actions), to_typed_ids(frames), "1"
 
 
 def _carrier_match_link_failure(game_id: str):
@@ -219,7 +220,7 @@ def _carrier_match_link_failure(game_id: str):
             _carrier_action_row(game_id, 2, 999.0, actor=10),  # no frame near t=999 -> unlinked
         ]
     )
-    return actions, frames, 1
+    return to_typed_ids(actions), to_typed_ids(frames), "1"
 
 
 @pytest.fixture
@@ -299,7 +300,7 @@ def _stage2_match(game_id: str, n_actions: int = 24):
             "period_id": [1] * n,
             "time_seconds": times,
             "team_id": teams,
-            "player_id": list(range(100, 100 + n)),
+            "player_id": [str(100 + i) for i in range(n)],
             "type_id": type_ids,
             "result_id": result_ids,
             "bodypart_id": [foot] * n,

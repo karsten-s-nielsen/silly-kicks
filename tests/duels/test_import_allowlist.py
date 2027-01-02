@@ -1,7 +1,7 @@
 """duels is EVENT-ONLY: never imports silly_kicks.tracking; nothing imports duels.
 
 AST module-level check (mirrors tests/territory/test_import_allowlist.py). Allowed silly-kicks deps:
-silly_kicks.spadl (config), silly_kicks.id_compat. Each detector carries a planted-violation meta-test.
+silly_kicks.spadl (config), silly_kicks.typed_ids. Each detector carries a planted-violation meta-test.
 """
 
 from __future__ import annotations
@@ -66,5 +66,5 @@ def test_banned_detector_fires_on_planted_violation(tmp_path):
     planted = tmp_path / "_p.py"
     planted.write_text("from silly_kicks.tracking import add_das\n", encoding="utf-8")
     assert any(_is_banned(m) for m in _imported_modules(planted))
-    planted.write_text("from silly_kicks.id_compat import canonical_id\n", encoding="utf-8")
+    planted.write_text("from silly_kicks.typed_ids import canonical_id\n", encoding="utf-8")
     assert not any(_is_banned(m) for m in _imported_modules(planted))

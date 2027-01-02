@@ -67,6 +67,7 @@ class TestStructuralPassCore:
 
 
 from silly_kicks.tracking._structural_pass import compute_structural_pass_metrics  # noqa: E402
+from silly_kicks.typed_ids import to_typed_ids  # noqa: E402
 from tests.tracking.test_defensive_line import _make_frame_rows  # noqa: E402
 
 
@@ -342,7 +343,7 @@ class TestXfns:
         from silly_kicks.tracking.features import structural_pass_xfns
         from silly_kicks.vaep.feature_framework import gamestates
 
-        states = gamestates(_actions(), nb_prev_actions=3)
+        states = gamestates(to_typed_ids(_actions()), nb_prev_actions=3)
         assert states[1]["action_id"].duplicated().any()  # precondition: dup exists
         transformer = structural_pass_xfns()[0]
         cols = transformer(states, self._frame())  # must not raise

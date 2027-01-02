@@ -17,7 +17,7 @@ from silly_kicks.tracking._xshot_occurrence import IntegrityError
 from silly_kicks.xg import XG_COLUMNS, XG_FEATURES, XGModel, add_xg, out_of_fold_xg, xg_features
 
 _SHOT = {
-    "game_id": 1,
+    "game_id": "1",
     "period_id": 1,
     "time_seconds": 100.0,
     "team_id": "A",
@@ -52,7 +52,7 @@ def made_frame(*players: tuple, provider="sportec", way="ltr", time=100.0) -> pd
         f["x"], f["y"] = 105.0 - f["x"], 68.0 - f["y"]
     to_the_right = {"ltr": "A", "rtl": "B"}[way]
     f["team_attacking_direction"] = [t and ("ltr" if t == to_the_right else "rtl") for t in f["team_id"]]
-    f = f.assign(is_ball=f["team_id"].isna(), game_id=1, period_id=1, frame_id=7, time_seconds=time, frame_rate=25.0)
+    f = f.assign(is_ball=f["team_id"].isna(), game_id="1", period_id=1, frame_id=7, time_seconds=time, frame_rate=25.0)
     return f.assign(speed=0.0, vx=0.0, vy=0.0, z=0.0, source_provider=provider)
 
 
@@ -95,7 +95,7 @@ def test_the_place_gives_the_distance_the_angle_and_the_kind_of_the_shot():
         ({"time_seconds": 89.9}, 0),
         ({"team_id": "B"}, 0),
         ({"period_id": 2}, 0),
-        ({"game_id": 2}, 0),
+        ({"game_id": "2"}, 0),
         ({"type_id": "throw_in"}, 0),
     ],
 )
@@ -160,11 +160,16 @@ def test_a_shot_reads_the_players_of_its_own_game():
     """The two games have the same period, time and frame id. The rows of a fit take an index that repeats too."""
     from silly_kicks.xg import prepare_xg_training_data
 
-    frames = pd.concat([made_frame(KEEPER), made_frame((95.0, 34.0, True, True)).assign(game_id=2)], ignore_index=True)
-    actions = made_actions({}, {"type_id": "pass"}, {"game_id": 2, "result_id": "success"})
+    frames = pd.concat(
+        [made_frame(KEEPER), made_frame((95.0, 34.0, True, True)).assign(game_id="2")], ignore_index=True
+    )
+    actions = made_actions({}, {"type_id": "pass"}, {"game_id": "2", "result_id": "success"})
     assert xg_features(actions, frames)["keeper_line_distance"].tolist() == [1.0, 10.0]
     rows = prepare_xg_training_data(actions.set_axis([0, 1, 0]), frames)
-    assert rows[["keeper_line_distance", "game_id", "goal"]].to_numpy().tolist() == [[1.0, 1, False], [10.0, 2, True]]
+    assert rows[["keeper_line_distance", "game_id", "goal"]].to_numpy().tolist() == [
+        [1.0, "1", False],
+        [10.0, "2", True],
+    ]
     none = prepare_xg_training_data(actions[actions["type_id"] == spadlconfig.actiontype_id["pass"]], frames)
     assert len(none) == 0  # a match with no shot changes nothing in the rows of a fit
     pd.testing.assert_frame_equal(pd.concat([rows, none], ignore_index=True), rows)
@@ -283,14 +288,16 @@ def test_an_out_of_fold_value_does_not_read_the_goals_of_its_own_match():
     """Match 0 has only goals, and its shots look like those of the other matches."""
     rng = np.random.default_rng(0)
     f = pd.DataFrame({name: rng.uniform(0, 1, 600) for name in XG_FEATURES["place"]}).assign(is_penalty=False)
-    games = np.repeat(range(6), 100)
-    goals = np.where(games == 0, True, rng.uniform(size=600) < 0.1)
+    games = np.repeat(list("012345"), 100)
+    goals = np.where(games == "0", True, rng.uniform(size=600) < 0.1)
     f.loc[7, "distance"] = np.nan
     values = out_of_fold_xg(f, goals, games, variant="place")
     assert np.flatnonzero(np.isnan(values)).tolist() == [7]
-    assert np.nanmean(values[games == 0]) < 0.2 < np.nanmean(values[games != 0])
+    assert np.nanmean(values[games == "0"]) < 0.2 < np.nanmean(values[games != "0"])
     with pytest.raises(ValueError, match="2 matches"):
-        out_of_fold_xg(f[games == 0], goals[games == 0], games[games == 0], variant="place")
+        out_of_fold_xg(f[games == "0"], goals[games == "0"], games[games == "0"], variant="place")
+    with pytest.raises(TypeError, match="game_ids is not text"):
+        out_of_fold_xg(f, goals, games.astype("int64"), variant="place")
 
 
 @pytest.mark.parametrize("dtype", ["float64", "Float64"])
