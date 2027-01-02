@@ -141,7 +141,7 @@ def circular_reliability(values_deg: npt.ArrayLike, groups: npt.ArrayLike) -> tu
     # group the phasor sums by unique group label (numpy only -- kernels forbid pandas)
     _uniq, inverse, n_g = np.unique(g, return_inverse=True, return_counts=True)
     k = int(_uniq.size)
-    if k < 2 or n <= k or rbar_total >= 1.0:
+    if k < 2 or n <= k or 1.0 - rbar_total < 1e-12:  # equal angles can end a rounding step below 1
         return float("nan"), rbar_total
     sc = np.zeros(k, dtype=np.float64)
     ss = np.zeros(k, dtype=np.float64)

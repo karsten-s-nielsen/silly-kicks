@@ -28,6 +28,7 @@ from silly_kicks.coordination._columns import (
     COORDINATION_PAIR_COLUMNS,
     COORDINATION_PAIR_KEYS,
     COORDINATION_PAIR_PHASE_COLUMNS,
+    COORDINATION_PAIR_PHASE_KEYS,
     COORDINATION_RSI_COLUMNS,
     COORDINATION_SPECTRAL_COLUMNS,
     COORDINATION_TEAM_SYNC_COLUMNS,
@@ -2478,8 +2479,6 @@ def score_coordination_signals(
         spectral, rep_sp = compute_spectral(signals)
         cluster_team, cluster_player, team_sync, rep_cl = compute_cluster_phase(signals)
         rsi, rep_rsi = compute_relative_stretch(signals)
-    from silly_kicks.coordination._columns import COORDINATION_PAIR_KEYS, COORDINATION_PAIR_PHASE_KEYS
-
     pair = _combine_on_keys([rp_pair, xc_pair, vc_pair, coh_pair], COORDINATION_PAIR_KEYS, COORDINATION_PAIR_COLUMNS)
     pair_phase = _combine_on_keys([rp_phase, vc_phase], COORDINATION_PAIR_PHASE_KEYS, COORDINATION_PAIR_PHASE_COLUMNS)
     accums: list[_Accum] = []

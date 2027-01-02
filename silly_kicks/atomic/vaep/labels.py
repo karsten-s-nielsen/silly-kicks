@@ -5,8 +5,8 @@ from __future__ import annotations
 import pandas as pd
 
 import silly_kicks.atomic.spadl.config as atomicspadl
-from silly_kicks.id_compat import ids_differ, ids_equal
-from silly_kicks.vaep.labels import _concedes_xg, _scores_xg
+from silly_kicks.typed_ids import require_typed_ids
+from silly_kicks.vaep.labels import _in_the_next_rows
 
 
 def _xg_on_the_goal(actions: pd.DataFrame, xg_column: str, end: pd.Series) -> pd.DataFrame:
@@ -48,23 +48,12 @@ def scores(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = 
         # y_scores["scores"] is bool: True iff the team in possession scores
         # within the next 10 atomic actions.
     """
+    actions = require_typed_ids("scores", actions)
     goal = actions["type_id"] == atomicspadl.actiontype_id["goal"]
     owngoal = actions["type_id"] == atomicspadl.actiontype_id["owngoal"]
     if xg_column is not None:
         actions = _xg_on_the_goal(actions, xg_column, goal | owngoal)
-        return _scores_xg(actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
-    team_id = actions["team_id"]
-
-    result = goal.copy()
-    for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        result = result | (shifted_goal & same_team) | (shifted_owngoal & other_team)
-
-    return pd.DataFrame({"scores": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
+    return _in_the_next_rows("scores", actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
 
 
 def concedes(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = None) -> pd.DataFrame:
@@ -99,23 +88,12 @@ def concedes(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None 
         # y_concedes["concedes"] is bool: True iff the team in possession
         # concedes within the next 10 atomic actions.
     """
+    actions = require_typed_ids("concedes", actions)
     goal = actions["type_id"] == atomicspadl.actiontype_id["goal"]
     owngoal = actions["type_id"] == atomicspadl.actiontype_id["owngoal"]
     if xg_column is not None:
         actions = _xg_on_the_goal(actions, xg_column, goal | owngoal)
-        return _concedes_xg(actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
-    team_id = actions["team_id"]
-
-    result = owngoal.copy()
-    for i in range(1, nr_actions):
-        shifted_goal = goal.shift(-i, fill_value=False)
-        shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_team = team_id.shift(-i)
-        same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
-        other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
-        result = result | (shifted_goal & other_team) | (shifted_owngoal & same_team)
-
-    return pd.DataFrame({"concedes": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
+    return _in_the_next_rows("concedes", actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
 
 
 def goal_from_shot(actions: pd.DataFrame) -> pd.DataFrame:

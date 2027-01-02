@@ -28,7 +28,7 @@ def _acts(team):
 
 
 def test_weighting_matches_formula():
-    a = _acts([1, 1, 1])
+    a = _acts(["1", "1", "1"])
     pss = pd.Series([0.2, 0.5, 0.7])
     pcf = pd.Series([0.1, 0.1, 0.2])
     xs = pd.Series([0.9, 0.4, 0.8])
@@ -41,7 +41,7 @@ def test_weighting_matches_formula():
 def test_prev_state_uses_xs_of_previous_action():
     # team switch at index 2 -> the delta for row 2 draws on the PREVIOUS action's ADJUSTED prob
     # (xSuccess[1]), never xSuccess[2]; pins per-action element-wise weighting before formula.value.
-    a = _acts([1, 1, 2, 2])
+    a = _acts(["1", "1", "2", "2"])
     pss = pd.Series([0.3, 0.6, 0.2, 0.5])
     pcf = pd.Series([0.1, 0.2, 0.1, 0.3])
     xs = pd.Series([0.5, 0.9, 0.5, 0.7])

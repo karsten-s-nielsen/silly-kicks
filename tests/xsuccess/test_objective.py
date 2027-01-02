@@ -17,7 +17,7 @@ def _fold():
     a = _corpus(300)
     X = xsuccess_features(a)
     y = (a["result_id"].to_numpy() == cfg.result_id["success"]).astype(int)
-    g = np.arange(len(a)) % 6  # 6 pseudo-matches
+    g = (np.arange(len(a)) % 6).astype(str).astype(object)  # 6 pseudo-matches
     return {"synthetic": [(X, y, g)]}
 
 

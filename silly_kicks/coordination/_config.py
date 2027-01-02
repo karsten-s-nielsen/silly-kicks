@@ -78,8 +78,6 @@ class CoordinationParams:
     >>> p = CoordinationParams()
     >>> p.xcorr_max_lag_s, p.n_phases, p.min_players
     (15.0, 3, 6)
-    >>> p.butterworth_cutoff_hz  # single-sourced from the generated interim base
-    0.4
     """
 
     # Tier A -- primary sources, never tuned
@@ -107,8 +105,7 @@ class CoordinationParams:
     max_detection_gap_s: float = _BASE["max_detection_gap_s"]  # type: ignore[assignment]
     min_observed_fraction: Mapping[str, float] = field(default_factory=lambda: _base_map("min_observed_fraction"))
     # The lower bar of one metric of one pair or axis, by the name of the construct in D1's derivation.json. It counts
-    # only below the bar of its family. {} gives each metric the bar of its family. The measured error behind each bar:
-    # docs/research/tf58_team_coordination/camera_error.md.
+    # only below the bar of its family. ADR-156 says how to switch the lower bars off and where the measured error is.
     min_observed_fraction_by_construct: Mapping[str, float] = field(
         default_factory=lambda: _base_map("min_observed_fraction_by_construct")
     )
@@ -209,7 +206,6 @@ class CoordinationParams:
     def own_bars(self, family: str, construct: str) -> Mapping[str, float]:
         """The metrics of ``construct`` with a bar below the one of their ``family``, each with its bar.
 
-        >>> from silly_kicks.coordination._config import CoordinationParams
         >>> name = "column=coord_rsi_mean_m|axis=x"
         >>> CoordinationParams(min_observed_fraction_by_construct={name: 0.3}).own_bars("rsi", "axis=x")
         {'coord_rsi_mean_m': 0.3}
@@ -243,16 +239,15 @@ class CoordinationParams:
 
         >>> from silly_kicks.coordination._config import CoordinationParams
         >>> CoordinationParams.for_provider("skillcorner") == CoordinationParams()
-        True
+        False
         """
         return cls().with_override(_provider_params_generated.PROVIDER_COORDINATION_PARAMS.get(provider, {}))
 
     def with_override(self, override: Mapping[str, object]) -> CoordinationParams:
         """These parameters with ``override`` merged KEY-WISE (a map value updates the map, a scalar replaces).
 
-        The ONE merge rule: :meth:`for_provider` applies it to the generated module's override, and the pipeline applies
-        it to the same override read from ``derivation.json`` -- so both give identical params (ADR-111, M-5). The
-        result is the caller's choice of values, so its :meth:`is_default` is False.
+        The ONE merge rule (ADR-111, M-5): :meth:`for_provider` and the pipeline of D1 both use it. The result is the
+        caller's choice of values, so its :meth:`is_default` is False.
 
         Examples
         --------

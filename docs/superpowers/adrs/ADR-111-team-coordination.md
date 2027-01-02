@@ -630,6 +630,15 @@ default, of `INTERIM_BASE` or of the quantile definition does.
 - **The tuning study D2 is gone** (owner ruling 2026-12-31), with tier C and its store. It had changed no parameter, and
   on the results of October it could change none. ADR-113 and ADR-114 are superseded. D3 keeps the rule of ADR-114 in its
   own code: a row that belongs to no team takes no part in the score by team.
+- **The matches of a run** are the list `coordination` in `datasets.lock.json`, and a stage ends only when each of its
+  matches has a result. The staging of `tracking` has already left out each match that the geometry gate refuses. So the
+  declared exclusions of ADR-115 are gone, and ADR-115 is superseded. The three JSON files of a run count its matches by
+  provider.
+- **The memory of a reduce.** The stages `metrics` and `stoppage` store each table of a match apart, and the stage
+  `report` reads them through `StoredTables`. One such reader holds one table at a time, with the sorted categories of
+  ADR-112. The report has one reader for all matches, one for each provider and one for the stoppage tables. The rows of
+  each other stage are joined as one frame, with no categories. The interval of an error draws whole matches again, as
+  decision 5 of ADR-112 has it, with no limit of rows.
 - **Truth.** The camera test reads IDSSE alone. Gradient Sports has estimated positions (ADR-146) and no mark for a dead
   ball, so the stoppage study leaves it out too. Both lists of providers read the library's own answer.
 - **The camera** is one for each provider. It shows as many outfield players as that provider shows in its possessions,

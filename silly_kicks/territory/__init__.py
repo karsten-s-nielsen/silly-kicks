@@ -5,7 +5,7 @@ trimmed convex hull of their own-half defensive-action locations, then value the
 destination lands inside that hull -- threat CONCEDED (completed) vs threat PREVENTED (failed), by an
 INJECTED fitted ``ExpectedThreat`` (silly-kicks ships no xT model; port pattern).
 
-Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.id_compat`` +
+Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.typed_ids`` +
 ``silly_kicks.xthreat`` (the injected model type) + scipy ONLY; NEVER ``silly_kicks.tracking`` (pinned
 by ``tests/territory/test_import_allowlist.py``). Additive -- no VAEP/tracking retrain.
 

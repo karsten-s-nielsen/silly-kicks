@@ -23,6 +23,8 @@ import numpy as np
 import numpy.typing as npt
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut
 
+from silly_kicks.typed_ids import require_typed_ids
+
 _GROUPKFOLD_THRESHOLD = 7  # > this many matches => GroupKFold(5); else leave-one-match-out
 _N_SPLITS = 5
 
@@ -53,6 +55,7 @@ def match_cv_splits(match_ids: npt.NDArray) -> list[tuple[npt.NDArray, npt.NDArr
     >>> len(folds)
     3
     """
+    require_typed_ids("match_cv_splits", match_ids=match_ids)
     n_matches = len(np.unique(match_ids))
     x = np.zeros((len(match_ids), 1))  # GroupKFold ignores X values, only needs shape
     if cv_scheme_for(n_matches) == "groupkfold":

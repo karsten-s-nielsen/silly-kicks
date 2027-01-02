@@ -23,7 +23,7 @@ A construct is one metric with its keys: its level, its two signals and its axis
    - A higher share that fails the test of a match does not close the search, unless each match errs to the same side there. The derivation record names each such share.
    - Fewer than five matches, or one value in half of the rows, is no estimate and ends the search.
 3. **One match decides no bar.** The rule runs again with each match left out. The highest bar counts.
-4. **The table is a field.** `CoordinationParams.min_observed_fraction_by_construct` holds each bar below 1.0. An entry counts only where it is lower than the bar of its family, so a user who lowers a family bar gets it for the whole family, as before. `{}` gives each metric the bar of its family. A name that no judged metric has is refused, because its bar would do nothing.
+4. **The table is a field.** `CoordinationParams.min_observed_fraction_by_construct` holds each bar below 1.0. An entry counts only where it is lower than the bar of its family, so a user who lowers a family bar gets it for the whole family, as before. `{}` as the whole field gives each metric the bar of its family. A name that no judged metric has is refused, because its bar would do nothing.
 5. **A row can hold a part of its values.** The gate opens at the lowest bar of the row. The metrics that need more are missing, and the source column says `partly_scored`.
 6. **The rows of the phases and the surrogate columns keep the bar of the family.** No study has judged them.
 7. **The user sees the error.** The page `docs/research/tf58_team_coordination/camera_error.md` gives the measured error of each construct for each tenth of the share. The derivation record adds a 95% interval from whole matches drawn again. It decides no bar.
@@ -31,7 +31,7 @@ A construct is one metric with its keys: its level, its two signals and its axis
 ## Consequences
 
 - A user of broadcast tracking gets values where all were missing. A reader that takes `scored` alone sees none of the new rows.
-- Setting a family bar to 1.0 does not switch an entry off, because 1.0 is the default. `{}` does.
+- Setting a family bar to 1.0 does not switch an entry off, because 1.0 is the default. `dataclasses.replace` with `{}` does. `with_override` merges a map, so `{}` changes nothing there.
 - The bars rest on seven matches of one league that were seen before. They are exploratory. A new run of D1 writes them again.
 - `rsi_switch_times` now reads the bar too. It gave switches for halves in which the family was withheld.
 

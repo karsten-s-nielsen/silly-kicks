@@ -132,7 +132,7 @@ def results() -> dict[str, dict]:
         "stoppage": {"sportec__1": d.stoppage_match(match, params)},
         "occlusion": {
             "sportec__1__skillcorner": d.occlusion_match(match, 15.0, params).assign(camera="skillcorner"),
-            "sportec__1__gradientsports": None,  # a camera with no width
+            "sportec__1__gradientsports": pd.DataFrame(),  # a camera with no width: so the store gives its `None`
         },
         "numerics": {"sportec__1": d.numerics_match(match, params, 0)},
     }
@@ -175,12 +175,21 @@ def test_the_report_gives_each_file_by_name(ctx, results, monkeypatch):
     assert "## skillcorner: no camera test" in files["camera_error.md"].decode()
 
 
+def test_a_match_counts_only_where_a_unit_gave_rows(tmp_path):
+    empty = dict.fromkeys(["idsse__1__skillcorner", "idsse__1__gradientsports", "idsse__2__skillcorner"])
+    units = empty | {"idsse__2__gradientsports": pd.DataFrame({"match_id": ["2"]})}
+    res = for_each(list(units), key=str, work=units.get, shard_root=tmp_path, token_inputs={"pass": "occlusion"})
+    assert d._population(dict(zip(res.shard_keys, read_shards(res), strict=True))) == {"idsse": 1}
+
+
 def test_a_later_run_with_the_same_numbers_gives_the_same_files(ctx, monkeypatch, tmp_path):
     """``adopt`` compares a run with the committed files (``_rebaseline``). So no file may hold the commit outside
     of the provenance, and none may be made from the files that it replaces."""
-    opened, real = [], io.open
+    opened, real, real_path = [], io.open, Path.open
     for module in (io, builtins):
         monkeypatch.setattr(module, "open", lambda file, *a, **k: (opened.append(str(file)), real(file, *a, **k))[1])
+    # pathlib of Python 3.10 keeps its own reference to io.open
+    monkeypatch.setattr(Path, "open", lambda path, *a, **k: (opened.append(str(path)), real_path(path, *a, **k))[1])
     for run, commit in (("first", "a" * 40), ("later", "b" * 40)):
         prov = {"commit": commit, "dirty": False, "tree_state": "clean"}
         monkeypatch.setattr(d, "git_provenance", lambda prov=prov: prov)

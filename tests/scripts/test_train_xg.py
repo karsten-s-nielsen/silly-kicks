@@ -78,7 +78,7 @@ def test_the_campaign_fits_the_men_and_the_women():
 def test_the_metrics_of_both_variants_are_of_the_same_shots():
     rows, goals = made_shots("players")
     n = range(len(rows))
-    rows = rows.assign(goal=goals, game_id=[i % 7 for i in n], after_set_piece=[float(i % 3 == 0) for i in n])
+    rows = rows.assign(goal=goals, game_id=[str(i % 7) for i in n], after_set_piece=[float(i % 3 == 0) for i in n])
     rows.loc[rows.index[~rows["is_penalty"]][0], "keeper_line_distance"] = float("nan")
     place, players = (trainer.metrics(rows, variant) for variant in ("place", "players"))
     assert place["n_shots"] == players["n_shots"] == int((~rows["is_penalty"]).sum()) - 1

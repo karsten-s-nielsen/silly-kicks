@@ -74,10 +74,10 @@ def test_the_trainer_seams_are_the_library_fields():
 
 
 def test_the_corpus_goal_rate_counts_each_team_once():
-    # The id fix: team 366 spelled two ways is one team, and the opponent's own goal counts (3 goals, 2 matches).
-    from tests.scripts.test_train_win_probability import _two_spelling_pooled
+    # The own goal of the opponent counts (3 goals, 2 matches).
+    from tests.scripts.test_train_win_probability import _pooled_matches
 
-    assert _record("win_probability").corpus_goals_per_match(_two_spelling_pooled()) == 1.5
+    assert _record("win_probability").corpus_goals_per_match(_pooled_matches()) == 1.5
 
 
 _TRAINERS = (

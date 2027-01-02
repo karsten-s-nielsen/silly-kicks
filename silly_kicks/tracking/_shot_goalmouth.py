@@ -769,7 +769,7 @@ def compute_shot_goalmouth(
     ball = frames[is_ball].drop_duplicates(["game_id", "period_id", "frame_id"], keep="first")
     goal_map = resolve_defended_goals(frames)
 
-    shots = actions[is_shot]
+    out, shots = out.reset_index(drop=True), actions.reset_index(drop=True)[is_shot]  # a row by its place
     # The ball window is a TIME window, not a pointer join: slice once per game, and key each window
     # on the shot's ROW (spec 2026-11-08 tracking-batch section 4.9 W9.4). An action_id that two games
     # share then cannot read the other game's ball.
@@ -844,7 +844,7 @@ def compute_shot_goalmouth(
                 on = abs(cy - _GOAL_Y_C) <= _GOAL_HALF_MOUTH + tol and r["crossing_z"] <= _BAR_Z + tol
                 out.loc[ridx, "shot_on_target_derived"] = bool(on)
             # crossing_z NaN -> on-target stays NA (bar unknowable; spec section 7)
-    return out
+    return out.set_axis(actions.index, axis=0)
 
 
 @dataclass(frozen=True)

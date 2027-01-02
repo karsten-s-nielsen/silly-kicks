@@ -5,6 +5,7 @@ a warning."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 from typing import NamedTuple
 
 import numpy as np
@@ -136,6 +137,23 @@ def test_each_game_of_a_table_is_read_at_its_own_rate(name):
         pd.testing.assert_frame_equal(own, reader.read(frames).reset_index(drop=True))
 
 
+@pytest.mark.parametrize("without", [["game_id"], ["game_id", "frame_rate"]], ids=str)
+@pytest.mark.parametrize("name", ["add_corner_gk", "restart_kicks", "subsample_frames", "detect_ball_contacts"])
+def test_the_frames_of_one_game_need_no_game_id(name, without):
+    reader, frames = _READERS[name], _READERS[name].frames()
+    got, want = reader.read(frames.drop(columns=without)), reader.read(frames)
+    assert len(want)
+    pd.testing.assert_frame_equal(got, want[got.columns], rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("read", "column"), [(frame_rates, "period_id"), (_READERS["subsample_frames"].read, "frame_id")]
+)
+def test_a_table_with_no_period_or_no_frame_stops_by_the_name_of_the_column(read, column):
+    with pytest.raises(KeyError, match=column):
+        read(_one_player().drop(columns=["game_id", column]))
+
+
 @pytest.mark.parametrize("name", [*_TWO_GAMES, "subsample_frames", "add_corner_gk", "restart_kicks"])
 def test_a_period_with_two_rates_is_read_at_its_first(name):
     reader, frames = _READERS[name], _READERS[name].frames()
@@ -167,12 +185,23 @@ def _periods_of_each_kind() -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True).sample(frac=1.0, random_state=3)
 
 
+def _rate_by_hand(rows: pd.DataFrame) -> float:
+    """The rate of the rows of one period, with no code of the library."""
+    known = [r for r in rows.get("frame_rate", pd.Series(dtype=float)) if r == r]
+    times = sorted({t for t in rows.get("time_seconds", pd.Series(dtype=float)) if t == t})
+    freeze = "speed_source" in rows and (rows["speed_source"] == SPEED_SOURCE_UNAVAILABLE).all()
+    if known and known[0] > 0:
+        return known[0]
+    return np.nan if freeze or len(times) < 2 else 1.0 / np.median([b - a for a, b in pairwise(times)])
+
+
 @pytest.mark.parametrize("without", [[], ["frame_rate"], ["time_seconds"], ["speed_source"]], ids=str)
 def test_each_row_has_the_rate_of_its_period_alone(without):
     frames = _periods_of_each_kind().drop(columns=without)
     want = pd.Series(np.inf, index=frames.index)
     for _, rows in frames.groupby(["game_id", "period_id"], dropna=False):
-        want[rows.index] = frame_rate(rows)
+        want[rows.index] = _rate_by_hand(rows)
+        np.testing.assert_equal(frame_rate(rows), _rate_by_hand(rows))
     assert not np.isinf(want).any()
     np.testing.assert_array_equal(frame_rates(frames), want)
     assert len(frame_rates(frames.iloc[:0])) == 0
@@ -195,5 +224,8 @@ def test_the_rate_of_a_table_with_no_rate_is_the_step_inside_one_period():
     first, second = np.arange(5) / 10, 0.03 + np.arange(5) / 10  # the two clocks do not meet
     frames = pd.DataFrame({"game_id": 1, "period_id": [1] * 5 + [2] * 5, "time_seconds": np.r_[first, second]})
     assert frame_rate(frames.sample(frac=1.0, random_state=0)) == pytest.approx(10.0)
+    assert frame_rate(frames.iloc[4:]) == pytest.approx(10.0)  # a first period of one frame has no step
+    later = frames.assign(frame_rate=[np.nan] * 5 + [25.0] * 5)
+    assert frame_rate(later) == pytest.approx(10.0)  # the step of the first period goes before a later rate
     assert np.isnan(frame_rate(frames.iloc[:1])) and np.isnan(frame_rate(frames[["game_id", "period_id"]]))
     assert 1.0 / frame_step(np.array([np.nan, 25.0]), first) == 25.0

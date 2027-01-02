@@ -19,8 +19,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values, missing_rows, time_range, warn_left_out, without_open
-from silly_kicks.id_compat import _id_keys, canonical_id, same_id
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._chain import outcome_table
 from ._config import WinProbabilityParams
@@ -51,28 +51,28 @@ class WinProbabilityIntegrityError(RuntimeError):
 
 
 def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
-    """The earliest and the latest absolute minute of each goal per team key (ADR-019 `_id_keys`; ADR-018
-    own-goal-by-result). ``g`` holds the two minutes of each row, read once by the caller (ADR-141)."""
+    """The earliest and the latest absolute minute of each goal per team (ADR-018 own-goal-by-result). ``g`` holds the
+    two minutes of each row, read once by the caller (ADR-141)."""
     out: dict = {t: [] for t in teams}
     is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-138)
     is_og = owngoal_mask(g).to_numpy(dtype=bool)
-    team_col = _id_keys(g["team_id"]).to_numpy()
+    team_col = g["team_id"].to_numpy()
     for i, minute in enumerate(zip(g["_first_minute"], g["_last_minute"], strict=True)):
         t = team_col[i]
         if bool(is_scored[i]):
             out.setdefault(t, []).append(minute)
         elif bool(is_og[i]):
-            opp = [x for x in teams if not same_id(x, t)]
+            opp = [x for x in teams if x != t]
             if len(opp) == 1:
                 out.setdefault(opp[0], []).append(minute)
     return out
 
 
 def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
-    """The earliest and the latest absolute minute of each red card per team key, as in :func:`_team_goal_minutes`."""
+    """The earliest and the latest absolute minute of each red card per team, as in :func:`_team_goal_minutes`."""
     out: dict = {t: [] for t in teams}
     reds = ((g["type_id"] == _FOUL) & (g["result_id"] == _RED)).to_numpy()
-    team_col = _id_keys(g["team_id"]).to_numpy()
+    team_col = g["team_id"].to_numpy()
     for i, minute in enumerate(zip(g["_first_minute"], g["_last_minute"], strict=True)):
         if bool(reds[i]):
             out.setdefault(team_col[i], []).append(minute)
@@ -80,12 +80,13 @@ def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
 
 
 def _build_interval_training(actions, games, strength_column, params):
-    """Per-(match, minute-interval, team) rows: X (n,5), y (n,), groups (canonical game ids for OOF, ADR-019).
+    """Per-(match, minute-interval, team) rows: X (n,5), y (n,), groups (the game ids for OOF).
 
     A score, a man advantage or a label that hangs on an action with no time is NaN, and the fit leaves that row out. A
     match whose last action has no time gives no row: its end is not known."""
     from ._state import _home_team_map
 
+    actions, games = require_typed_ids("WinProbabilityModel.fit", actions, games)
     home_map = _home_team_map(actions, games)
     rows_x: list[list[float]] = []
     rows_y: list[float] = []
@@ -98,11 +99,10 @@ def _build_interval_training(actions, games, strength_column, params):
     actions = actions.assign(
         _period_value=period, _last=last, _first_minute=offset + first / 60.0, _last_minute=offset + last / 60.0
     )
-    for game_key, g_all in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
-        game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
+    for game_id, g_all in actions.groupby("game_id", sort=False):
         g = g_all[in_match_mask(g_all)]  # a shoot-out row is no part of the match (its goals, its clock)
         home_id = home_map.get(game_id)
-        teams = list(pd.unique(_id_keys(g["team_id"]).dropna()))
+        teams = list(pd.unique(g["team_id"].dropna()))
         if len(teams) != 2:
             no_end += int(bool(len(g_all)) and bool(missing_rows(g_all, "period_id").all()))  # no row has a period
             continue
@@ -117,7 +117,7 @@ def _build_interval_training(actions, games, strength_column, params):
         strength = {t: 0.0 for t in teams}
         if strength_column is not None and strength_column in g.columns:
             for t in teams:
-                vals = g.loc[(_id_keys(g["team_id"]) == t).to_numpy(), strength_column].dropna()
+                vals = g.loc[g["team_id"] == t, strength_column].dropna()
                 strength[t] = float(vals.iloc[0]) if len(vals) else 0.0
         step = params.interval_minutes
         n_int = int(np.ceil(final_min / step))
@@ -127,7 +127,7 @@ def _build_interval_training(actions, games, strength_column, params):
                 any(a < m0 <= b for marks in minutes.values() for a, b in marks) for minutes in (goal_min, red_min)
             )
             for t in teams:
-                opp = next(x for x in teams if not same_id(x, t))
+                opp = next(x for x in teams if x != t)
                 own_before = sum(1 for _, b in goal_min.get(t, []) if b < m0)
                 opp_before = sum(1 for _, b in goal_min.get(opp, []) if b < m0)
                 own_red = sum(1 for _, b in red_min.get(t, []) if b < m0)
@@ -139,7 +139,7 @@ def _build_interval_training(actions, games, strength_column, params):
                         np.nan if open_score else own_before - opp_before,
                         final_min - m0,
                         strength[t],
-                        1.0 if (home_id is not None and same_id(t, home_id)) else 0.0,
+                        float(t == home_id),
                         np.nan if open_men else opp_red - own_red,
                     ]
                 )

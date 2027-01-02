@@ -32,6 +32,7 @@ from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.calibration import stage1_config, stage2_config
 from silly_kicks.calibration._carrier_objective import CarrierAccuracyObjective
 from silly_kicks.calibration._vaep_brier_objective import AugmentedVaepBrierObjective
+from silly_kicks.typed_ids import to_typed_ids
 
 _XT_COLS = ["game_id", "start_x", "start_y", "end_x", "end_y", "type_id", "result_id"]
 
@@ -316,7 +317,8 @@ def _load_xt_corpus_databricks() -> pd.DataFrame:
     try:
         cur = conn.cursor()
         cols = ", ".join(_XT_COLS)
-        return databricks_loader._query_param(cur, f"SELECT {cols} FROM soccer_analytics.bronze.spadl_actions")  # noqa: S608
+        sql = f"SELECT {cols} FROM soccer_analytics.bronze.spadl_actions"  # noqa: S608
+        return to_typed_ids(databricks_loader._query_param(cur, sql))
     finally:
         conn.close()
 

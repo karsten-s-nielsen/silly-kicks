@@ -20,6 +20,7 @@ import dataclasses
 import importlib
 import inspect
 import pathlib
+import sys
 import textwrap
 
 import pandas as pd
@@ -31,7 +32,7 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 47
+STILL_RED_CEILING = 28
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
 NOT_YET_CEILING = 139
@@ -81,7 +82,7 @@ def by_contract(key: str, variant: str, outcome: str) -> str | None:
     own = key == "silly_kicks.bridge.on_pitch_view"
     if own and variant == "txt" and outcome.startswith("R:ValueError@bridge.py:") and _raised_in(key, outcome):
         return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
-    if P.is_strict(key) and variant in REFUSED and outcome.startswith("R:TypeError@typed_ids.py:"):
+    if P.refuses(key) and variant in REFUSED and outcome.startswith("R:TypeError@typed_ids.py:"):
         return "a strict package refuses each form but text (ADR-155)"
     if variant == "txt" and outcome == "D" and key in TXT_BY_DESIGN:
         return TXT_BY_DESIGN[key]
@@ -94,7 +95,7 @@ def case_violations(key: str, cases: dict[str, str], still_red: dict[tuple[str, 
     listed = {v for k, v in still_red if k == key}
     out = [f"rule 2: a new red case {key} / {v}: {cases[v]}" for v in sorted(red - listed)]
     out += [f"rule 3: {key} / {v} is equal now: remove it from still_red.txt" for v in sorted(listed - red)]
-    taken = [v for v in REFUSED if P.is_strict(key) and cases.get(v) == "="]
+    taken = [v for v in REFUSED if P.refuses(key) and cases.get(v) == "="]
     return out + [f"rule 5: {key} / {v} is equal, and a strict package must refuse it" for v in taken]
 
 
@@ -353,7 +354,7 @@ def test_rule_3_catches_a_stale_entry_a_stale_name_and_a_raised_ceiling() -> Non
     ]
 
 
-STRICT = [e.key for e in RUNS if P.is_strict(e.key)]
+STRICT = [e.key for e in RUNS if P.refuses(e.key) and e.key.removeprefix("silly_kicks.") not in P.IDS_ALONE]
 
 
 def _refuses_nothing(_where, *tables, **_ids):
@@ -364,8 +365,9 @@ def _refuses_nothing(_where, *tables, **_ids):
 @pytest.mark.parametrize("key", STRICT)
 def test_the_gate_sees_a_strict_function_that_lost_its_check(key: str, monkeypatch: pytest.MonkeyPatch) -> None:
     refused = {v for v, o in V.run_entry(BY_KEY[key], only=REFUSED).cases.items() if by_contract(key, v, o)}
-    for module in {e.module for e in POPULATION.entries if P.is_strict(e.key)}:  # one can call another with a check
-        monkeypatch.setattr(importlib.import_module(module), "require_typed_ids", _refuses_nothing, raising=False)
+    for name, module in [*sys.modules.items()]:  # one function can call another with a check, also a private one
+        if name.startswith("silly_kicks.") and hasattr(module, "require_typed_ids"):
+            monkeypatch.setattr(module, "require_typed_ids", _refuses_nothing)
     cases = V.run_entry(BY_KEY[key], only=REFUSED).cases
     assert refused == set(cases) and len(case_violations(key, cases, {})) == len(refused) > 0, cases
 

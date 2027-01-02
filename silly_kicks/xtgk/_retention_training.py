@@ -8,6 +8,7 @@ import pandas as pd
 from silly_kicks._missing import float_values
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xtgk._resolved_geometry import apply_resolved_gk_geometry
 from silly_kicks.xtgk._retention_features import extract_retention_features
 from silly_kicks.xtgk._retention_labels import retains
@@ -34,6 +35,7 @@ def gk_retention_cohort(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataF
         resolve_restart_geometry,
     )
 
+    actions, frames = require_typed_ids("gk_retention_cohort", actions, frames)
     links = link_actions_to_frames(actions, frames)[0]  # once, for the pressure, the domain and the geometry
     pressure = add_pressure_on_actor(actions, frames, links=links, methods=("bekkers_pi",))
     domain = gk_distribution_mask(actions, frames, resolve_gk="robust")
@@ -71,6 +73,7 @@ def prepare_gk_retention_training_data(
 
         X, y, groups = prepare_gk_retention_training_data(gk_retention_cohort(actions, frames))
     """
+    actions = require_typed_ids("prepare_gk_retention_training_data", actions)
     mask = actions["type_id"].to_numpy() == spadlconfig.actiontype_id["goalkick"]
     if "is_gk_distribution" in actions.columns:
         mask = mask | actions["is_gk_distribution"].fillna(False).to_numpy(dtype=bool)

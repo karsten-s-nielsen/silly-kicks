@@ -315,7 +315,7 @@ def _synthetic_bundle_win_probability(committed_dir: Path) -> dict:
     import silly_kicks.spadl.config as spadlconfig
 
     n = 12
-    team = np.where(np.arange(n) % 2 == 0, 1, 2)  # two teams, alternating
+    team = np.where(np.arange(n) % 2 == 0, "1", "2").astype(object)  # two teams, alternating
     typ = np.full(n, spadlconfig.actiontype_id["pass"])
     typ[4] = spadlconfig.actiontype_id["shot"]  # one scored shot by team 1 -> 1-0
     actions = pd.DataFrame(
@@ -327,11 +327,11 @@ def _synthetic_bundle_win_probability(committed_dir: Path) -> dict:
             "time_seconds": np.linspace(0.0, 2700.0, n),
             "type_id": typ,
             "result_id": np.full(n, spadlconfig.result_id["success"]),
-            "player_id": np.arange(n),
+            "player_id": [str(i) for i in range(n)],
             "xg": np.full(n, np.nan),
         }
     )
-    games = pd.DataFrame({"game_id": ["g1"], "home_team_id": [1]})
+    games = pd.DataFrame({"game_id": ["g1"], "home_team_id": ["1"]})
     return {"actions": actions, "games": games}
 
 

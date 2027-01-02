@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
+
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 _DRIVERS = ("train_pass_completion", "validate_territory_counterfactual")
 #: The legacy CLI entry each driver guards. train_pass_completion is an ADR-128 pipeline (its guard is
@@ -517,7 +519,7 @@ def _synthetic_match(game_id: int):
 
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def _toy_xt(value: float = 0.1):

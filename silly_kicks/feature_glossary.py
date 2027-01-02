@@ -2980,8 +2980,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
             "(min_observed_fraction of the family, or a lower one in min_observed_fraction_by_construct), and "
             "partly_scored where some of its metrics need more. docs/research/tf58_team_coordination/camera_error.md "
             "gives the measured error by share; 1.0 on a fully observed provider; NaN where no gate applies (the "
-            "possession "
-            "spectral row) or no side was on the pitch."
+            "possession spectral row) or no side was on the pitch."
         ),
         unit="ratio",
         emitting_module=_M_COORDINATION,

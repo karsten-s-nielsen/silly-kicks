@@ -8,6 +8,7 @@ import pytest
 
 import silly_kicks.spadl.config as spadl
 import silly_kicks.vaep.labels as lab
+from silly_kicks.typed_ids import to_typed_ids
 from tests.invariants._no_time import actions as actions_of
 
 
@@ -32,15 +33,15 @@ def _make_actions(
 
     df = pd.DataFrame(
         {
-            "game_id": [1] * n,
+            "game_id": ["1"] * n,
             "period_id": period_ids if period_ids else [1] * n,
             "action_id": list(range(n)),
             "type_id": [spadl.actiontype_id.get(t, 0) for t in types],
             "type_name": types,
             "result_id": [spadl.result_id.get(r, 0) for r in results],
             "result_name": results,
-            "team_id": [1 if i % 2 == 0 else 2 for i in range(n)],
-            "player_id": list(range(n)),
+            "team_id": ["1" if i % 2 == 0 else "2" for i in range(n)],
+            "player_id": [str(i) for i in range(n)],
             "start_x": [50.0] * n,
             "start_y": [34.0] * n,
             "end_x": [60.0] * n,
@@ -131,7 +132,7 @@ class TestWindowTime:
             time_seconds=[0.0, 5.0, 10.0, 15.0],
         )
         # All same team for simplicity
-        actions["team_id"] = 1
+        actions["team_id"] = "1"
         scores = lab.scores(actions, window="time", window_seconds=5.0)
         assert not scores["scores"].iloc[0]  # t=0, 10-0=10 >= 5
         assert not scores["scores"].iloc[1]  # t=5, 10-5=5.0, NOT < 5.0
@@ -146,7 +147,7 @@ class TestWindowTime:
             time_seconds=[80.0, 89.0, 1.0, 5.0],
             period_ids=[1, 1, 2, 2],
         )
-        actions["team_id"] = 1
+        actions["team_id"] = "1"
         scores = lab.scores(actions, window="time", window_seconds=15.0)
         assert not scores["scores"].iloc[0]  # period 1, no goal in period 1
         assert not scores["scores"].iloc[1]  # period 1
@@ -182,7 +183,7 @@ class TestXgWithNonActionWindows:
 
     def test_scores_time_xg(self) -> None:
         actions = _make_actions(4, goal_at=2, time_seconds=[0.0, 5.0, 10.0, 15.0])
-        actions["team_id"] = 1
+        actions["team_id"] = "1"
         actions["xg"] = [0.0, 0.0, 0.7, 0.0]
         result = lab.scores(actions, window="time", window_seconds=15.0, xg_column="xg")
         assert result["scores"].iloc[1] == pytest.approx(0.7)  # within window
@@ -309,7 +310,7 @@ def test_a_goal_with_no_time_is_in_the_window_that_holds_its_whole_range(fn, wan
 
 def test_a_label_with_xg_compares_the_two_largest() -> None:
     """The largest xG of the goals that are in the window for certain, and of those that can be in it."""
-    table = actions_of("1 pass 0", "1 shot 5 xg=0.1", "1 shot ? xg=0.5", "1 pass 30")
+    table = to_typed_ids(actions_of("1 pass 0", "1 shot 5 xg=0.1", "1 shot ? xg=0.5", "1 pass 30"))
     small = table.assign(xg=[np.nan, 0.1, 0.05, np.nan])
     for given, label in ((table, np.nan), (small, 0.1)):
         got = lab.scores(given, window="time", window_seconds=10.0, xg_column="xg")["scores"]

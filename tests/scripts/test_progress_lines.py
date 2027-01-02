@@ -163,7 +163,7 @@ def _xsuccess_pooled(n: int = 400, seed: int = 0) -> pd.DataFrame:
     y = rng.uniform(size=n) < 1.0 / (1.0 + np.exp(-(3.0 - 0.04 * (105.0 - x))))
     return pd.DataFrame(
         {
-            "game_id": np.repeat(np.arange(8), n // 8),
+            "game_id": np.repeat([f"g{i}" for i in range(8)], n // 8).astype(object),
             "type_id": cfg.actiontype_id["pass"],
             "bodypart_id": cfg.bodypart_id["foot"],
             "start_x": x,

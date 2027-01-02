@@ -85,7 +85,7 @@ def feature_column_names(fs: list[FeatureTransfomer], nb_prev_actions: int = 3) 
     return _feature_column_names(fs, nb_prev_actions, columns=spadlcolumns)
 
 
-def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameStates:
+def play_left_to_right(gamestates: GameStates, home_team_id: str) -> GameStates:
     """Mirror away-team gamestate rows from absolute-frame to SPADL LTR convention.
 
     Public boundary helper for callers who have absolute-frame-home-right
@@ -108,14 +108,8 @@ def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameS
     ----------
     gamestates : GameStates
         Gamestates in absolute-frame-home-right convention.
-    home_team_id : int | str
-        ID of the home team. Determines which rows are away rows that need
-        mirroring. Must be comparable to the ``a0["team_id"]`` id domain:
-        ``team_id`` dtype is provider-dependent (``int64`` for StatsBomb /
-        Opta / Wyscout, object-string for the kloppy-family and Sportec,
-        nullable ``Int64`` for Gradient Sports). Comparison is dtype-safe
-        (ADR-019), so a value-equal scalar of either dtype resolves
-        identically -- but the VALUE must identify the home team.
+    home_team_id : str
+        ID of the home team, as text. The rows of each other team are mirrored.
 
     Returns
     -------
@@ -133,7 +127,7 @@ def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameS
 
         from silly_kicks.vaep.features import play_left_to_right
 
-        ltr_states = play_left_to_right(absolute_frame_states, home_team_id=100)
+        ltr_states = play_left_to_right(absolute_frame_states, home_team_id="100")
         # Every away-team gamestate now has flipped (start_x, start_y) / (end_x, end_y).
     """
     return _play_left_to_right(gamestates, home_team_id, kinds=SPADL_REFLECTION_KINDS)

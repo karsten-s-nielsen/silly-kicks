@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 
 from . import _model as xmodel
 from ._features import FEATURE_NAMES, xsuccess_features
@@ -69,11 +70,12 @@ def _search_space(trial) -> dict:
     }
 
 
-def _training_rows(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
-    """The rows of one match that a fit reads (pure, no end place), with ``match_id`` as text in ``game_id``."""
+def _training_rows(actions: pd.DataFrame, match_id: str) -> pd.DataFrame:
+    """The rows of one match that a fit reads (pure, no end place), with ``match_id`` in ``game_id``."""
     columns = ["period_id", "type_id", "result_id", "bodypart_id", "start_x", "start_y", "time_seconds"]
     rows = xmodel._on_ball_rows(actions)[columns].copy()
-    rows.insert(0, "game_id", str(match_id))
+    require_typed_ids("training_rows", match_id=match_id)
+    rows.insert(0, "game_id", match_id)
     return rows.reset_index(drop=True)
 
 
@@ -82,16 +84,18 @@ def _labels(pooled: pd.DataFrame) -> np.ndarray:
 
 
 def _study_arrays(pooled: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """``(X, y, groups)`` of the HPO study over every pooled row (groups are the match ids as strings)."""
-    return xsuccess_features(pooled), _labels(pooled), pooled["game_id"].to_numpy().astype(str)
+    """``(X, y, groups)`` of the HPO study over every pooled row (groups are the match ids)."""
+    pooled = require_typed_ids("study_arrays", pooled)
+    return xsuccess_features(pooled), _labels(pooled), pooled["game_id"].fillna("nan").to_numpy()
 
 
 def _match_folds(pooled: pd.DataFrame) -> tuple[np.ndarray, list]:
     """The labels and the GroupKFold-by-match folds over ALL pooled rows (none for fewer than 2 matches)."""
     from sklearn.model_selection import GroupKFold
 
+    pooled = require_typed_ids("match_folds", pooled)
     y = _labels(pooled)
-    groups = pooled["game_id"].to_numpy().astype(str)
+    groups = pooled["game_id"].fillna("nan").to_numpy()  # the rows with no match are one group
     n_splits = min(5, len(np.unique(groups)))
     return y, (list(GroupKFold(n_splits=n_splits).split(pooled, y, groups)) if n_splits >= 2 else [])
 
@@ -289,7 +293,7 @@ class XSuccessTraining:
     model_class: Callable[[], type]
     feature_names: tuple[str, ...]
     features: Callable[[pd.DataFrame], np.ndarray]
-    training_rows: Callable[[pd.DataFrame, object], pd.DataFrame]
+    training_rows: Callable[[pd.DataFrame, str], pd.DataFrame]
     # the HPO study
     study_arrays: Callable[[pd.DataFrame], tuple[np.ndarray, np.ndarray, np.ndarray]]
     search_space: Callable[..., dict]

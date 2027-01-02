@@ -65,9 +65,9 @@ if TYPE_CHECKING:  # duck-typed at runtime (ADR-022) -- no runtime edge on eithe
     from ._config import CounterfactualParams
     from ._hull import Hull
 
-    #: One pre-built defender group: raw player id, raw game id (NA under a window), canonical team id
-    #: (a non-NA canonical STRING -- the defender is filtered to a real team upstream), the (possibly
-    #: ``None``) trimmed hull, the (N, 2) own-half defensive-action coords, and the canonical game ids
+    #: One pre-built defender group: player id, game id (NA under a window), team id (never missing: the
+    #: defender is filtered to a real team upstream), the (possibly
+    #: ``None``) trimmed hull, the (N, 2) own-half defensive-action coords, and the game ids
     #: the defender appears in (for opponent-pass lookup). The hull is built by the caller (which owns
     #: ``TerritoryParams.trim_fraction``); this function values the passes.
     DefenderGroup = tuple[object, object, str, "Hull | None", np.ndarray, list]
@@ -106,7 +106,7 @@ def counterfactual_rows(
     Parameters
     ----------
     defs_grouped : iterable of ``DefenderGroup``
-        Pre-built per-defender groups ``(player_raw, game_raw, team_canon, hull, def_xy, games)`` -- the
+        Pre-built per-defender groups ``(player_id, game_id, team_id, hull, def_xy, games)`` -- the
         hull is built by the caller (which owns the hull params). A ``None`` hull emits a degenerate row.
     passes_by_game : dict
         Canonical-game-id -> the opponent-and-teammate passes for that game, carrying the v1-prepared
@@ -121,7 +121,7 @@ def counterfactual_rows(
     fl, fw : float
         Field length / width (the ADR-028 reflection constants).
     window : Collection or None
-        When set, ``game_raw`` is ``pd.NA`` and each group pools its opponent passes across ``games``.
+        When set, ``game_id`` is ``pd.NA`` and each group pools its opponent passes across ``games``.
 
     Returns
     -------
@@ -138,8 +138,8 @@ def counterfactual_rows(
     n_scored = n_degenerate = n_into_total = 0
     n_target_modeled = n_target_unresolved = 0
 
-    for player_raw, game_raw, team_canon, hull, def_xy, games in defs_grouped:
-        base = {"game_id": game_raw, "player_id": player_raw}
+    for player_id, game_id, team_id, hull, def_xy, games in defs_grouped:
+        base = {"game_id": game_id, "player_id": player_id}
         if hull is None:
             n_degenerate += 1
             rows.append({**base, TR_HULL_SOURCE: "degenerate"})  # NaN metrics via the caller's reindex
@@ -151,7 +151,7 @@ def counterfactual_rows(
         subs = [passes_by_game[g] for g in games if g in passes_by_game]
         opp = pd.concat(subs) if subs else None
         if opp is not None:
-            opp = opp[opp["_t"].notna() & opp["_t"].ne(team_canon)]
+            opp = opp[opp["team_id"].notna() & opp["team_id"].ne(team_id)]
 
         conceded = prevented = conceded_fwd = prevented_fwd = 0.0
         expected_faced = completion_sum = 0.0

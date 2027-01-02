@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.spadl import config as spc
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.formula import defensive_value, offensive_value, value
 from tests.invariants._no_time import actions
 
@@ -25,11 +26,11 @@ def _actions() -> pd.DataFrame:
     n = 6
     return pd.DataFrame(
         {
-            "game_id": 1,
+            "game_id": "1",
             "period_id": 1,
             # R (row 3) is 30 s after the row before it, so the complete input gives R the "too long" value
             "time_seconds": [10.0, 12.0, 14.0, 44.0, 46.0, 48.0],
-            "team_id": [1, 1, 2, 2, 1, 1],
+            "team_id": ["1", "1", "2", "2", "1", "1"],
             "type_name": ["pass"] * n,
             "result_name": ["success"] * n,
             "type_id": spc.actiontype_id["pass"],
@@ -85,7 +86,7 @@ def test_in_a_table_with_no_time_the_first_row_alone_has_a_value(spelling):
 
 def _of(table: pd.DataFrame, row: int) -> list:
     n = len(table)
-    return value(table, _SCORES[:n], _CONCEDES[:n]).iloc[row].tolist()
+    return value(to_typed_ids(table), _SCORES[:n], _CONCEDES[:n]).iloc[row].tolist()
 
 
 @pytest.mark.parametrize(("gap", "known"), [(4, True), (10, True), (16, False), (20.001, False), (60, False)])

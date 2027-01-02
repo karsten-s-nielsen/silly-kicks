@@ -18,6 +18,7 @@ import pytest
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.territory import CounterfactualParams, compute_territorial_dominance
 from silly_kicks.territory._hull import build_trimmed_hull
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xthreat import ExpectedThreat, GridSpec, destination_profiles
 
 _PASS = spadlconfig.actiontype_id["pass"]
@@ -96,7 +97,7 @@ def _finish(rows, game_id):
     df = pd.DataFrame(rows)
     df["game_id"] = game_id
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def _scene(game_id: int = 1) -> pd.DataFrame:
@@ -145,7 +146,7 @@ def _mirror_scene(scene: pd.DataFrame) -> pd.DataFrame:
     counterfactual numbers must not depend on which integer labels the defender/opponent teams carry.
     """
     m = scene.copy(deep=True)
-    m["team_id"] = m["team_id"].map({1: 2, 2: 1}).astype(m["team_id"].dtype)
+    m["team_id"] = m["team_id"].map({"1": "2", "2": "1"}).astype(m["team_id"].dtype)
     return m
 
 
@@ -186,7 +187,7 @@ def _disjoint_corpus() -> pd.DataFrame:
         add(_SHOT, _OK if i % 2 == 0 else _FAIL, sx, sy, 105, 34)
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def _mixed_pass_corpus() -> pd.DataFrame:
@@ -392,7 +393,7 @@ def test_window_pools_sums_and_support_weighted_completion():
         xt=_ToyUniformXt(),  # type: ignore[arg-type]
         method="counterfactual",
         completion_model=_ConstCompletion(),  # type: ignore[arg-type]
-        window=[1, 2],
+        window=["1", "2"],
     )
     row = out.iloc[0]  # one pooled row per player
     assert int(row["territory_passes_aimed_into_hull"]) == 4  # 2 games x 2

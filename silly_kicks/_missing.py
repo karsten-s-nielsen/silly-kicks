@@ -527,34 +527,26 @@ def _known_rate(rates: np.ndarray) -> float:
 
 
 def frame_rate(frames: pd.DataFrame) -> float:
-    """The frames per second of a frames table: its first known ``frame_rate``, else one divided by the middle step of
-    the times of one period, else NaN. The rows can stand in any order. The times of freeze frames are those of
-    events, so they give none."""
-    rate = _known_rate(float_values(frames["frame_rate"])) if "frame_rate" in frames.columns else float("nan")
-    if not np.isnan(rate) or "time_seconds" not in frames.columns or not len(frames):
-        return rate
-    period = frames.groupby(["game_id", "period_id"], sort=False, dropna=False, observed=True).ngroup().to_numpy()
-    return _rate_of_times(frames, float_values(frames["time_seconds"])[period == 0])
-
-
-def _rate_of_times(frames: pd.DataFrame, times: np.ndarray) -> float:
-    """One divided by the middle step of ``times``, or NaN where ``frames`` are freeze frames."""
-    from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
-
-    return float("nan") if velocity_unavailable_by_design(frames) else 1.0 / frame_step(np.array([]), np.unique(times))
+    """The frames per second of a frames table: the first one that :func:`frame_rates` gives, else NaN."""
+    return _known_rate(frame_rates(frames))
 
 
 def frame_rates(frames: pd.DataFrame) -> np.ndarray:
-    """:func:`frame_rate` of the period of each row, so a table can hold games of more than one rate. It reads each
-    column once, whatever the count of periods (ADR-141)."""
-    period = frames.groupby(["game_id", "period_id"], sort=False, dropna=False, observed=True).ngroup().to_numpy()
+    """The frames per second of the period of each row: its first known ``frame_rate``, else one divided by the middle
+    step of its times, else NaN. So a table can hold games of more than one rate, and its rows can stand in any order.
+    The times of freeze frames are those of events, so they give none. Each column is read once (ADR-141)."""
+    keys = [*frames.columns.intersection(["game_id"]), "period_id"]  # the frames of one game need no game_id
+    period = frames.groupby(keys, sort=False, dropna=False, observed=True).ngroup().to_numpy()
     rows = list(pd.Series(period).groupby(period).indices.values())  # the positions of period 0, 1, ...
     known = float_values(frames["frame_rate"]) if "frame_rate" in frames.columns else np.full(len(frames), np.nan)
     rates = np.array([_known_rate(known[own]) for own in rows], dtype=float)
     if np.isnan(rates).any() and "time_seconds" in frames.columns:
+        from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
+
         times, marks = float_values(frames["time_seconds"]), frames[frames.columns.intersection(["speed_source"])]
         for k in np.flatnonzero(np.isnan(rates)):
-            rates[k] = _rate_of_times(marks.iloc[rows[k]], times[rows[k]])
+            if not velocity_unavailable_by_design(marks.iloc[rows[k]]):
+                rates[k] = 1.0 / frame_step(np.array([]), np.unique(times[rows[k]]))
     return rates[period]
 
 

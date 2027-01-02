@@ -33,14 +33,14 @@ def test_shot_stopping_leaves_out_a_shoot_out_kick_with_a_text_period() -> None:
 
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1],
+            "game_id": ["1", "1"],
             "period_id": [5, 1],  # a shoot-out kick, then a shot in play
-            "team_id": [10, 10],
+            "team_id": ["10", "10"],
             "type_id": [_PEN, _SHOT],
             "result_id": [_SUCCESS, _FAIL],
             "psxg": [0.75, 0.3],
-            "defending_gk_player_id": pd.Series([99, 99], dtype=object),
-            "defending_gk_team_id": pd.Series([20, 20], dtype=object),
+            "defending_gk_player_id": pd.Series(["99", "99"], dtype=object),
+            "defending_gk_team_id": pd.Series(["20", "20"], dtype=object),
             "shot_blocked": pd.array([pd.NA, pd.NA], dtype="boolean"),
         }
     )

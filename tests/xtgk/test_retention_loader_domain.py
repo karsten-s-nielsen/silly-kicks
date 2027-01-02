@@ -3,6 +3,8 @@
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
+
 
 def test_xtgk_cohort_sql_selects_is_gk_distribution_and_xt_gk():
     # PR-S112: the construct-validity harness reads the GK-distribution domain + the stored v1 (c.xt_gk).
@@ -26,14 +28,14 @@ def _domain_actions(is_gk_col=None):
     # (when given) marks the 3 GK-passes True; goalkicks are covered by the actor-independent type term.
     n = 31
     type_id = [22, 22, 22, 0, 0, 0] + [0] * (n - 6)  # 3 goalkick, 3 GK-pass, rest outfield pass
-    player_id = [1, 1, 1, 1, 1, 1] + [10] * (n - 6)
+    player_id = ["1"] * 6 + ["10"] * (n - 6)
     df = pd.DataFrame(
         {
-            "game_id": [1] * n,
+            "game_id": ["1"] * n,
             "action_id": range(n),
             "period_id": [1] * n,
             "time_seconds": np.arange(n, dtype=float) * 2.0,  # 0..60s
-            "team_id": [5] * n,
+            "team_id": ["5"] * n,
             "player_id": player_id,
             "type_id": type_id,
             "result_id": [1] * n,
@@ -55,7 +57,7 @@ def test_the_cohort_keeps_each_action_when_the_index_repeats():
     from scripts._toy_corpora import gk_retention_match
     from silly_kicks.xtgk import gk_retention_cohort
 
-    actions, frames = gk_retention_match(1, episodes=4, rng=np.random.default_rng(7))
+    actions, frames = map(to_typed_ids, gk_retention_match(1, episodes=4, rng=np.random.default_rng(7)))
     cohort = gk_retention_cohort(actions, frames)
     again = gk_retention_cohort(actions.set_axis([k // 2 for k in range(len(actions))]), frames)
     pd.testing.assert_frame_equal(again.reset_index(drop=True), cohort.reset_index(drop=True))
@@ -67,7 +69,7 @@ def test_a_goal_kick_starts_at_the_keeper_and_a_pass_gets_no_made_end():
     from scripts._toy_corpora import gk_retention_match
     from silly_kicks.xtgk import gk_retention_cohort
 
-    actions, frames = gk_retention_match(1, episodes=4, rng=np.random.default_rng(7))
+    actions, frames = map(to_typed_ids, gk_retention_match(1, episodes=4, rng=np.random.default_rng(7)))
     kick = actions["type_id"].eq(22)
     broadcast = actions.assign(start_x=actions["start_x"] + 15 * kick, end_x=actions["end_x"].where(kick))
     rows = gk_retention_cohort(broadcast, frames).loc[lambda t: t["is_gk_distribution"]]
@@ -80,10 +82,10 @@ def test_the_rows_hold_the_label_and_the_match_of_each_goal_kick():
     from silly_kicks.xtgk import prepare_gk_retention_training_data
 
     kept = _domain_actions()
-    lost = kept.assign(game_id=2, team_id=[5] * 3 + [6] * 28, pressure=0.7)
+    lost = kept.assign(game_id="2", team_id=["5"] * 3 + ["6"] * 28, pressure=0.7)
     actions = pd.concat([kept, lost], ignore_index=True)
     X, y, groups = prepare_gk_retention_training_data(actions)
-    assert (y.tolist(), groups.tolist()) == ([1, 1, 1, 0, 0, 0], [1, 1, 1, 2, 2, 2])
+    assert (y.tolist(), groups.tolist()) == ([1, 1, 1, 0, 0, 0], ["1", "1", "1", "2", "2", "2"])
     other, *_ = prepare_gk_retention_training_data(actions.assign(p=0.1), pressure_column="p")
     assert X["release_pressure"].tolist() == [0.3] * 3 + [0.7] * 3 and other["release_pressure"].eq(0.1).all()
 

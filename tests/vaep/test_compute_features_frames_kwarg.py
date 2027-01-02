@@ -12,16 +12,16 @@ import pytest
 
 def _make_game_and_actions():
     """Tiny game (one row) + 5 actions, no tracking."""
-    game = pd.Series({"game_id": 1, "home_team_id": 1, "away_team_id": 2})
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "original_event_id": [None] * 5,
             "action_id": [1, 2, 3, 4, 5],
             "period_id": [1, 1, 1, 1, 1],
             "time_seconds": [5.0, 10.0, 15.0, 20.0, 25.0],
-            "team_id": [1, 1, 2, 1, 1],
-            "player_id": [11, 12, 21, 11, 12],
+            "team_id": ["1", "1", "2", "1", "1"],
+            "player_id": ["11", "12", "21", "11", "12"],
             "start_x": [10.0, 30.0, 50.0, 70.0, 90.0],
             "start_y": [34.0, 30.0, 34.0, 38.0, 34.0],
             "end_x": [30.0, 50.0, 30.0, 90.0, 100.0],
@@ -141,20 +141,20 @@ def test_rate_passes_frames_to_compute_features():
 def _make_game_actions_with_gk_id_and_frames():
     """Tiny game + 5 actions including a SHOT with defending_gk_player_id populated;
     one frame containing the GK row at known coords."""
-    game = pd.Series({"game_id": 1, "home_team_id": 1, "away_team_id": 2})
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
     from silly_kicks.spadl import config as spadlconfig
 
     shot_id = spadlconfig.actiontype_id["shot"]
     pass_id = spadlconfig.actiontype_id["pass"]
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "original_event_id": [None] * 5,
             "action_id": [1, 2, 3, 4, 5],
             "period_id": [1, 1, 1, 1, 1],
             "time_seconds": [5.0, 10.0, 15.0, 20.0, 25.0],
-            "team_id": [1, 1, 2, 1, 1],
-            "player_id": [11, 12, 21, 11, 12],
+            "team_id": ["1", "1", "2", "1", "1"],
+            "player_id": ["11", "12", "21", "11", "12"],
             "start_x": [10.0, 30.0, 50.0, 70.0, 90.0],
             "start_y": [34.0, 30.0, 34.0, 38.0, 34.0],
             "end_x": [30.0, 50.0, 30.0, 90.0, 100.0],
@@ -162,26 +162,20 @@ def _make_game_actions_with_gk_id_and_frames():
             "type_id": [pass_id, pass_id, pass_id, pass_id, shot_id],
             "result_id": [1, 1, 1, 1, 1],
             "bodypart_id": [0, 0, 0, 0, 0],
-            "defending_gk_player_id": [
-                float("nan"),
-                float("nan"),
-                float("nan"),
-                float("nan"),
-                99.0,
-            ],
+            "defending_gk_player_id": [None, None, None, None, "99"],
         }
     )
     # One frame at t=25.0 containing GK player_id=99 (team 2) at (104, 34).
     frames = pd.DataFrame(
         [
             dict(
-                game_id=1,
+                game_id="1",
                 period_id=1,
                 frame_id=2500,
                 time_seconds=25.0,
                 frame_rate=10.0,
-                player_id=99,
-                team_id=2,
+                player_id="99",
+                team_id="2",
                 is_ball=False,
                 is_goalkeeper=True,
                 x=104.0,

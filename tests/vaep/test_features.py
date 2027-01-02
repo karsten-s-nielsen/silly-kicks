@@ -41,7 +41,7 @@ def test_same_index(spadl_actions: pd.DataFrame) -> None:
     spadl_actions = spadl_actions.set_index(spadl_actions.index + 10)
     game_actions_with_names = spadlcfg.add_names(spadl_actions)
     gamestates = fs.gamestates(game_actions_with_names, 3)
-    gamestates = fs.play_left_to_right(gamestates, 782)
+    gamestates = fs.play_left_to_right(gamestates, "782")
     for fn in xfns:
         features = fn(gamestates)
         tm.assert_index_equal(features.index, spadl_actions.index)
@@ -49,35 +49,35 @@ def test_same_index(spadl_actions: pd.DataFrame) -> None:
 
 def test_actiontype(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.actiontype(ltr_gamestates)
     assert out.shape == (len(spadl_actions), 3)
 
 
 def test_actiontype_onehot(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.actiontype_onehot(ltr_gamestates)
     assert out.shape == (len(spadl_actions), len(spadl.config.actiontypes) * 3)
 
 
 def test_result(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.result(ltr_gamestates)
     assert out.shape == (len(spadl_actions), 3)
 
 
 def test_result_onehot(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.result_onehot(ltr_gamestates)
     assert out.shape == (len(spadl_actions), len(spadl.config.results) * 3)
 
 
 def test_actiontype_result_onehot(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.actiontype_result_onehot(ltr_gamestates)
     assert out.shape == (
         len(spadl_actions),
@@ -87,14 +87,14 @@ def test_actiontype_result_onehot(spadl_actions: pd.DataFrame) -> None:
 
 def test_bodypart(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.bodypart(ltr_gamestates)
     assert out.shape == (len(spadl_actions), 3)
 
 
 def test_bodypart_onehot(spadl_actions: pd.DataFrame) -> None:
     gamestates = fs.gamestates(spadl_actions)
-    ltr_gamestates = fs.play_left_to_right(gamestates, 782)
+    ltr_gamestates = fs.play_left_to_right(gamestates, "782")
     out = fs.bodypart_onehot(ltr_gamestates)
     assert out.shape == (len(spadl_actions), 4 * 3)
 
@@ -138,14 +138,6 @@ def test_time_delta(spadl_actions: pd.DataFrame) -> None:
     assert out.loc[200, "time_delta_2"] == 0.0
     assert out.loc[201, "time_delta_1"] == 1.32
     assert out.loc[201, "time_delta_2"] == 1.32
-
-
-def test_gamestates_reads_one_game_spelled_two_ways_as_one_game(spadl_actions: pd.DataFrame) -> None:
-    """S2 (cycle 6): the game boundary and its grouping read canonical keys, so 7 and "7" are one game."""
-    one = spadl_actions.head(8).reset_index(drop=True)
-    two = one.assign(game_id=pd.Series([g if i % 2 else str(g) for i, g in enumerate(one["game_id"])], dtype=object))
-    for a, b in zip(fs.gamestates(one, 3), fs.gamestates(two, 3), strict=True):
-        tm.assert_frame_equal(a.drop(columns="game_id"), b.drop(columns="game_id"))
 
 
 def test_gamestates_empty_dataframe() -> None:
@@ -237,7 +229,7 @@ def test_a_possession_time_that_needs_a_missing_time_is_missing() -> None:
         {
             "period_id": [1, 1, 1, 1, 1],
             "time_seconds": [10.0, 12.0, 13.0, 15.0, 20.0],
-            "player_id": [7, 7, 7, 7, 8],
+            "player_id": ["7", "7", "7", "7", "8"],
             "type_id": [dribble, dribble, dribble, passing, passing],
         }
     )
@@ -259,7 +251,7 @@ def test_a_possession_time_that_needs_a_missing_period_is_missing() -> None:
         {
             "period_id": [1.0, 1.0, 1.0, 1.0],
             "time_seconds": [10.0, 12.0, 13.0, 15.0],
-            "player_id": [7, 7, 7, 8],
+            "player_id": ["7", "7", "7", "8"],
             "type_id": [dribble, dribble, passing, passing],
         }
     )
@@ -279,11 +271,11 @@ def test_the_previous_states_of_an_action_with_no_period_are_missing() -> None:
     dribble, passing = spadlconfig.actiontype_id["dribble"], spadlconfig.actiontype_id["pass"]
     actions = pd.DataFrame(
         {
-            "game_id": [1, 1, 1, 1],
+            "game_id": ["1", "1", "1", "1"],
             "period_id": [1.0, 1.0, np.nan, 1.0],
             "time_seconds": [10.0, 12.0, 13.0, 15.0],
-            "team_id": [5, 5, 5, 6],
-            "player_id": [7, 7, 7, 8],
+            "team_id": ["5", "5", "5", "6"],
+            "player_id": ["7", "7", "7", "8"],
             "type_id": [passing, dribble, passing, passing],
             "result_id": [1, 1, 1, 0],
             "bodypart_id": [0, 0, 0, 0],
@@ -317,8 +309,8 @@ def test_the_features_of_a_game_with_an_action_of_no_period_join_with_one_dtype(
     table and ``float64`` in the other. The test compares the dtypes of all other columns."""
     pytest.importorskip("xgboost")
     first = actions.assign(period_id=1.0)
-    second = actions.assign(game_id=2, period_id=[np.nan if i == 20 else 1.0 for i in range(len(actions))])
-    games = [(game, first), (pd.Series({"game_id": 2, "home_team_id": 100}), second)]
+    second = actions.assign(game_id="2", period_id=[np.nan if i == 20 else 1.0 for i in range(len(actions))])
+    games = [(game, first), (pd.Series({"game_id": "2", "home_team_id": "100"}), second)]
     model = VAEP
     if level == "atomic":  # convert_to_atomic reads original_event_id, which the shared fixture leaves out
         model = AtomicVAEP
@@ -343,20 +335,16 @@ def test_the_features_of_a_game_with_an_action_of_no_period_join_with_one_dtype(
 
 
 @pytest.mark.parametrize("features", [fs, atomic_fs], ids=["standard", "atomic"])
-@pytest.mark.parametrize("kind", ["Int64", "float64", "object", "string"])
-def test_team_is_missing_where_one_of_the_two_team_ids_is_missing(features, kind) -> None:
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["none", "nan", "na"])
+def test_team_is_missing_where_one_of_the_two_team_ids_is_missing(features, mark) -> None:
     """With one of the two team ids missing it is not known whether the team is the same, so ``team_<i>`` is
-    missing (line B, ADR-141), in each spelling of the missing id. Fails when such a row gets 1 or 0: 4.154.0
-    gives False in a ``bool`` column for a ``float64`` or ``object`` id and ``<NA>`` in a ``boolean`` column for an
-    ``Int64`` or ``string`` id, and ``ids_equal`` alone gives False in each. The other rows keep their value. The
-    column is ``float64`` with and without a missing team id, and with a row of no period (no previous state:
-    missing), so the features of two games join with that dtype; fails when the dtype depends on the rows. The
-    atomic features take the same ``team`` (``silly_kicks/atomic/vaep/features.py`` imports it); the test calls
-    both paths."""
-    ids = [5, None, 5, 6]
-    text = kind in ("object", "string")
-    actions = pd.DataFrame({"game_id": 1, "period_id": 1, "action_id": range(4)})
-    actions["team_id"] = pd.Series([i if i is None else str(i) for i in ids] if text else ids, dtype=kind)
+    missing (line B, ADR-141), for each mark of a missing id. Fails when such a row gets 1 or 0. The other rows keep
+    their value. The column is ``float64`` with and without a missing team id, and with a row of no period (no
+    previous state: missing), so the features of two games join with that dtype; fails when the dtype depends on the
+    rows. The atomic features take the same ``team`` (``silly_kicks/atomic/vaep/features.py`` imports it); the test
+    calls both paths."""
+    actions = pd.DataFrame({"game_id": "1", "period_id": 1, "action_id": range(4)})
+    actions["team_id"] = pd.Series(["5", mark, "5", "6"], dtype=object)
     out = features.team(features.gamestates(actions, nb_prev_actions=2))["team_1"]
     assert out.dtype == "float64"
     assert out.isna().tolist() == [False, True, True, False]
@@ -366,25 +354,10 @@ def test_team_is_missing_where_one_of_the_two_team_ids_is_missing(features, kind
     assert complete.tolist() == [1.0, 1.0, 0.0]
     assert pd.concat([out, complete], ignore_index=True).dtype == "float64"  # the join of two games
     assert pd.concat([complete, out], ignore_index=True).dtype == "float64"  # and in the other order
-    full = [5, 5, 5, 6]
-    no_period = actions.assign(
-        team_id=pd.Series([str(i) for i in full] if text else full, dtype=kind),
-        period_id=pd.array([1, pd.NA, 1, 1], dtype="Int64"),
-    )
+    no_period = actions.assign(team_id=["5", "5", "5", "6"], period_id=pd.array([1, pd.NA, 1, 1], dtype="Int64"))
     without = features.team(features.gamestates(no_period, nb_prev_actions=2))["team_1"]
     assert without.dtype == "float64"
     assert without.isna().tolist() == [False, True, False, False]
-
-
-@pytest.mark.parametrize("features", [fs, atomic_fs], ids=["standard", "atomic"])
-def test_team_is_float64_for_a_plain_int64_team_id(features) -> None:
-    """A plain ``int64`` team id (the spelling of most converters) holds no missing id; ``team_<i>`` is ``float64``
-    there too, as in every table. Fails when it stays ``bool``, the dtype of 4.154.0 for this spelling."""
-    actions = pd.DataFrame({"game_id": 1, "period_id": 1, "action_id": range(4), "team_id": [5, 5, 5, 6]})
-    assert actions["team_id"].dtype == "int64"
-    out = features.team(features.gamestates(actions, nb_prev_actions=2))["team_1"]
-    assert out.dtype == "float64"
-    assert out.tolist() == [1.0, 1.0, 1.0, 0.0]
 
 
 @pytest.mark.parametrize(("feature", "side"), [(fs.startpolar, "start"), (fs.endpolar, "end")])

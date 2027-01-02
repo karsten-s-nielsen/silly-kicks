@@ -9,10 +9,10 @@ from silly_kicks.spadl import config as spadl
 from silly_kicks.vaep import labels
 
 
-def _actions(type_names, result_ids, team_ids=(1, 1)):
+def _actions(type_names, result_ids, team_ids=("1", "1")):
     return pd.DataFrame(
         {
-            "game_id": [1] * len(type_names),
+            "game_id": ["1"] * len(type_names),
             "period_id": [1] * len(type_names),
             "team_id": list(team_ids),
             "type_name": list(type_names),

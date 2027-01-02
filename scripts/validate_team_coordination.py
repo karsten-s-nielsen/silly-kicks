@@ -341,7 +341,7 @@ def _load_for_camera(ref: _CameraRef, ctx) -> SimpleNamespace:
 
 def _rows(ctx, stage: str) -> pd.DataFrame:
     """The rows of all done units of ``stage`` that have some, in the order of the keys."""
-    parts = [rows for rows in done_results(ctx, stage).values() if rows is not None]
+    parts = [rows for rows in done_results(ctx, stage).values() if len(rows)]  # the store gives a `None` as no rows
     return combine_frames(parts, ids=derivation.ID_COLUMNS)
 
 
@@ -351,9 +351,9 @@ def _signals(loaded, ctx) -> pd.DataFrame:
     return derivation.signals_match(loaded, cutoff, ctx.upstream("gap")["max_detection_gap_s"])
 
 
-def _gap(results: Mapping[str, pd.DataFrame | None], ctx) -> dict:
+def _gap(results: Mapping[str, pd.DataFrame], ctx) -> dict:
     """The one gap for all, from the matches in which each player is seen."""
-    rows = [own for own in results.values() if own is not None]
+    rows = [own for own in results.values() if len(own)]
     no_width = {c: width["why"] for c, width in ctx.upstream("camera").items() if width["width_m"] is None}
     return detection_gap_rule(combine_frames(rows, ids=derivation.ID_COLUMNS), no_width)
 
@@ -441,9 +441,9 @@ def _report(_key: str, ctx) -> FileSet:
     )
 
 
-def _population(units: Mapping[str, object]) -> dict[str, int]:
+def _population(units: Mapping[str, pd.DataFrame]) -> dict[str, int]:
     """The matches of each provider that gave a result. A unit key starts with ``<provider>__<match>``."""
-    matches = {tuple(key.split("__")[:2]) for key, result in units.items() if result is not None}
+    matches = {tuple(key.split("__")[:2]) for key, rows in units.items() if len(rows)}
     return dict(sorted(Counter(provider for provider, _match in matches).items()))
 
 

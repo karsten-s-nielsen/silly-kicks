@@ -763,6 +763,12 @@ def test_cohort_cache_builds_once_then_reuses(tmp_path):
     assert len(a) == len(b) == 2
 
 
+def test_a_cohort_that_an_older_release_stored_with_number_ids_comes_back_as_text(tmp_path):
+    pd.DataFrame({"game_id": [7, 8], "team_id": [1.0, None], "x": [0.5, 1.5]}).to_parquet(tmp_path / "cohort.parquet")
+    got = mod.cohort_cache(tmp_path / "cohort.parquet", build=pytest.fail)
+    assert (got["game_id"].tolist(), got["team_id"][0], got["x"].tolist()) == (["7", "8"], "1", [0.5, 1.5])
+
+
 def test_cohort_cache_fails_FAST_when_no_parquet_engine_is_available(tmp_path, monkeypatch):
     """Kept from `calibrate_xt_bandwidth.py:225-239`: pandas only surfaces "Unable to find a usable
     engine" at write time, i.e. AFTER the multi-minute cohort load. Check before paying for it."""

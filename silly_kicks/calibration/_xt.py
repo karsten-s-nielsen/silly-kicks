@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xthreat import ExpectedThreat
 
 
@@ -140,19 +141,19 @@ def fit_frozen_xt(
         ...
     ValueError: xT-corpus exclusion is unsafe: 1/1 calibration match ids were NOT found...
     """
-    excluded = {str(m) for m in exclude_match_ids}
-    corpus_ids = {str(m) for m in corpus_actions[match_id_col].unique()}
-    found = excluded & corpus_ids
-    if excluded and len(found) < len(excluded):
-        missing = sorted(excluded - corpus_ids)
+    excluded = pd.Series([np.nan if pd.isna(m) else m for m in set(exclude_match_ids)], dtype=object)
+    matches = corpus_actions[match_id_col].astype(object).mask(pd.isna)  # one mark for a row with no match
+    corpus = require_typed_ids("fit_frozen_xt", corpus_actions, exclude_match_ids=excluded, **{match_id_col: matches})
+    missing = sorted(excluded[~excluded.isin(matches)], key=str)
+    if missing:
         raise ValueError(
             f"xT-corpus exclusion is unsafe: {len(missing)}/{len(excluded)} calibration match ids "
             f"were NOT found in corpus[{match_id_col!r}] (e.g. {missing[:5]}). The id spaces differ "
             "(pining match_id vs bronze game_id?) — the exclusion would no-op and LEAK held-out "
             "matches into the xT fit. Map the ids to a common space before fitting."
         )
-    keep = corpus_actions[~corpus_actions[match_id_col].astype(str).isin(excluded)]
-    remaining = tuple(sorted(str(m) for m in keep[match_id_col].unique()))
+    keep = corpus[~matches.isin(excluded)]
+    remaining = tuple(sorted(keep[match_id_col].dropna().unique()))
     if len(keep) == 0 or not remaining:
         raise ValueError(
             "disjoint corpus is empty after excluding calibration matches — "
@@ -164,7 +165,7 @@ def fit_frozen_xt(
         xt=xt,
         source=source,
         corpus_match_ids=remaining,
-        n_excluded=len(found),
+        n_excluded=len(excluded),
         fit_date=fit_date,
         grid_shape=(int(grid.shape[0]), int(grid.shape[1])),
         sha256=_grid_sha256(grid),

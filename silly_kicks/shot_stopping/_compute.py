@@ -2,12 +2,8 @@
 
 Event-only. Consumes SPADL ``actions`` + an INJECTED ``psxg_column`` + the PR1-stamped
 ``defending_gk_column`` / ``defending_team_column`` (keeper_identity.add_defending_gk_player_id).
-Output ids are RAW (the keeper id from ``defending_gk_player_id`` and its authoritative team from
-``defending_gk_team_id``), so ``player_id`` / ``team_id`` match the resolver's raw ids -- consumers
-join via ``id_compat`` (ADR-019) if their dim tables use another representation. Keepers are GROUPED
-on their CANONICAL id (ADR-019) so a keeper whose raw id appears in mixed dtypes across a match is not
-fragmented into two split-GSAA rows; the raw id is emitted via ``.first()``. PURE -- never mutates
-``actions``. See NOTICE for full bibliographic citations.
+The output takes the keeper id from ``defending_gk_player_id`` and its authoritative team from
+``defending_gk_team_id``. PURE -- never mutates ``actions``. See NOTICE for full bibliographic citations.
 """
 
 from __future__ import annotations
@@ -15,9 +11,9 @@ from __future__ import annotations
 import pandas as pd
 
 from silly_kicks._missing import numeric_key
-from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import (
     SHOT_STOPPING_COLUMNS,
@@ -73,6 +69,8 @@ def compute_shot_stopping(
                 "silly_kicks.keeper_identity.add_defending_gk_player_id (ADR-084/085)."
             )
 
+    keeper, team = actions[defending_gk_column], actions[defending_team_column]
+    actions = require_typed_ids("compute_shot_stopping", actions, keeper=keeper, team=team)
     psxg = pd.to_numeric(actions[psxg_column], errors="coerce")
     is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS)
     on_target = psxg.notna()  # PSxG presence IS the on-target gate
@@ -84,21 +82,16 @@ def compute_shot_stopping(
     faced = pd.DataFrame(
         {
             "game_id": actions["game_id"],
-            "keeper": actions[defending_gk_column],  # RAW keeper id (as the resolver stamped it)
-            "team": actions[defending_team_column],  # RAW authoritative defending team (ADR-085)
+            "player_id": keeper,
+            "team_id": team,  # the authoritative defending team (ADR-085)
             "psxg": psxg,
             "is_goal": goal_mask(actions),
             "is_penalty": (actions["type_id"] == _PENALTY_TYPE_ID),
         }
     )[faced_mask.to_numpy()].reset_index(drop=True)
-    # CANONICAL group keys (ADR-019): grouping on the RAW keeper id fragments a keeper whose id appears
-    # in mixed dtypes across the match (int 88 vs str "88" -> two rows, split GSAA). Group on the
-    # canonical keys; emit the RAW game_id/keeper/team via .first() so OUTPUT ids stay raw (ADR-085).
-    faced["_gkey"] = canonical_id_series(faced["game_id"])
-    faced["_kkey"] = canonical_id_series(faced["keeper"])
 
     n_faced = len(faced)
-    attributed = faced[faced["keeper"].notna()]
+    attributed = faced[faced["player_id"].notna()]
     n_attr = len(attributed)
     report = ShotStoppingReport(
         params=params,
@@ -112,21 +105,17 @@ def compute_shot_stopping(
         return empty, report
 
     def _agg(frame: pd.DataFrame) -> pd.DataFrame:
-        # Group on the CANONICAL keys (dtype-safe, ADR-019); emit the RAW game_id/keeper/team via
-        # .first() so a keeper's output ids keep their provider representation (ADR-085).
-        g = frame.groupby(["_gkey", "_kkey"], dropna=True, sort=False)
+        g = frame.groupby(["game_id", "player_id"], sort=False, observed=True)
         out = pd.DataFrame(
             {
-                "game_id": g["game_id"].first(),
-                "keeper": g["keeper"].first(),
-                "team": g["team"].first(),
+                SS_TEAM_ID: g["team_id"].first(),
                 "shots_faced": g.size(),
                 "goals_conceded": g["is_goal"].sum(),
                 "psxg_faced": g["psxg"].sum(min_count=1),
             }
         )
         out["goals_prevented"] = out["psxg_faced"] - out["goals_conceded"]
-        return out.reset_index()  # _gkey, _kkey become the merge keys
+        return out.reset_index()
 
     full = _agg(attributed).rename(
         columns={
@@ -146,12 +135,10 @@ def compute_shot_stopping(
                 "goals_prevented": SS_GOALS_PREVENTED_EXCL_PEN,
             }
         )
-        .drop(columns=["game_id", "keeper", "team"])  # raw ids come from `full`; merge on canonical keys
+        .drop(columns=SS_TEAM_ID)
     )
 
-    merged = full.merge(excl, on=["_gkey", "_kkey"], how="left")
-    merged[SS_TEAM_ID] = merged["team"]  # AUTHORITATIVE keeper team (from defending_gk_team_id)
-    out = merged.rename(columns={"keeper": "player_id"}).reindex(columns=list(SHOT_STOPPING_COLUMNS))
+    out = full.merge(excl, on=["game_id", "player_id"], how="left").reindex(columns=list(SHOT_STOPPING_COLUMNS))
     # A keeper who faced only penalties has no open-play rows -> the excl companions are NA from the left
     # merge; a keeper with 0 non-penalty shots has 0 excl-penalty shots, GP 0.0.
     for col, fill in (

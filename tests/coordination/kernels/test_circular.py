@@ -125,13 +125,14 @@ def test_circular_reliability_is_zero_where_a_group_says_nothing(n_values, sprea
 
 
 def test_circular_reliability_of_small_angles_is_the_linear_icc():
-    """Also with groups of unequal size."""
+    """Also with groups of unequal size: with a few, the mean size in place of ``n0`` is far off."""
     rng = np.random.default_rng(1)
-    groups = np.repeat(np.arange(400), rng.integers(1, 8, 400))
-    values = rng.normal(0.0, 0.5, 400)[groups] + rng.normal(0.0, 0.5, groups.size)
-    linear = icc1(values, groups)
-    assert 0.4 < linear < 0.6
-    assert abs(circular_reliability(values + 170.0, groups)[0] - linear) < 1e-3
+    for sizes, means in ((rng.integers(1, 8, 400), rng.normal(0.0, 0.5, 400)), ([2, 3, 40], np.array([0.0, 1.0, 2.0]))):
+        groups = np.repeat(np.arange(means.size), sizes)
+        values = means[groups] + rng.normal(0.0, 0.5, groups.size)
+        linear = icc1(values, groups)
+        assert 0.4 < linear < 0.95
+        assert abs(circular_reliability(values + 170.0, groups)[0] - linear) < 1e-3
 
 
 def test_circular_reliability_reports_rbar_for_the_floor():
@@ -144,11 +145,14 @@ def test_circular_reliability_reports_rbar_for_the_floor():
 
 def test_circular_reliability_undefined_when_total_variance_zero():
     # All observations in one direction -> no total variance -> reliability undefined (NaN), rbar == 1.
-    values = [45.0, 45.0, 45.0, 45.0]
-    groups = ["A", "A", "B", "B"]
-    rel, rbar = circular_reliability(values, groups)
-    assert np.isnan(rel)
-    assert abs(rbar - 1.0) < 1e-12
+    # The sum of equal unit vectors can end a rounding step below n: 37 degrees in 7 groups of 3 (then 1.0) and
+    # 224 degrees in 2 groups of 2 (then -1.0) do.
+    for angle in (45.0, 224.0, *np.arange(0.0, 360.0, 37.0)):
+        for n_groups, n_values in ((2, 2), (7, 3), (40, 5)):
+            groups = np.repeat(np.arange(n_groups), n_values)
+            rel, rbar = circular_reliability(np.full(groups.size, angle), groups)
+            assert np.isnan(rel)
+            assert abs(rbar - 1.0) < 1e-12
 
 
 def test_circular_reliability_guards_and_nan_handling():

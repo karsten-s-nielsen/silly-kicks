@@ -12,7 +12,8 @@ exactly why no existing fixture catches it. This gate supplies the missing axis:
 public entry point twice, once with a dtype-MATCHED scalar and once with a
 dtype-MISMATCHED-but-VALUE-EQUAL scalar, and require identical output.
 
-The six seams under test (all now routed through ``silly_kicks.id_compat.ids_match``):
+The six seams under test. Seams 2 to 4 take text ids alone (ADR-155), so each has one text case; the others go
+through ``silly_kicks.id_compat.ids_match``:
   1. ``spadl.utils.play_left_to_right``
   2. ``atomic.spadl.utils.play_left_to_right``
   3. ``vaep.features.play_left_to_right``
@@ -79,7 +80,7 @@ def _spadl_actions(dtype: str) -> pd.DataFrame:
     """
     return pd.DataFrame(
         {
-            "game_id": [1, 1, 1],
+            "game_id": ["1", "1", "1"],
             "period_id": [1, 1, 1],
             "action_id": [0, 1, 2],
             "team_id": _team_ids(dtype),
@@ -94,7 +95,7 @@ def _spadl_actions(dtype: str) -> pd.DataFrame:
 def _atomic_actions(dtype: str) -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "game_id": [1, 1, 1],
+            "game_id": ["1", "1", "1"],
             "period_id": [1, 1, 1],
             "action_id": [0, 1, 2],
             "team_id": _team_ids(dtype),
@@ -144,17 +145,14 @@ def test_spadl_play_left_to_right_is_dtype_invariant(_name, dtype, matched, mism
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("_name", "dtype", "matched", "mismatched"), DTYPE_CASES)
-def test_atomic_spadl_play_left_to_right_is_dtype_invariant(_name, dtype, matched, mismatched):
-    actions = _atomic_actions(dtype)
+def test_atomic_spadl_play_left_to_right_reads_text_ids():
+    actions = _atomic_actions("object")
 
-    out_matched = atomic_spadl_utils.play_left_to_right(actions, matched)
-    out_mismatched = atomic_spadl_utils.play_left_to_right(actions, mismatched)
+    out = atomic_spadl_utils.play_left_to_right(actions, _str_id(HOME_INT))
 
-    _assert_mirrored_something(actions, out_matched, ["x", "y", "dx", "dy"])
-    pd.testing.assert_frame_equal(out_matched, out_mismatched)
-    assert out_matched["x"].tolist() == [10.0, 20.0, atomicspadlconfig.field_length - 30.0]
-    assert out_matched["dx"].tolist() == [1.0, 2.0, -3.0]
+    _assert_mirrored_something(actions, out, ["x", "y", "dx", "dy"])
+    assert out["x"].tolist() == [10.0, 20.0, atomicspadlconfig.field_length - 30.0]
+    assert out["dx"].tolist() == [1.0, 2.0, -3.0]
 
 
 # ---------------------------------------------------------------------------
@@ -162,18 +160,13 @@ def test_atomic_spadl_play_left_to_right_is_dtype_invariant(_name, dtype, matche
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("_name", "dtype", "matched", "mismatched"), DTYPE_CASES)
-def test_vaep_play_left_to_right_is_dtype_invariant(_name, dtype, matched, mismatched):
-    base = _spadl_actions(dtype)
+def test_vaep_play_left_to_right_reads_text_ids():
+    base = _spadl_actions("object")
 
-    out_matched = vaep_core.play_left_to_right(_gamestates(base), matched)
-    out_mismatched = vaep_core.play_left_to_right(_gamestates(base), mismatched)
+    out = vaep_core.play_left_to_right(_gamestates(base), _str_id(HOME_INT))
 
-    _assert_mirrored_something(base, out_matched[0], ["start_x", "start_y", "end_x", "end_y"])
-    assert len(out_matched) == len(out_mismatched) == 2
-    for slot_matched, slot_mismatched in zip(out_matched, out_mismatched, strict=True):
-        pd.testing.assert_frame_equal(slot_matched, slot_mismatched)
-        assert slot_matched["start_x"].tolist() == [10.0, 20.0, spadlconfig.field_length - 30.0]
+    _assert_mirrored_something(base, out[0], ["start_x", "start_y", "end_x", "end_y"])
+    assert [slot["start_x"].tolist() for slot in out] == [[10.0, 20.0, spadlconfig.field_length - 30.0]] * 2
 
 
 # ---------------------------------------------------------------------------
@@ -181,19 +174,14 @@ def test_vaep_play_left_to_right_is_dtype_invariant(_name, dtype, matched, misma
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("_name", "dtype", "matched", "mismatched"), DTYPE_CASES)
-def test_atomic_vaep_play_left_to_right_is_dtype_invariant(_name, dtype, matched, mismatched):
-    base = _atomic_actions(dtype)
+def test_atomic_vaep_play_left_to_right_reads_text_ids():
+    base = _atomic_actions("object")
 
-    out_matched = atomic_vaep_features.play_left_to_right(_gamestates(base), matched)
-    out_mismatched = atomic_vaep_features.play_left_to_right(_gamestates(base), mismatched)
+    out = atomic_vaep_features.play_left_to_right(_gamestates(base), _str_id(HOME_INT))
 
-    _assert_mirrored_something(base, out_matched[0], ["x", "y", "dx", "dy"])
-    assert len(out_matched) == len(out_mismatched) == 2
-    for slot_matched, slot_mismatched in zip(out_matched, out_mismatched, strict=True):
-        pd.testing.assert_frame_equal(slot_matched, slot_mismatched)
-        assert slot_matched["x"].tolist() == [10.0, 20.0, atomicspadlconfig.field_length - 30.0]
-        assert slot_matched["dx"].tolist() == [1.0, 2.0, -3.0]
+    _assert_mirrored_something(base, out[0], ["x", "y", "dx", "dy"])
+    assert [slot["x"].tolist() for slot in out] == [[10.0, 20.0, atomicspadlconfig.field_length - 30.0]] * 2
+    assert [slot["dx"].tolist() for slot in out] == [[1.0, 2.0, -3.0]] * 2
 
 
 # ---------------------------------------------------------------------------

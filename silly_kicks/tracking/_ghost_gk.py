@@ -1027,11 +1027,11 @@ def subsample_frames(frames: pd.DataFrame, subsample_fps: float | None) -> pd.Da
     """
     if subsample_fps is None or not subsample_fps > 0 or len(frames) == 0:
         return frames
-    keys = ["game_id", "period_id", "frame_id"]
+    keys = [*frames.columns.intersection(["game_id"]), "period_id", "frame_id"]
     clock = frames[[*keys, *(c for c in ("frame_rate", "time_seconds", "speed_source") if c in frames.columns)]]
     clock = clock.assign(rate=frame_rates(clock))
     unique_frames = clock.drop_duplicates(keys).sort_values(keys, key=by_number)
-    period, rate = unique_frames.groupby(keys[:2], dropna=False), unique_frames["rate"]
+    period, rate = unique_frames.groupby(keys[:-1], dropna=False), unique_frames["rate"]
     if rate.isna().any():
         count = f"{period['rate'].first().isna().sum()} of {period.ngroups} periods"
         warnings.warn(f"subsample_frames: {count} give no frame rate and keep all frames", UserWarning, stacklevel=2)

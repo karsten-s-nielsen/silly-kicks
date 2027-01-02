@@ -1,7 +1,7 @@
 """territory is EVENT-ONLY: never imports silly_kicks.tracking; nothing imports territory.
 
 AST module-level check (mirrors tests/shot_stopping/test_import_allowlist.py). Allowed silly-kicks deps:
-silly_kicks.spadl (config), silly_kicks.id_compat, silly_kicks.xthreat (the injected model type). Each
+silly_kicks.spadl (config), silly_kicks.typed_ids, silly_kicks.xthreat (the injected model type). Each
 detector carries a planted-violation meta-test.
 """
 

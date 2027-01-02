@@ -2,7 +2,7 @@
 
 The labeling strategy is chosen at FRAME-SET granularity (native if a populated ``tackle_winner_player_id``
 is present, else derive), never per-duel-guess. Ground duels only (no SPADL aerial type). Indeterminate
-duels (no clear winner) are EXCLUDED and counted (owner ruling; ADR-042). ids via ``id_compat`` (ADR-019).
+duels (no clear winner) are EXCLUDED and counted (owner ruling; ADR-042).
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from typing import Any, NamedTuple, cast
 import pandas as pd
 
 from silly_kicks._missing import by_number, float_values, with_values
-from silly_kicks.id_compat import same_id
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 
 _TACKLE = spadlconfig.actiontype_id["tackle"]
 _TAKE_ON = spadlconfig.actiontype_id["take_on"]
@@ -28,10 +28,10 @@ class DuelGame(NamedTuple):
     Examples
     --------
     >>> from silly_kicks.duels import DuelGame
-    >>> g = DuelGame(game_id=1, period_id=1, time_seconds=5.0, winner_player=100, winner_team=10,
-    ...              loser_player=200, loser_team=20, source="native")
+    >>> g = DuelGame(game_id="1", period_id=1, time_seconds=5.0, winner_player="100", winner_team="10",
+    ...              loser_player="200", loser_team="20", source="native")
     >>> (g.winner_player, g.loser_player, g.source)
-    (100, 200, 'native')
+    ('100', '200', 'native')
     """
 
     game_id: Any
@@ -95,6 +95,7 @@ def extract_duels(actions: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractRep
         games, report = extract_duels(actions)
         # report.labeling_strategy is "native" or "derived"; games is a list of DuelGame
     """
+    actions = require_typed_ids("extract_duels", actions)
     kept = with_values(actions, "period_id", "time_seconds", where="extract_duels")
     a = _sorted(kept)
     games, report = _extract_native(a) if _has_native(a) else _extract_derived(a)
@@ -155,7 +156,7 @@ def _extract_derived(a: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractReport
         if pair != {_TACKLE, _TAKE_ON}:
             continue
         r1, r2 = a.iloc[i], a.iloc[i + 1]
-        if not same_id(r1["game_id"], r2["game_id"]) or same_id(r1["team_id"], r2["team_id"]):
+        if r1["game_id"] != r2["game_id"] or r1["team_id"] == r2["team_id"]:
             continue  # a duel is cross-team within one game
         if pd.isna(r1["player_id"]) or pd.isna(r2["player_id"]):
             continue  # a duel needs both participants identified

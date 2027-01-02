@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 
 PASS = spadlconfig.actiontype_id["pass"]
 DRIBBLE = spadlconfig.actiontype_id["dribble"]
@@ -69,7 +70,7 @@ def _row(
 
 
 def make_cohort(rows: list[dict]) -> pd.DataFrame:
-    return pd.DataFrame(rows).sort_values(["game_id", "period_id", "action_id"]).reset_index(drop=True)
+    return to_typed_ids(pd.DataFrame(rows)).sort_values(["game_id", "period_id", "action_id"]).reset_index(drop=True)
 
 
 def build_up_to_shot_possession(

@@ -174,16 +174,16 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         territory -> spadl "Reads SPADL config + action-type / result ids from" "Python import"
         territory -> xthreat "Values opponent passes at their destination with an injected fitted model via" "values_at_points"
         analyst -> duels "Computes per-(player, match) Glicko-2 duel ratings from ground-duel win/loss outcomes via" "compute_duel_ratings()"
-        duels -> spadl "Reads SPADL action-type / result ids + canonical id helpers from" "Python import"
+        duels -> spadl "Reads SPADL action-type / result ids from" "Python import"
         // --- Relationships: TF-62 GK build-up decision-quality ---
         analyst -> gk_decision "Computes GK build-up decision value (chosen-vs-available option EV) via" "compute_gk_decision_value()"
         analyst -> expected_passing "Fits / serves the event-only pass-completion model via" "PassCompletionModel"
-        expected_passing -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
+        expected_passing -> spadl "Reads SPADL actions from" "Python import"
         analyst -> xsuccess "Fits / serves the event-only action-completion model via" "XSuccessModel"
-        xsuccess -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
+        xsuccess -> spadl "Reads SPADL actions from" "Python import"
         vaep -> xsuccess "Weights score/concede deltas by completion probability (VAEP_adjusted) via" "injected model, predict_success()"
         analyst -> win_probability "Computes in-game win probability + goal leverage via" "compute_win_probability() / goal_leverage()"
-        win_probability -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
+        win_probability -> spadl "Reads SPADL actions from" "Python import"
         vaep -> win_probability "Weights VAEP_adjusted by goal leverage into xImpact (VAEP.rate_ximpact) via" "lazy import"
         // --- Relationships: TF-56 prescriptive defensive-positioning optimiser ---
         analyst -> positioning "Optimises the best reachable defensive shape + scores positioning_gap (INJECTED fitted xt) via" "optimise_positions() / compute_positioning_gap()"
@@ -191,10 +191,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         positioning -> spadl "Reads pitch geometry (field dims) from" "Python import"
         // --- Relationships: TF-52 event-only team KPIs ---
         analyst -> team_metrics "Computes event-only per-(game, team) team KPIs (pressing, progression, build-up, counter-press) via" "compute_team_kpis()"
-        team_metrics -> spadl "Reads SPADL actions, add_possessions, reflection + canonical id helpers from" "Python import"
+        team_metrics -> spadl "Reads SPADL actions, add_possessions + reflection from" "Python import"
         // --- Relationships: TF-53 event-only match outcome / win-probability / xPoints ---
         analyst -> match_outcome "Computes per-(game, team) win/draw/loss + xPoints from injected per-shot xG via" "compute_match_outcome()"
-        match_outcome -> spadl "Reads SPADL actions, add_possessions + canonical id helpers from" "Python import"
+        match_outcome -> spadl "Reads SPADL actions + add_possessions from" "Python import"
         # No analyst -> territorial_defense edge: the metric was DEMOTED to experimental (ADR-090,
         # construct-validity: instrument_void), so there is no public analyst-facing API. The container
         # is retained (private code, for the replacement-ghost redesign) with its internal deps below.

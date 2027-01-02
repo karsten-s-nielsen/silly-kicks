@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
 
 import scripts._coordination_thresholds as thr
+import scripts.validate_team_coordination as driver
 from scripts._coordination_gaps import detection_gap_rule
 from silly_kicks.coordination import CoordinationParams, detection_gap_errors
 
@@ -86,9 +89,10 @@ def test_many_short_gaps_do_not_hide_a_long_one_that_fails(monkeypatch):
 
 def test_the_band_of_a_candidate_holds_the_gaps_above_the_one_before():
     frames = _match(60.0)
-    bands = _bands(frames, _hide(frames, _spans([1.0, 1.04, 0.48, 0.04])))
+    assert 32.2 - 31.2 > 1.0  # the last gap lasts 1.0 s, and its times as floats say a little more
+    bands = _bands(frames, _hide(frames, [*_spans([1.0, 1.04, 0.48, 0.04]), (31.2, 1.0)]))
     counts = bands[bands["axis"] == "x"].set_index("candidate_s")["n_gaps"]
-    assert counts[counts > 0].to_dict() == {0.5: 1, 1.0: 1, 1.5: 1}
+    assert counts[counts > 0].to_dict() == {0.5: 1, 1.0: 2, 1.5: 1}
 
 
 def test_a_band_must_pass_on_both_axes_and_with_each_camera():
@@ -132,6 +136,13 @@ def test_a_camera_with_no_width_keeps_half_a_second_for_all():
     assert "no match with events" in none["why"] and "share 0.9" in none["why"]
     alone = detection_gap_rule(pd.DataFrame(), {})  # the run holds no provider with a camera
     assert (alone["max_detection_gap_s"], alone["why"]) == (0.5, "no estimate: no camera")
+
+
+def test_the_stage_tells_the_rule_which_camera_has_no_width():
+    camera = {"skillcorner": {"width_m": 30.0}, "gradientsports": {"width_m": None, "why": "no match with events"}}
+    ctx = SimpleNamespace(upstream={"camera": camera}.__getitem__)
+    got = driver._gap({"all": _made(cameras=("skillcorner",)), "a camera with no width": pd.DataFrame()}, ctx)
+    assert got["max_detection_gap_s"] == 0.5 and "gradientsports: no match with events" in got["why"]
 
 
 def test_the_shortest_result_with_one_match_out_counts():

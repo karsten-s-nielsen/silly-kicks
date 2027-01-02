@@ -44,9 +44,9 @@ def test_compute_collapse_differs_on_same_possession():
     indep = rows_by(compute_match_outcome(fx, xg_column="xg", params=_INDEP)[0])
     coll = rows_by(compute_match_outcome(fx, xg_column="xg", params=_COLLAPSE_ONLY)[0])
     # independent team10 pmf = PB([0.5,0.5]); collapsed = PB([0.75]) -> different p_win
-    assert abs(indep[10]["p_win"] - coll[10]["p_win"]) > 1e-3
+    assert abs(indep["10"]["p_win"] - coll["10"]["p_win"]) > 1e-3
     for r in (indep, coll):
-        r10 = r[10]
+        r10 = r["10"]
         assert abs(r10["p_win"] + r10["p_draw"] + r10["p_loss"] - 1.0) < 1e-12
 
 

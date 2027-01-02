@@ -60,11 +60,11 @@ RELIABILITY_MIN_N_GROUPS = 30
 RELIABILITY_MAX_CI_HALFWIDTH = 0.25
 #: A circular-mean construct whose overall mean resultant length is below this -> unmeasurable ("Rbar->0"):
 #: rotation-invariant circular reliability is undefined as concentration -> 0 (below R-bar 0.10 the distribution is
-#: effectively uniform and the circular-variance ratio is noise-dominated).
+#: effectively uniform and the statistic is noise-dominated).
 CIRCULAR_RELIABILITY_MIN_RBAR = 0.10
-#: An occlusion-decile bin with fewer than this many matches cannot estimate a stable median absolute error, so a
-#: construct whose curve needs that bin is not estimable per-construct (spec §8.2). Set from the 71-match
-#: fully-observed occlusion corpus (GS 64 + IDSSE 7); recorded in ``derivation.json``.
+#: A decile of the visible share, a set of match means or a band of detection gaps with fewer than this many matches
+#: gives no estimate, because its median error is not stable (spec §8.2). The camera test has seven matches, the
+#: public IDSSE ones (ADR-156).
 OCCLUSION_MIN_MATCHES_PER_BIN = 5
 #: The visibility bars (``_coordination_bars``): an error is at most this part of a spread.
 OCCLUSION_ERROR_LIMIT = 0.5

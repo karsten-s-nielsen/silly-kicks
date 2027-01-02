@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import doctest
 import pathlib
 from typing import cast
 
 import pytest
 
+import silly_kicks.coordination._config as config
 import silly_kicks.coordination._provider_params_generated as gen
 from silly_kicks.coordination._columns import COORD_METHOD_FAMILIES, TEAM_SIGNALS
 from silly_kicks.coordination._config import CoordinationParams
@@ -189,6 +191,11 @@ def test_parameters_with_an_override_are_no_default():
     assert changed.max_stoppage_s == 20.0
     assert changed.is_default() is False  # the caller chose the values
     assert CoordinationParams.default().is_default() is True
+
+
+def test_the_examples_of_the_parameters_are_right():
+    found = doctest.testmod(config)
+    assert found.attempted and not found.failed
 
 
 def test_hashable_and_equal_hash_for_equal_params():

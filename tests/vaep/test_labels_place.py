@@ -74,11 +74,11 @@ def _rows(rows: list[tuple]) -> pd.DataFrame:
     """Actions from ``(game, period, time, team, event, xg)``: event "goal", "owngoal" or "pass"."""
     return pd.DataFrame(
         {
-            "game_id": [r[0] for r in rows],
+            "game_id": [str(r[0]) for r in rows],
             "period_id": [r[1] for r in rows],
             "time_seconds": [r[2] for r in rows],
-            "team_id": [r[3] for r in rows],
-            "player_id": 7,
+            "team_id": [str(r[3]) for r in rows],
+            "player_id": "7",
             "type_id": [_SHOT if r[4] == "goal" else _PASS for r in rows],
             "result_id": [{"goal": _SUCCESS, "owngoal": _OWNGOAL}.get(r[4], _FAIL) for r in rows],
             "xg": [r[5] for r in rows],

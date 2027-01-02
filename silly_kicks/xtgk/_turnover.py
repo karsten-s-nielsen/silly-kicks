@@ -27,6 +27,7 @@ from sklearn.exceptions import NotFittedError
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._missing import _places, float_values, possession_ends, time_range, with_values
 from silly_kicks.spadl.utils import _sort_actions_chronological_or_action_id, add_possessions
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xtgk._moves import _is_turnover
 from silly_kicks.xtgk._possession_value import M, N, PossessionValue, PressureLevel, mirror_zone
 from silly_kicks.xthreat._grid import _get_flat_indexes, _rows_in_cells
@@ -201,7 +202,8 @@ class EmpiricalTurnoverValue:
 
         # A row with no period has no place in the order that the scan reads: it is no turnover and no next action of
         # one. A row with no time has its place between its neighbours.
-        a = with_values(actions, "period_id", where="EmpiricalTurnoverValue.fit")
+        a = require_typed_ids("EmpiricalTurnoverValue.fit", actions)
+        a = with_values(a, "period_id", where="EmpiricalTurnoverValue.fit")
         a = a.reset_index(drop=True).copy()
         if "game_id" not in a.columns or a["game_id"].isna().any():
             raise ValueError(

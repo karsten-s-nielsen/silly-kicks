@@ -104,6 +104,17 @@ def test_man_advantage_second_yellow_becomes_red():
     assert st[st["action_id"] == 7].iloc[0]["man_advantage"] == 1  # B a man down after 2nd yellow
 
 
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["none", "nan", "na"])
+def test_a_yellow_card_with_no_team_counts_for_no_team(mark):
+    a = _actions()
+    a.loc[len(a)] = ["g1", 5, 1, "B", 52, FOUL, YEL]
+    a.loc[len(a)] = ["g1", 6, 1, mark, 54, FOUL, YEL]
+    a.loc[len(a)] = ["g1", 7, 1, "A", 60, PASS, SUCC]
+    a["player_id"] = [None, None, None, None, None, "p9", "p9", None]  # the second yellow card of p9 has no team
+    st = derive_match_states(a, games=_GAMES, params=_P)
+    assert st["man_advantage"].tolist() == [0] * 8
+
+
 def test_id_based_scoring_matches_vaep_labels_names():
     # TF63-PLAN-04 / SPEC-08: the id-based goal rule (what _state uses) must equal vaep.labels' name-based
     # predicate on a fixture.

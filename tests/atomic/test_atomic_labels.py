@@ -33,12 +33,12 @@ def test_the_action_window_xg_label_holds_the_action_itself() -> None:
     pass_id, goal_id, owngoal_id = (atomicconfig.actiontype_id[n] for n in ("pass", "goal", "owngoal"))
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "period_id": [1] * 5,
             "action_id": list(range(5)),
             "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
-            "team_id": [1, 1, 1, 2, 2],
-            "player_id": [11, 12, 13, 21, 22],
+            "team_id": ["1", "1", "1", "2", "2"],
+            "player_id": ["11", "12", "13", "21", "22"],
             "type_id": [pass_id, pass_id, goal_id, pass_id, pass_id],
             "bodypart_id": [0] * 5,
             "x": [50.0] * 5,
@@ -66,12 +66,12 @@ def test_the_action_window_xg_label_holds_an_action_with_no_team_id() -> None:
     pass_id, goal_id, owngoal_id = (atomicconfig.actiontype_id[n] for n in ("pass", "goal", "owngoal"))
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "period_id": [1] * 5,
             "action_id": list(range(5)),
             "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
-            "team_id": pd.Series([1, 1, None, 2, None], dtype=object),
-            "player_id": [11, 12, 13, 21, 22],
+            "team_id": pd.Series(["1", "1", None, "2", None], dtype=object),
+            "player_id": ["11", "12", "13", "21", "22"],
             "type_id": [pass_id, pass_id, goal_id, pass_id, owngoal_id],
             "bodypart_id": [0] * 5,
             "x": [50.0] * 5,

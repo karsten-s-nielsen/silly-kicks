@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence, Set
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id, canonical_id_series
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import (
     DU_CONTESTED,
@@ -151,21 +152,28 @@ def compute_duel_ratings(
     initial_ratings: Mapping[Any, GlickoState] | None = None,
     window: Collection[Any] | None = None,
     window_stat: str = "as_of_end",
+    match_order: Sequence[Any] | None = None,
     params: DuelRatingParams = _DEFAULT,
 ) -> tuple[pd.DataFrame, DuelRatingReport]:
     """Per-(player, match) Glicko-2 duel ratings from SPADL ``actions``.
 
     Extracts duels (native sportec winner/loser, else the tackle/take_on adjacency), then processes
-    each MATCH as one Glicko-2 rating period in ascending-``game_id`` order (a chronology proxy when
-    no match date is available), carrying ratings forward across matches. Emits one row per
-    ``(game_id, player_id)`` for every player who CONTESTED >= 1 duel that match, holding the player's
-    post-match ``(rating, RD, volatility)`` and win/loss tallies. Player-id keys are canonicalised
-    (ADR-019); the raw ``player_id`` is emitted. Indeterminate duels are excluded and counted (ADR-042).
+    each MATCH with a duel as one Glicko-2 rating period in ascending-``game_id`` order (a chronology proxy when
+    no match date is available), carrying ratings forward across matches. If the ``game_id`` of each of them is a
+    whole number (the digits 0 to 9 alone), that is the order of the numbers: ``"9"`` before ``"10"``. If one is
+    not, all go in the order of the text. The duels with no ``game_id`` are one match, the last one. Emits one
+    row per ``(game_id, player_id)`` for every player who CONTESTED >= 1 duel that match, holding the
+    player's post-match ``(rating, RD, volatility)`` and win/loss tallies. Indeterminate duels are excluded
+    and counted (ADR-042).
 
-    ``initial_ratings`` (keyed by any id representation -- canonicalised on ingest) SEEDS the running
-    state so a later batch RESUMES rather than recomputing the world; the running state after the last
-    match is returned as ``DuelRatingReport.final_ratings`` (canonical-keyed), so
-    ``compute_duel_ratings(m1+m2)`` final ratings equal two batches threaded via ``initial_ratings``.
+    ``initial_ratings`` (keyed by the player id) SEEDS the running state so a later batch RESUMES rather
+    than recomputing the world; the running state after the last match is returned as
+    ``DuelRatingReport.final_ratings``, so ``compute_duel_ratings(m1+m2)`` final ratings equal two batches
+    threaded via ``initial_ratings``.
+
+    ``match_order`` (the ``game_id`` of each match, in the order of the dates) takes the place of the order
+    above. It may name matches that ``actions`` does not hold. It is a ``ValueError`` if it does not name a match
+    with a duel, if it names one match two times, or if it is a set.
 
     ``window`` (a collection of ``game_id``s) slices the trajectory (spec 5b.4) -- one row per player
     (``game_id`` NA), ratings are cumulative NOT summed: ``window_stat="as_of_end"`` (default) is the
@@ -186,41 +194,44 @@ def compute_duel_ratings(
     if window_stat not in _WINDOW_STATS:
         raise ValueError(f"unknown window_stat {window_stat!r}; expected one of {sorted(_WINDOW_STATS)}")
 
+    seed_map = dict(initial_ratings or {})
+    window = None if window is None else frozenset(np.nan if pd.isna(g) else g for g in window)
+    require_typed_ids("compute_duel_ratings", initial_ratings=list(seed_map), window=window, match_order=match_order)
     games, extract_report = extract_duels(actions)
 
     by_game: dict[Any, list[Any]] = defaultdict(list)
     for d in games:
         by_game[d.game_id].append(d)
-    try:
-        ordered = sorted(by_game)
-    except TypeError:  # heterogeneous game_id types -> stable string order
-        ordered = sorted(by_game, key=str)
+    matches = sorted(g for g in by_game if pd.notna(g))
+    if match_order is not None:
+        named, matches = list(match_order), [g for g in match_order if g in by_game and pd.notna(g)]
+        if isinstance(match_order, Set) or len({*named}) < len(named) or len(matches) < sum(map(pd.notna, by_game)):
+            raise ValueError("compute_duel_ratings: match_order must name each match one time, in an order")
+    elif all(g.isascii() and g.isdigit() for g in matches):
+        matches.sort(key=int)
+    ordered = [*matches, *(g for g in by_game if pd.isna(g))]
     game_order = {g: i for i, g in enumerate(ordered)}
 
-    seed_map = {canonical_id(k): v for k, v in initial_ratings.items()} if initial_ratings else {}
     ratings: dict[Any, GlickoState] = dict(seed_map)
     rows: list[dict[str, Any]] = []
     for game_id in ordered:
         period_games: list[tuple[Any, Any, float]] = []
         tally: dict[Any, dict[str, Any]] = {}
         for d in by_game[game_id]:
-            w, loser = canonical_id(d.winner_player), canonical_id(d.loser_player)
-            period_games.append((w, loser, 1.0))
-            tw = tally.setdefault(w, {"contested": 0, "won": 0, "lost": 0, "raw": d.winner_player, "source": d.source})
+            period_games.append((d.winner_player, d.loser_player, 1.0))
+            tw = tally.setdefault(d.winner_player, {"contested": 0, "won": 0, "lost": 0, "source": d.source})
             tw["contested"] += 1
             tw["won"] += 1
-            tl = tally.setdefault(
-                loser, {"contested": 0, "won": 0, "lost": 0, "raw": d.loser_player, "source": d.source}
-            )
+            tl = tally.setdefault(d.loser_player, {"contested": 0, "won": 0, "lost": 0, "source": d.source})
             tl["contested"] += 1
             tl["lost"] += 1
         ratings = update_glicko(ratings, period_games, params=params)
-        for canon_p, t in tally.items():
-            st = ratings[canon_p]
+        for player_id, t in tally.items():
+            st = ratings[player_id]
             rows.append(
                 {
                     "game_id": game_id,
-                    "player_id": t["raw"],
+                    "player_id": player_id,
                     DU_RATING: st.rating,
                     DU_RATING_DEVIATION: st.rd,
                     DU_VOLATILITY: st.volatility,
@@ -228,7 +239,6 @@ def compute_duel_ratings(
                     DU_WON: t["won"],
                     DU_LOST: t["lost"],
                     DU_WINNER_SOURCE: t["source"],
-                    "_canon": canon_p,
                     "_order": game_order[game_id],
                 }
             )
@@ -259,14 +269,13 @@ def _slice_window(
     params: DuelRatingParams,
 ) -> list[dict[str, Any]]:
     """Collapse the per-(player, match) snapshots to one trajectory-slice row per player (spec 5b.4)."""
-    wanted = set(canonical_id_series(pd.Series(list(window), dtype="object")))
     full: dict[Any, list[dict[str, Any]]] = defaultdict(list)
     for r in rows:
-        full[r["_canon"]].append(r)
+        full[r["player_id"]].append(r)
     out: list[dict[str, Any]] = []
-    for canon_p, frows in full.items():
+    for player_id, frows in full.items():
         frows.sort(key=lambda r: r["_order"])
-        win = [r for r in frows if canonical_id(r["game_id"]) in wanted]
+        win = [r for r in frows if r["game_id"] in window]
         if not win:
             continue
         last = win[-1]
@@ -281,7 +290,7 @@ def _slice_window(
             if base is not None:
                 base_rating, base_rd, base_vol = base[DU_RATING], base[DU_RATING_DEVIATION], base[DU_VOLATILITY]
             else:
-                seed = seed_map.get(canon_p) or params.initial_state()
+                seed = seed_map.get(player_id) or params.initial_state()
                 base_rating, base_rd, base_vol = seed.rating, seed.rd, seed.volatility
             rating = last[DU_RATING] - base_rating
             rd = last[DU_RATING_DEVIATION] - base_rd
@@ -289,7 +298,7 @@ def _slice_window(
         out.append(
             {
                 "game_id": pd.NA,
-                "player_id": last["player_id"],
+                "player_id": player_id,
                 DU_RATING: rating,
                 DU_RATING_DEVIATION: rd,
                 DU_VOLATILITY: vol,

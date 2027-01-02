@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl import utils as _spadl_utils  # a module, so its decorated helpers stay out of this namespace
 from silly_kicks.spadl.utils import (
@@ -18,6 +17,7 @@ from silly_kicks.spadl.utils import (
     _add_pre_shot_gk_context,
     _coverage_metrics,
 )
+from silly_kicks.typed_ids import require_typed_ids
 
 from . import config as spadlconfig
 from .schema import ATOMIC_SPADL_COLUMNS
@@ -434,6 +434,7 @@ def add_gk_distribution_metrics(
         # Filter to launches:
         launches = atomic[atomic["is_launch"]]
     """
+    actions = require_typed_ids("add_gk_distribution_metrics", actions)
     return _add_gk_distribution_metrics(
         actions,
         xt_grid=xt_grid,
@@ -461,20 +462,10 @@ def _atomic_pass_succeeded(out: pd.DataFrame) -> np.ndarray:
     offside), no following row (last row of game/period), or a cross-period boundary -- is treated as
     failure for xT purposes (``gk_xt_delta = NaN``).
     """
-    n = len(out)
-    type_id = out["type_id"].to_numpy()
-    next_type = np.full(n, -1, dtype=type_id.dtype)
-    next_type[:-1] = type_id[1:]
-
-    game_id = _raw_ids(out["game_id"])
-    period_id = out["period_id"].to_numpy()
-    next_game = np.full(n, -1, dtype=game_id.dtype)
-    next_game[:-1] = game_id[1:]
-    next_period = np.full(n, -1, dtype=period_id.dtype)
-    next_period[:-1] = period_id[1:]
-    same_game_period = (next_game == game_id) & (next_period == period_id)
-
-    return same_game_period & (next_type == spadlconfig.actiontype_id["receival"])
+    game, period = out["game_id"], out["period_id"]
+    same_game_period = (game.shift(-1) == game) & (period.shift(-1) == period)
+    received = out["type_id"].shift(-1) == spadlconfig.actiontype_id["receival"]
+    return (same_game_period & received).to_numpy(dtype=bool, na_value=False)
 
 
 _ATOMIC_SHOT_TYPE_NAMES: Final[frozenset[str]] = frozenset({"shot", "shot_penalty"})
@@ -696,7 +687,7 @@ def validate_atomic_spadl(
     return df
 
 
-def play_left_to_right(actions: pd.DataFrame, home_team_id: int | str) -> pd.DataFrame:
+def play_left_to_right(actions: pd.DataFrame, home_team_id: str) -> pd.DataFrame:
     """Mirror away-team atomic rows from absolute-frame to SPADL LTR convention.
 
     Public boundary helper for callers who hold atomic actions in
@@ -716,13 +707,8 @@ def play_left_to_right(actions: pd.DataFrame, home_team_id: int | str) -> pd.Dat
     ----------
     actions : pd.DataFrame
         Atomic actions in absolute-frame-home-right convention.
-    home_team_id : int | str
-        ID of the home team. Must be comparable to the ``actions["team_id"]``
-        id domain: ``team_id`` dtype is provider-dependent (``int64`` for
-        StatsBomb / Opta / Wyscout, object-string for the kloppy-family and
-        Sportec, nullable ``Int64`` for Gradient Sports). Comparison is
-        dtype-safe (ADR-019), so a value-equal scalar of either dtype resolves
-        identically -- but the VALUE must identify the home team.
+    home_team_id : str
+        ID of the home team, as text. The rows of each other team are mirrored.
 
     Returns
     -------
@@ -740,15 +726,13 @@ def play_left_to_right(actions: pd.DataFrame, home_team_id: int | str) -> pd.Dat
 
         from silly_kicks.atomic.spadl.utils import play_left_to_right
 
-        ltr = play_left_to_right(absolute_frame_atomic, home_team_id=100)
+        ltr = play_left_to_right(absolute_frame_atomic, home_team_id="100")
         # All away-team actions now have flipped (x, y) and negated (dx, dy).
     """
-    from silly_kicks.id_compat import ids_match
-
+    actions = require_typed_ids("play_left_to_right", actions, home_team_id=home_team_id)
     # ADR-045: one seam. This site was already CORRECT -- it is migrated, not fixed, so the
     # point/vector contract lives in the registry rather than in hand-written copies.
-    # No .fillna(False): ids_match already returns non-nullable bool (see spadl play_left_to_right).
-    away_idx = ~ids_match(actions.team_id, home_team_id)
+    away_idx = actions["team_id"] != home_team_id
     return reflect(actions, away_idx, kinds=ATOMIC_SPADL_REFLECTION_KINDS)
 
 

@@ -6,7 +6,7 @@ Event-only, per-(goalkeeper, match): from SPADL ``actions`` + an INJECTED per-sh
 reported with and without in-play penalties. Own goals / blocked shots / the penalty shootout are
 excluded (spec §6.2).
 
-Hexagonal / event-only: imports ``silly_kicks.spadl`` (config) + ``silly_kicks.id_compat`` +
+Hexagonal / event-only: imports ``silly_kicks.spadl`` (config) + ``silly_kicks.typed_ids`` +
 ``silly_kicks.keeper_identity`` ONLY; NEVER ``silly_kicks.tracking`` (pinned by
 ``tests/shot_stopping/test_import_allowlist.py``). NOTHING imports ``shot_stopping``. Additive -- no
 VAEP/tracking retrain.
