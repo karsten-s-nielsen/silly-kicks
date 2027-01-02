@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Date | 2027-01-01 |
-| Status | Approved by the owner on 2027-01-01, with form A of each point of section 6. The SHA-256 of the approved file is `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`. Four places were corrected after the approval, on 2027-01-01, because the text was not right or the owner answered one more question (an action with no team): 3.4 with row 14 of 4.2; 4.1; the rows 5 and 17 to 19 of 4.2, with 2.3 and the fourth group of 4.3; and 9.4. The plan gives the ground of each |
+| Status | Approved by the owner on 2027-01-01, with form A of each point of section 6. The SHA-256 of the approved file is `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`. Five places were corrected after the approval, four on 2027-01-01 and row 11 of 4.2 on 2027-01-02, because the text was not right or the owner answered one more question (an action with no team): 3.4 with row 14 of 4.2; 4.1; the rows 5 and 17 to 19 of 4.2, with 2.3 and the fourth group of 4.3; 9.4; and row 11 of 4.2. The plan gives the ground of each |
 | Base | `main` at 016403d1 (4.169.0). Every number here was measured on it |
 | Branch | `feat/one-id-form-3`, made at the start of the build |
 | Commits | One |
@@ -230,7 +230,7 @@ A fitted model keeps its value: its features hold no id.
 | 8 | `holdout_split(key_cols=)`, `compute_holdout_nll_per_group(group_col=)` with a named column of numbers. `action_id`, `frame_id` and `period_id` are no such column: they give an answer as before | an answer | `TypeError` that names the column | `test_a_column_that_the_caller_names_is_text_and_may_be_a_category` and its twin for the keeper column; `test_a_named_period_may_be_a_number_or_its_text` |
 | 9 | `compute_win_probability`, `goal_leverage`, and `VAEP.rate_ximpact`, which calls the second: a match whose home team is missing as `nan` or `pd.NA` | values, as if the away team played. `None` gave no value (`unresolved_state`) | no value for each mark of a missing team | `test_a_match_with_no_home_team_has_no_value` |
 | 10 | `compute_team_kpis`: a missing game with several marks (`None`, `nan`, `pd.NA`) in one table | the report counts one match for each mark | one match for all rows with no game | `test_the_rows_with_no_match_are_one_match_in_the_report` |
-| 11 | `extract_duels`: a missing team | the mark of the caller | `nan` | `test_a_missing_team_has_one_mark` |
+| 11 | `extract_duels`: a missing team. Each function of the strict packages that gives a table of the caller back: a missing id, and a `frame_id` of the dtype `Int64` that misses a number | the mark of the caller; `Int64` | `nan`; `float64` | `test_a_missing_team_has_one_mark`; `tests/test_typed_ids.py` |
 | 12 | A function that gives the table of actions of the caller back, with an id as a category of texts | the category | the same texts as plain text | `tests/test_typed_ids.py` |
 | 13 | `rate` of `VAEP` and its two variants: `period_id` as the text of a number | `ValueError` | the answer for the number (ADR-141) | `test_a_period_or_a_frame_as_text_is_its_number` |
 | 14 | The six functions of the two formulas: another number of probabilities than actions, also with no action | too many: `IndexError`, or `IndexingError` in the atomic formula. Too few, the last ones not there: the right values of the others. Too few, the first ones not there: the first value is wrong, and the others that are there are right | `ValueError` | the length case of `test_a_probability_belongs_to_the_action_in_its_place` |

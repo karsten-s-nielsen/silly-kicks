@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — the next release: the packages that read events read ids as text alone (ADR-155, cycle 3).** `duels`, `expected_passing`, `match_outcome`, `mcp`, `shot_stopping`, `team_metrics`, `territory`, `win_probability`, `xg`, `xsuccess`, `xtgk`, `vaep`, `atomic.vaep`, `xthreat` and `calibration` refuse a number id with a `TypeError` that names the adapter. A VAEP probability belongs to the action in its place, and nine enrichers of `tracking` take a row by its place, so two rows may share a label. An action with no team has no `das_opponent`, and no VAEP value where the value reads the action before. The duel ratings go by the number of the match, or by `match_order=`. No shipped model is fit again.
+**Current — 4.170.0: the packages that read events read ids as text alone (ADR-155, cycle 3).** `duels`, `expected_passing`, `match_outcome`, `mcp`, `shot_stopping`, `team_metrics`, `territory`, `win_probability`, `xg`, `xsuccess`, `xtgk`, `vaep`, `atomic.vaep`, `xthreat` and `calibration` refuse a number id with a `TypeError` that names the adapter. A VAEP probability belongs to the action in its place, and nine enrichers of `tracking` take a row by its place, so two rows may share a label. An action with no team has no `das_opponent`, and no VAEP value where the value reads the action before. The duel ratings go by the number of the match, or by `match_order=`. No shipped model is fit again.
 
 ---
 

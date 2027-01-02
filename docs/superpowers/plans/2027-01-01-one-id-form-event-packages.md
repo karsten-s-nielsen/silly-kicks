@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.10 to 3.12, pandas 2.3.3 and 3.1.2, numpy. The DGX for one count on the standing sample.
 
-**Spec:** `docs/superpowers/specs/2027-01-01-one-id-form-event-packages-design.md` (draft 5, `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`). Read the section that each task names. The spec wins over this plan, but for the four places of "Corrections of the approved spec": there this plan has the right text. Any other difference goes to the supervisor.
+**Spec:** `docs/superpowers/specs/2027-01-01-one-id-form-event-packages-design.md` (draft 5, `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`). Read the section that each task names. The spec wins over this plan, but for the five places of "Corrections of the approved spec": there this plan has the right text. Any other difference goes to the supervisor.
 
 **Status:** Round 3 of the plan. Both reviewers and the supervisor approved it on 2027-01-01. The owner approved the spec and its four points on 2027-01-01T16:11:23.412Z, and answered one more question on 2027-01-01T18:19:20.888Z. Each answer is the first form, with no note:
 
@@ -46,7 +46,7 @@
 
 ## Corrections of the approved spec
 
-The probe of "Review Focus" found two places where the approved text is not right, the answer `No team` changes a third, and a count of tests is not complete. The copy of the spec that goes into the repository says the right thing in these places. It says too that they were corrected after the approval, with the date. For the places 1, 2 and 4 no rule and no code changes.
+The probe of "Review Focus" found two places where the approved text is not right, the answer `No team` changes a third, and a count of tests is not complete. The first matches of the count showed a fifth place, on 2027-01-02. The copy of the spec that goes into the repository says the right thing in these places. It says too that they were corrected after the approval, with the date. For the places 1, 2, 4 and 5 no rule and no code changes.
 
 **1. The public formula of VAEP, and the atomic one, with another number of probabilities than actions** (`value`, `offensive_value`, `defensive_value`). Section 3.4 decides the error. Its reason "So the new rule takes no right answer away" is false, and table 4.2 names only the case of no action (row 14). The row is, measured on both pandas:
 
@@ -79,6 +79,8 @@ Section 4.3 gets a fourth group: **the values of an action with no team,** wrong
 **For Gradient Sports this means:** the actions of `bridge.to_actions` have text ids since 4.160.0, so their VAEP values are wrong from 4.160.0 to 4.169.0. The converter in a direct call gave `Int64` until 4.168.0, so there 4.169.0 alone is wrong. 342 of 41,776 actions in 30 matches have no team, so at most 684 actions of these matches have such a VAEP value. **No script of this repository stores a VAEP value or `das_opponent` of an action.** The lakehouse stores both. It gives an unknown team a text of its own before the call, so the library sees a third team there, before this release and after it.
 
 **4. The tests of the form of an id.** Section 9.4, point 4, counts 20 of them, by a search of test names. A search of the red tests by their text (`spell_reds.py`) found ten more that are green with `LENIENT=1`. They stand in the tables of Tasks 3, 7 and 8, so the number is 30.
+
+**5. The mark of a missing id in a table that a function gives back (row 11 of 4.2).** The row names `extract_duels` alone. The check gives the table back with one mark for a missing id, `nan`, and a nullable number column that misses a number becomes `float64` (ADR-155, point 4). So each function of the strict packages that gives the table of its caller back changes the mark too. The change log names it, and the count permits it for these functions alone.
 
 ## Global Constraints
 

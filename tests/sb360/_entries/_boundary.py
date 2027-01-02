@@ -664,7 +664,8 @@ def _call_xg(actions, frames, links, home_team_id):
     from silly_kicks.xg import add_xg
     from tests.xg.test_xg import fitted_model
 
-    return add_xg(actions, _with_directions(frames, home_team_id), model=fitted_model("players"))
+    frames = to_typed_ids(_with_directions(frames, home_team_id))
+    return add_xg(to_typed_ids(actions), frames, model=fitted_model("players"))
 
 
 def _xg_axis(*, keeper: bool) -> dict:

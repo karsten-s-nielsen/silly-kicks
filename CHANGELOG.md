@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — the event packages, `vaep`, `xthreat` and `calibration` read ids as text alone
+## [4.170.0] — 2027-01-02 — the event packages, `vaep`, `xthreat` and `calibration` read ids as text alone (PR-S236)
 
 ### Changed (behaviour notice)
 
@@ -99,7 +99,7 @@ Sports matches of the bridge are such ids.
 | `fit_frozen_xt`, a missing id in `exclude_match_ids` | on pandas 3 the rows stayed in the fit, with no error | the rows with no match go out, for each mark | fit again, if the list held one |
 | `compute_win_probability`, `goal_leverage`, `VAEP.rate_ximpact`: a home team that is missing as `nan` or `pd.NA` | values, as if the away team played | no value, as for `None` | nothing |
 | `compute_team_kpis`, a missing game with several marks | the report counted one match for each | one match | nothing |
-| a table that a function of these packages gives back: a missing id; an id as a category; a `frame_id` of the dtype `Int64` that misses a number | the mark of the caller, for example `pd.NA`; the category; `Int64` | `nan`; plain text; `float64` | `isna()` |
+| a table of the caller that a function of these packages gives back: a missing id; an id as a category; a `frame_id` of the dtype `Int64` that misses a number | the mark of the caller, for example `pd.NA`; the category; `Int64` | `nan`; plain text; `float64` | `isna()` |
 | `rate` and its two variants, `enrich_invariant`, `enrich_full`: `period_id` or `frame_id` as the text of a number | `ValueError` | the answer of the number | nothing |
 | a category that names an id with no row: `compute_team_kpis`, `build_ghost_frames`, `impose_defending_keeper_dose`, four functions of `restdefense`, `compute_holdout_nll_per_group` | an error, or one group too many | the right answer | nothing |
 | `enrich_invariant`, `enrich_full`, a player of a frame whose team is `pd.NA` | `TypeError` | the answer of `nan` | nothing |

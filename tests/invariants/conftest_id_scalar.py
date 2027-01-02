@@ -97,6 +97,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking._goal_map_helpers import goal_map_like_home_team_id
 
 # --------------------------------------------------------------------------------------
@@ -412,7 +413,7 @@ def xt_model():
 def gamestates_2():
     from silly_kicks.vaep.feature_framework import gamestates
 
-    return gamestates(tracking_actions(), nb_prev_actions=2)
+    return gamestates(to_typed_ids(tracking_actions()), nb_prev_actions=2)
 
 
 # --------------------------------------------------------------------------------------
@@ -508,14 +509,14 @@ def _spadl_entries() -> list[IdScalarEntry]:
 
     def _states(frame):
         # The vaep helpers mutate in place -- hand each call its own copies.
-        return [frame.copy(), frame.copy()]
+        return [to_typed_ids(frame), to_typed_ids(frame)]
 
     return [
         # The four `play_left_to_right` siblings: the KNOWN-LIVE shape (see module docstring).
         _e("silly_kicks.spadl.utils.play_left_to_right", lambda s: spadl_utils.play_left_to_right(spadl_actions(), s)),
         _e(
             "silly_kicks.atomic.spadl.utils.play_left_to_right",
-            lambda s: atomic_spadl_utils.play_left_to_right(atomic_actions(), s),
+            lambda s: atomic_spadl_utils.play_left_to_right(to_typed_ids(atomic_actions()), s),
         ),
         _e(
             "silly_kicks.vaep.features.core.play_left_to_right",
