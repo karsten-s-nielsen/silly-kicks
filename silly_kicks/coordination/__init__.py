@@ -21,6 +21,7 @@ from silly_kicks.coordination._columns import (
     COORDINATION_CLUSTER_TEAM_COLUMNS,
     COORDINATION_CLUSTER_TEAM_KEYS,
     COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS,
+    COORDINATION_COVERAGE_COLUMNS,
     COORDINATION_PAIR_COLUMNS,
     COORDINATION_PAIR_KEYS,
     COORDINATION_PAIR_METRIC_COLUMNS,
@@ -50,8 +51,10 @@ from silly_kicks.coordination._compute import (
     compute_team_coordination,
     compute_vector_coding,
     rsi_switch_times,
+    score_coordination_signals,
 )
 from silly_kicks.coordination._config import CoordinationParams
+from silly_kicks.coordination._gaps import detection_gap_errors
 from silly_kicks.coordination._kernels._circular import circular_reliability
 from silly_kicks.coordination._report import CoordinationCoverageWarning, CoordinationReport
 from silly_kicks.coordination._series import compute_coordination_series
@@ -70,6 +73,7 @@ __all__ = [
     "COORDINATION_CLUSTER_TEAM_COLUMNS",
     "COORDINATION_CLUSTER_TEAM_KEYS",
     "COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS",
+    "COORDINATION_COVERAGE_COLUMNS",
     "COORDINATION_PAIR_COLUMNS",
     "COORDINATION_PAIR_KEYS",
     "COORDINATION_PAIR_METRIC_COLUMNS",
@@ -109,9 +113,11 @@ __all__ = [
     "compute_spectral",
     "compute_team_coordination",
     "compute_vector_coding",
+    "detection_gap_errors",
     "period_windows",
     "possession_windows_from_actions",
     "possession_windows_from_frames",
     "reliability_kind",
     "rsi_switch_times",
+    "score_coordination_signals",
 ]

@@ -19,12 +19,21 @@ _SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
-from scripts._coordination_occlusion import fov_mask, simulate_broadcast_occlusion  # noqa: E402
-from scripts.derive_coordination_params import _bridge_rmse, _position_noise_rms  # noqa: E402
-from tests.coordination._fixtures import make_coordination_match  # noqa: E402
+from _fake_corpus import make_loaded  # noqa: E402
+
+from scripts import _coordination_derivation as d1  # noqa: E402
+from scripts import _coordination_occlusion as occlusion  # noqa: E402
+from scripts._coordination_bars import derive_bars, without_bars  # noqa: E402
+from scripts._coordination_corpus import build_windows  # noqa: E402
+from scripts._coordination_occlusion import (  # noqa: E402
+    fov_mask,
+    player_period_row_groups,
+    simulate_broadcast_occlusion,
+)
+from silly_kicks.coordination import build_coordination_signals, score_coordination_signals  # noqa: E402
+from tests.coordination._fixtures import make_coordination_actions, make_coordination_match  # noqa: E402
 
 _WIDTH_M = 40.0
-_GAP_S = 0.4
 
 
 def _two_halves() -> pd.DataFrame:
@@ -33,33 +42,6 @@ def _two_halves() -> pd.DataFrame:
     up = (f["period_id"] == 2).to_numpy() & ~f["is_ball"].to_numpy(bool)
     f.loc[up, "x"] = f.loc[up, "x"] + 30.0
     return f.reset_index(drop=True)
-
-
-def _bridge_oracle(frames: pd.DataFrame, mask: np.ndarray, gap_s: float) -> float:
-    """Independent per-(game, period, player) bridge RMSE: every masked run of at most ``gap_s`` with a detected row
-    on both sides, linearly bridged from those two rows, against the true positions."""
-    max_run = round(gap_s * float(frames["frame_rate"].iloc[0]))
-    sq: list[float] = []
-    players = frames.assign(_det=mask)[~frames["is_ball"].to_numpy(bool)]
-    for _key, g in players.groupby(["game_id", "period_id", "player_id"], sort=True, observed=True):
-        g = g.sort_values("time_seconds", kind="mergesort")
-        det, x, y = g["_det"].to_numpy(), g["x"].to_numpy(float), g["y"].to_numpy(float)
-        i = 0
-        while i < len(g):
-            if det[i]:
-                i += 1
-                continue
-            j = i
-            while j < len(g) and not det[j]:
-                j += 1
-            if j - i <= max_run and i > 0 and j < len(g):
-                for k in range(i, j):
-                    frac = (k - (i - 1)) / (j - (i - 1))
-                    xe = x[i - 1] + (x[j] - x[i - 1]) * frac
-                    ye = y[i - 1] + (y[j] - y[i - 1]) * frac
-                    sq.append((xe - x[k]) ** 2 + (ye - y[k]) ** 2)
-            i = j
-    return float(np.sqrt(np.mean(sq)))
 
 
 def test_fixture_preconditions():
@@ -71,30 +53,6 @@ def test_fixture_preconditions():
     assert p2["x"].mean() - p1["x"].mean() > 25.0
     mask = fov_mask(f, width_m=_WIDTH_M)
     assert 0.2 < (~mask[~f["is_ball"].to_numpy(bool)]).mean() < 0.9
-
-
-def test_noise_floor_is_computed_within_each_period():
-    # A-04 + A-14: the floor is the median over per-(game, period, player, axis) residual-analysis intercepts, so the
-    # +30 m jump at the period boundary never enters a player's run. Period-grouped it stays near the planted 0.3 m;
-    # interleaving a player's two halves on the period-relative clock inflates it to metres.
-    from silly_kicks.tracking.preprocess._butterworth import residual_analysis_noise_rms
-
-    f = _two_halves()
-    real = _position_noise_rms(f)
-    per = [_position_noise_rms(f[(f["period_id"] == p).to_numpy()]) for p in (1, 2)]
-    assert real < 1.0 and all(x < 1.0 for x in per)  # period-grouped: the +30 m step does not leak
-    assert abs(real - float(np.median(per))) < 0.15  # the union median tracks the per-period medians (~0.3 m)
-    # non-vacuity: ONE player's two halves, concatenated on the period-relative clock as a single series (the A-04
-    # trap), carry the +30 m step and blow the residual-analysis floor past a metre.
-    pid = f.loc[~f["is_ball"].to_numpy(bool), "player_id"].iloc[0]
-    one = f[(f["player_id"] == pid) & ~f["is_ball"].to_numpy(bool)].sort_values("time_seconds")
-    assert residual_analysis_noise_rms(one["x"].to_numpy(dtype=float), 25.0, np.arange(0.1, 5.0, 0.05)) > 1.0
-
-
-def test_bridge_rmse_is_computed_within_each_period():
-    f = _two_halves()
-    mask = fov_mask(f, width_m=_WIDTH_M)
-    assert _bridge_rmse(f, mask, _GAP_S) == pytest.approx(_bridge_oracle(f, mask, _GAP_S), rel=1e-12)
 
 
 def test_occlusion_interpolates_within_each_period():
@@ -124,3 +82,62 @@ def test_occlusion_preserves_float32_storage_dtype():
     )
     for axis in ("x", "y"):
         np.testing.assert_array_equal(out[axis].to_numpy(), ref[axis].to_numpy(dtype=np.float64).astype(np.float32))
+
+
+@pytest.mark.parametrize("missing", [["x", "y"], ["y"]])
+def test_a_row_with_no_position_stays_empty_and_no_line_starts_there(missing):
+    f = _two_halves()
+    shown = fov_mask(f, width_m=_WIDTH_M)
+    rows = next(r for _key, r in player_period_row_groups(f) if (np.diff(shown[r].astype(int)) < 0).any())
+    last = np.flatnonzero(np.diff(shown[rows].astype(int)) < 0)[0]  # the last row before the camera loses the player
+    f.loc[rows[last : last + 2], missing] = np.nan
+    assert fov_mask(f, width_m=_WIDTH_M)[rows[last : last + 2]].all()  # the file is empty there: no camera hides it
+    out = simulate_broadcast_occlusion(f, width_m=_WIDTH_M)
+    pd.testing.assert_frame_equal(out[["x", "y"]].isna(), f[["x", "y"]].isna())
+
+
+@pytest.fixture(scope="module")
+def one_match():
+    """One outfield player has no position in one frame, as in the files of the public matches (ADR-148)."""
+    frames = make_coordination_match(seconds=90.0, hz=10.0, provider="sportec", periods=1)
+    outfield = np.flatnonzero(frames["player_id"].notna() & ~frames["is_goalkeeper"])
+    frames.loc[frames.index[outfield[len(outfield) // 2]], ["x", "y"]] = np.nan
+    return make_loaded("sportec", "1", frames=frames, actions=make_coordination_actions(frames))
+
+
+def _judged_rows(loaded, width_m: float) -> pd.DataFrame:
+    return d1.occlusion_match(loaded, width_m, d1._interim_params())
+
+
+@pytest.mark.filterwarnings("ignore::silly_kicks.coordination.CoordinationCoverageWarning")
+def test_a_camera_that_hides_nobody_changes_no_value(one_match):
+    rows = _judged_rows(one_match, 105.0)  # as wide as the pitch
+    assert len(rows) and (rows["value_camera"] == rows["value"]).all() and (rows["share"].dropna() == 1.0).all()
+
+
+@pytest.mark.filterwarnings("ignore::silly_kicks.coordination.CoordinationCoverageWarning")
+def test_each_row_is_compared_with_itself_and_none_is_withheld(one_match):
+    rows = _judged_rows(one_match, 25.0)
+    params = without_bars(d1._interim_params())
+    windows = build_windows(one_match.frames, one_match.actions, params)
+    full = score_coordination_signals(build_coordination_signals(one_match.frames, windows=windows, params=params))
+    column = "coord_rp_circ_sd_deg"
+    dyads = full.pair.loc[full.pair["level"] == "dyad", column].dropna()
+    mine = rows[(rows["column"] == column) & rows["construct"].str.contains("level=dyad")]
+    assert len(dyads) > 100 and sorted(mine["value"]) == sorted(dyads)  # a join on the window alone gives many more
+    low = mine[mine["share"] < 0.5]
+    assert len(low) and low["value_camera"].notna().any()  # below the bar of today, and judged
+
+
+@pytest.mark.filterwarnings("ignore::silly_kicks.coordination.CoordinationCoverageWarning")
+def test_a_team_that_the_camera_never_sees_has_no_share(one_match, monkeypatch):
+    gone = (one_match.frames["team_id"] == "2").to_numpy(dtype=bool, na_value=False)
+    assert gone.any()
+    for module in (d1, occlusion):
+        monkeypatch.setattr(module, "fov_mask", lambda frames, *, width_m: ~gone)
+    rows = _judged_rows(one_match, 25.0)
+    both = rows[rows["family"].isin(["rsi", "team_sync"])]
+    assert len(both) and (both["share"].fillna(0.0) == 0.0).all()  # a measure of two teams has no share
+    matches = pd.concat([rows.assign(match_id=str(m)) for m in range(7)], ignore_index=True)
+    bars = derive_bars(matches)
+    assert bars and {own["bar"] for own in bars.values()} == {1.0}

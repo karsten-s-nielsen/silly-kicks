@@ -68,6 +68,7 @@ _READERS = {
 # model training-target, a published-faithful feature set, or a docstring-only mention.
 _OUT_OF_SCOPE: dict[str, str] = {
     # -- exclusion-only: `~is_goalkeeper` builds an outfield-only pool; keeper position never read --
+    "coordination/_gaps.py": "exclusion-only: the error of a gap is that of outfield players",
     "positioning/_compute.py": "exclusion-only: keeper filtered out of the movable candidate pool",
     "tracking/_cover_shadows.py": "exclusion-only: keeper excluded from blocker/receiver pools",
     "tracking/_defensive_line.py": "exclusion-only: defensive line is outfield-only",

@@ -5,8 +5,8 @@ SAME value. Each check below pins today's behaviour, so it is green before and a
 shown red against a mutant of the line that it pins (planted, run, reverted; the build ledger records the runs).
 
 - ``hf_jobs/liveness.py`` read ``_numba_dispatch.numba_version()``; it reads ``backends.backend_report()``.
-- ``_corpus_visibility.py`` and ``_coordination_corpus.py`` formatted ``_detection_discarded_message``; they raise the
-  message of ``tracking.assert_detection_aware_visibility``.
+- ``_corpus_visibility.py`` formatted ``_detection_discarded_message``; it raises the message of
+  ``tracking.assert_detection_aware_visibility``.
 - ``_receiver_validation.py`` sorted with ``spadl.utils._sort_actions_chronological_or_action_id`` and
   ``_chronological_order``; it sorts with ``spadl.base.sort_actions_chronologically`` (``action_id`` the tiebreak).
 - ``train_ghost_gk.py`` read ``tracking._geometry.GOAL_Y``; it reads the goal centre from ``spadl.config``.
@@ -17,7 +17,6 @@ shown red against a mutant of the line that it pins (planted, run, reverted; the
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pandas as pd
 import pyarrow as pa
@@ -49,17 +48,6 @@ def test_corpus_visibility_message_is_unchanged(tmp_path: Path, statistics: bool
         _corpus_visibility.validate_corpus_visibility({path: "skillcorner"})
     assert type(caught.value) is ValueError
     assert str(caught.value) == f"{path.name}: {_DISCARDED_SKILLCORNER}"
-
-
-def test_coordination_preflight_message_is_unchanged() -> None:
-    from scripts._coordination_corpus import visibility_preflight
-
-    ref = SimpleNamespace(provider="skillcorner", key="skillcorner__m1")
-    frames = pd.DataFrame({"is_ball": [False, True], "x": [1.0, 2.0]})  # no `visibility` column: the dropped flag
-    with pytest.raises(ValueError) as caught:
-        visibility_preflight([ref], lambda _ref: SimpleNamespace(frames=frames))
-    assert type(caught.value) is ValueError
-    assert str(caught.value) == _DISCARDED_SKILLCORNER
 
 
 def _unsorted_actions() -> pd.DataFrame:

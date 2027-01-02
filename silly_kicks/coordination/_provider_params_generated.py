@@ -1,11 +1,10 @@
 """GENERATED -- coordination Tier-B base + per-provider parameter values (A3 single source).
 
-Commit 1 renders the interim R4 table with ``BASE_SOURCE = "interim"``; Task 19's codegen reproduces this
-file for empty inputs, and commit 2 regenerates it with ``BASE_SOURCE = "derivation"`` from D1's pooled
-values. This module imports NOTHING from the package (no import cycle) -- the key lists are literal, and
-``tests/coordination/test_config.py`` asserts they match the canonical vocabularies.
+``BASE_SOURCE`` is ``"derivation"`` for the values of ``docs/research/tf58_team_coordination/derivation.json``, and
+``"interim"`` for the R4 table. This module imports NOTHING from the package (no import cycle) -- the key lists are
+literal, and ``tests/coordination/test_config.py`` asserts they match the canonical vocabularies.
 
-Do not hand-edit: regenerate via ``scripts/derive_coordination_params.py`` (Task 20)."""
+Do not hand-edit: ``scripts._coordination_params_codegen.render_generated_params`` renders it from that file."""
 
 from __future__ import annotations
 
@@ -26,6 +25,7 @@ BASE_COORDINATION_PARAMS: dict[str, object] = {
         "team_sync": 1.0,
         "vector_coding": 1.0,
     },
+    "min_observed_fraction_by_construct": {},
     "min_shift_s": {
         "back_line_high_x": 191.27518500291453,
         "centroid_x": 200.32488506059028,

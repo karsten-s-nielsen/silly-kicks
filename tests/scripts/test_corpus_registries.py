@@ -100,7 +100,6 @@ _COMMITTED_FULL = (
     "docs/research/tf58_team_coordination/metrics.json",
     "docs/research/tf58_team_coordination/numerics_noflip.json",
     "docs/research/tf58_team_coordination/derivation.json",
-    "docs/research/tf58_team_coordination/calibration.json",
     "docs/research/cover_shadow_rq1/metrics.json",
     "docs/research/pass_risk_calibration/metrics.json",
 )

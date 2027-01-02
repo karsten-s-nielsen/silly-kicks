@@ -49,6 +49,11 @@ def savgol_weights(window: int, poly: int, *, deriv: int, delta: float, pos: int
     return out
 
 
+def window_length(seconds: float, hz: float, poly_order: int) -> int:
+    """The window of ``seconds`` in samples: odd, and at least ``poly_order + 2``, as Savitzky-Golay asks."""
+    return max(round(seconds * hz), poly_order + 2) | 1
+
+
 def savgol_filter(values: np.ndarray, window: int, poly: int, *, deriv: int = 0, delta: float = 1.0) -> np.ndarray:
     """Filter a series with no missing value that is at least ``window`` (odd) long. The first and the last half window
     read the one-sided weights of the first and the last window, as scipy's ``mode="interp"`` does.

@@ -26,7 +26,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values, whole_micros
+from silly_kicks._missing import float_values, frame_rate, whole_micros
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import detected_mask, detection_aware_provider
@@ -171,7 +171,7 @@ def add_corner_gk(
         for moment, times in moments.items()
     }
     detected = np.full(len(out), np.nan)
-    rate = pd.Series(float_values(frames["frame_rate"])).median() if "frame_rate" in frames.columns else np.nan
+    rate = frame_rate(frames)
     # a row has the time of its frame, so a row with no time stays in its frame (ADR-141)
     frame_at = pd.Series(float_values(frames["time_seconds"])).groupby(
         [float_values(frames["period_id"]), frames["frame_id"].to_numpy()]

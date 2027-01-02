@@ -83,12 +83,6 @@ def called_names(tree: ast.AST) -> set[str]:
     }
 
 
-def coordination_corpus_drivers() -> tuple[str, ...]:
-    """The TF-58 corpus drivers, DERIVED (review A-54; ADR-056): every non-private script that runs its passes through
-    ``_coordination_corpus.run_pass``. The guards of that seam derive the SAME population from this one predicate."""
-    return tuple(sorted(stem for stem, tree in iter_scripts().items() if "run_pass" in called_names(tree)))
-
-
 # --------------------------------------------------------------------------------------------------------------------
 # Module walkers and the call graph (spec 2026-11-08 tracking-batch, R12): ONE parse of silly_kicks/ and scripts/ for
 # every gate that derives a population from code -- the group_rows caller set (ADR-073) and the W9 link population.

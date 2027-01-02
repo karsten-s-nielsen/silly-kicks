@@ -64,11 +64,7 @@ _DECLARING = (
     "validate_match_outcome_calibration",
     "build_territory_ranking_census",
     "validate_territory_counterfactual",
-    # TF-58: each writes its artifact into <--out>; commit 2 copies it into docs/research/tf58_team_coordination/
-    "derive_coordination_params",  # D1: derivation.json (found via the C3-widened rglob("*.json"))
-    "calibrate_coordination",  # D2: calibration.json
-    "validate_team_coordination",  # D3: metrics.json (the in-cycle validation report)
-    "validate_coordination_numerics",  # ADR-110: numerics_noflip.json (the corpus no-flip gate verdict)
+    "validate_team_coordination",  # TF-58: derivation.json, metrics.json and numerics_noflip.json
 )
 
 _RESEARCH = pathlib.Path(__file__).resolve().parents[2] / "docs" / "research"

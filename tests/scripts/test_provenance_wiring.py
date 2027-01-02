@@ -226,27 +226,11 @@ ARTIFACT_DRIVERS = (
     # non-degeneracy + the GO/NO-GO composite that DECIDES the metric column's ship status) -- a cited
     # number over external data; owner-run. No bundled weights (pure solver).
     "build_tf56_positioning_validity",
-    # TF-58 D1 (ADR-110). The four-pass Tier-B coordination-parameter derivation: walks the ~980-match
-    # pining corpus (`corpus_source` -> `for_each`) and, in --pass reduce, writes <--out>/derivation.json
-    # (the released base defaults + per-provider values + thin-provider precision + the occlusion width/gk-rate
-    # check) and the regenerated params module beside it; commit 2 copies both into the repo -- cited numbers
-    # over external data, so provenance.
-    "derive_coordination_params",
-    # TF-58 D2 (ADR-110). The gated Tier-C sensitivity calibration: walks the corpus per preparation level
-    # (`--layer a`), runs the ruthless OAT/confirm grid, and writes <--out>/calibration.json + the final params
-    # module (commit 2 copies both in) -- cited numbers over external data that decide the shipped defaults, so
-    # provenance.
-    "calibrate_coordination",
     # TF-58 D3 (ADR-110). The in-cycle validation artifact: runs the final params on the corpus and, in
     # --pass reduce, writes <--out>/metrics.json (+ report.md; commit 2 copies them in) with the H1-H7
     # verdicts, per-metric reliability, poolability, coverage stratification, the D20 stoppage leg, the
     # occlusion curves and real-data liveness -- cited numbers over external data, so provenance.
     "validate_team_coordination",
-    # ADR-110. The corpus no-flip gate for the coordination numerics (D2(b) surrogate identities + D4 cluster
-    # arithmetic vs the as-built reference numerics): walks the corpus under both numerics and, in --pass reduce,
-    # writes <--out>/numerics_noflip.json (commit 2 copies it in) -- the verdict that decides whether the
-    # numerics ship, over external data, so provenance.
-    "validate_coordination_numerics",
     # ADR-133. The cross-definition measurement: walks the staged xshot187 flat dataset and the staged sb_open
     # open data and writes docs/research/cross-definition/cross_definition.json (the selected start line and the
     # per-provider ratio bar) -- the numbers that fix the shipped CROSS_START_X, over external data, so
@@ -346,12 +330,9 @@ _WRITE_CALLS = frozenset(
 def _declares_an_out_flag(tree: ast.AST) -> bool:
     """Any `--*out*` flag, not just an `--out` prefix.
 
-    Measured: the prefix rule missed `--report-out` (calibrate_xt_bandwidth) and `--output-dir`. The
-    TF-58 drivers get theirs from `_coordination_corpus.add_common_args`.
+    Measured: the prefix rule missed `--report-out` (calibrate_xt_bandwidth) and `--output-dir`.
     """
-    return "add_common_args" in called_names(tree) or any(
-        s.startswith("--") and "out" in s for s in string_literals(tree)
-    )
+    return any(s.startswith("--") and "out" in s for s in string_literals(tree))
 
 
 def _writes_a_document(tree: ast.AST) -> bool:
@@ -617,7 +598,6 @@ def test_the_guard_precedes_the_corpus_walk_within_main(name):
         _calls_in(main_fn, "load_matches")
         + _calls_in(main_fn, "load_statsbomb_matches")
         + _calls_in(main_fn, "for_each")
-        + _calls_in(main_fn, "run_pass")
     )
     if not walk:
         pytest.skip("corpus walk is delegated out of main(); the entry-point gate covers it")

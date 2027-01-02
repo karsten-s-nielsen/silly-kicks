@@ -683,3 +683,10 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   one field of `metrics.json`: the count of all actions by the source of their time. ADR-154 took actions away after their
   last fits (xShot: `event` 11,155, before 11,198; xCross: `derived` 45,022, before 45,082, and `event` 131,061, before
   131,701).
+
+## Amendment (the coordination studies as one pipeline)
+
+The three coordination programs are one pipeline, `scripts/validate_team_coordination.py`, with its own list of matches
+(`coordination` in `datasets.lock.json`, a part of `tracking`) and one entry in `refit.toml`. `report` is a plain stage:
+it writes five files that `compare` reads, and the generated parameter module is rendered from `derivation.json` after
+the run. So a later run with the same numbers reads as equal. ADR-111 has the decisions on the studies.

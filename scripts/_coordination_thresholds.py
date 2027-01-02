@@ -36,7 +36,7 @@ H7_BIMODAL_SHARE = 0.50
 H7_SWITCH_WINDOW_S = 10.0
 H7_SURROGATE_PERCENTILE = 95.0
 #: The H7 time-shift surrogate: the spec 8.1 K convention, and ONE pre-registered seed (the pre-registration
-#: date) -- D2's gate and D3's report must draw the same surrogates on the same data (review A-41/A-53).
+#: date), so each reader of the same data draws the same surrogates (review A-41/A-53).
 H7_N_SURROGATES = 199
 H7_SEED = 20260926
 
@@ -60,12 +60,29 @@ RELIABILITY_MIN_N_GROUPS = 30
 RELIABILITY_MAX_CI_HALFWIDTH = 0.25
 #: A circular-mean construct whose overall mean resultant length is below this -> unmeasurable ("Rbar->0"):
 #: rotation-invariant circular reliability is undefined as concentration -> 0 (below R-bar 0.10 the distribution is
-#: effectively uniform and the circular-variance ratio is noise-dominated).
+#: effectively uniform and the statistic is noise-dominated).
 CIRCULAR_RELIABILITY_MIN_RBAR = 0.10
-#: An occlusion-decile bin with fewer than this many matches cannot estimate a stable median absolute error, so a
-#: construct whose curve needs that bin is not estimable per-construct (spec §8.2). Set from the 71-match
-#: fully-observed occlusion corpus (GS 64 + IDSSE 7); recorded in ``derivation.json``.
+#: A decile of the visible share, a set of match means or a band of detection gaps with fewer than this many matches
+#: gives no estimate, because its median error is not stable (spec §8.2). The camera test has seven matches, the
+#: public IDSSE ones (ADR-156).
 OCCLUSION_MIN_MATCHES_PER_BIN = 5
+#: The visibility bars (``_coordination_bars``): an error is at most this part of a spread.
+OCCLUSION_ERROR_LIMIT = 0.5
+#: Rows of a match for a match mean that is not a single row again. A convention.
+OCCLUSION_MIN_ROWS_PER_MATCH = 10
+#: The seed of the interval of an error: one set of draws of matches for each construct.
+OCCLUSION_INTERVAL_SEED = 20261231
+#: The seed of the standard error of each provider (the match bootstrap).
+PROVIDER_SE_SEED = 20270101
+
+#: ``max_detection_gap_s`` (``_coordination_gaps``): the candidates in seconds. The library refuses 25 s.
+DETECTION_GAP_CANDIDATES = (0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.5, 10.0, 15.0, 20.0)
+#: The error of a filled position is at most this part of the swing: 15 degrees, half a bin of the phase histogram.
+DETECTION_GAP_ERROR_LIMIT = 0.26
+#: The gaps of a match in a band that count as one estimate. A convention.
+DETECTION_GAP_MIN_GAPS = 10
+#: ``possession_gap_s`` where its rule finds no limit: the value of the release before.
+POSSESSION_GAP_WITHOUT_LIMIT_S = 3.0
 #: The closed ``unmeasurable_reason`` vocabulary (spec §8.5 / the metrics.json schema), in threshold order.
 UNMEASURABLE_REASONS = ("n<min", "ci_too_wide", "Rbar->0")
 
