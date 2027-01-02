@@ -260,12 +260,16 @@ def resolve_call(
     """A ready call ``(actions, frames, links) -> result``; it never calls the member. An atomic member
     (``silly_kicks.atomic.*``) receives ``convert_to_atomic(actions)``, its documented input. With ``member_frame``
     the caller passes the member's own frame (``member_actions``), and the call does not convert it again."""
-    call = _resolve_call(member)
-    if is_strict(member):  # its caller gives text ids (ADR-155)
-        return lambda actions, frames, links: call(to_typed_ids(actions), to_typed_ids(frames), links)
-    if member_frame or not member.startswith("silly_kicks.atomic."):
-        return call
-    return lambda actions, frames, links: call(member_actions(member, actions), frames, links)
+    plain, strict = _resolve_call(member), is_strict(member)
+
+    def call(actions, frames, links):
+        if not member_frame:
+            actions = member_actions(member, actions)
+        if strict:  # its caller gives text ids (ADR-155)
+            actions, frames = to_typed_ids(actions), to_typed_ids(frames)
+        return plain(actions, frames, links)
+
+    return call
 
 
 def member_actions(member: str, actions: pd.DataFrame) -> pd.DataFrame:

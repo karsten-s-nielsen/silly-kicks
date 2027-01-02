@@ -128,6 +128,7 @@ def _off_ball_runs_kernel(
     frame_groups = group_rows(frames, "game_id")
     # The period and the time read once for the call (ADR-141): each game takes its rows of them by position, for its
     # window slice (slice_around_event's rows), its rows with no time and its orientation's shoot-out test.
+    labels, actions = actions.index, actions.reset_index(drop=True)  # a game gives its rows back by their place
     by_game = actions.groupby("game_id", sort=False)
     game_rows = by_game.indices
     action_ids = actions["action_id"].to_numpy()
@@ -137,7 +138,6 @@ def _off_ball_runs_kernel(
     for game_id, game_actions in by_game:
         game_frames = frame_groups.get(game_id)
         if game_frames.empty:
-            results.append(empty.reindex(game_actions.index))
             continue
 
         rows, f_rows = game_rows[game_id], frame_groups.positions(game_id)
@@ -154,7 +154,6 @@ def _off_ball_runs_kernel(
         )
         sliced = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
         if sliced.empty:
-            results.append(empty.reindex(game_actions.index))
             continue
 
         # Extract dead-ball state from sliced BEFORE removing ball rows
@@ -306,7 +305,7 @@ def _off_ball_runs_kernel(
     if not results:
         return empty
 
-    out = pd.concat(results).loc[actions.index]
+    out = pd.concat(results).reindex(actions.index).set_axis(labels, axis=0)
     first, last = time_range(actions)
     for r in np.flatnonzero(np.isnan(float_values(actions["time_seconds"])) & ~np.isnan(first)):
         near = frame_groups.positions(actions["game_id"].iloc[r])

@@ -77,7 +77,7 @@ def test_duel_ratings_run_on_statsbomb_open():
 
     # resume-equivalence on the REAL trajectory (plan B7.1): one batch of N matches == two batches
     # threaded via initial_ratings. Split by the SAME sorted game order the orchestrator processes in.
-    game_ids = sorted(pd.unique(actions["game_id"]))
+    game_ids = sorted(pd.unique(actions["game_id"]), key=int)
     assert len(game_ids) >= 2
     mid = len(game_ids) // 2
     b1 = actions[actions["game_id"].isin(game_ids[:mid])]

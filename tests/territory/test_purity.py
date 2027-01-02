@@ -12,6 +12,7 @@ import pytest
 
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import TerritoryParams, compute_territorial_dominance
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xthreat import ExpectedThreat
 
 _SUCCESS = spadlconfig.result_id["success"]
@@ -59,10 +60,10 @@ def _scene():
     ]
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
-@pytest.mark.parametrize("window", [None, [1]])
+@pytest.mark.parametrize("window", [None, ["1"]])
 def test_compute_does_not_mutate_actions(window):
     actions = _scene()
     snapshot = actions.copy(deep=True)

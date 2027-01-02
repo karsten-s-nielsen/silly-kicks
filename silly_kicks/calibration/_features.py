@@ -33,6 +33,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids
+
 if TYPE_CHECKING:
     from silly_kicks.xthreat import ExpectedThreat
 
@@ -126,7 +128,6 @@ def _compute_das(
     before ``add_das``, so the direction ``add_das`` pins is inferred on exactly the frame
     set the library would otherwise have inferred it on -- the DAS values are unchanged.
     """
-    from silly_kicks.id_compat import align_join_keys
     from silly_kicks.tracking import add_das, derive_team_in_possession, infer_ball_carrier
     from silly_kicks.tracking._link_identity import frame_join_keys, pointers_with_action_columns
 
@@ -144,9 +145,6 @@ def _compute_das(
     frame_keys = frame_join_keys(actions, frames_with_tip)
     linked = pointers_with_action_columns(actions, links, frame_keys[:-1])
     linked_frame_ids = linked.loc[linked["frame_id"].notna(), frame_keys].drop_duplicates()
-    if "game_id" in frame_keys and linked_frame_ids["game_id"].dtype != frames_with_tip["game_id"].dtype:
-        # ADR-019: an int game_id on one side and a str on the other (this branch copies the frames)
-        frames_with_tip, linked_frame_ids = align_join_keys(frames_with_tip, linked_frame_ids, ["game_id"])
     das_frames = frames_with_tip.merge(linked_frame_ids, on=frame_keys, how="inner")
     del linked, frames_with_tip
     return add_das(actions, das_frames, links=links, chunk_size=10)
@@ -207,6 +205,7 @@ def enrich_invariant(
         pitch_control_at_target,
     )
 
+    actions, frames = require_typed_ids("enrich_invariant", actions, frames)
     actions = actions.copy()
     links, _report = link_actions_to_frames(actions, frames)
 
@@ -249,7 +248,7 @@ def patch_trial_columns(
     base_actions: pd.DataFrame,
     frames: pd.DataFrame,
     links: pd.DataFrame,
-    home_team_id: int | str,
+    home_team_id: str,
     k3: float,
     pre_seconds: float,
     min_displacement_m: float,
@@ -270,7 +269,7 @@ def patch_trial_columns(
     """
     from silly_kicks.tracking import LinkParams, add_off_ball_runs, add_pressure_on_actor
 
-    actions = base_actions.copy()
+    actions, frames = require_typed_ids("patch_trial_columns", base_actions, frames, home_team_id=home_team_id)
     actions = add_pressure_on_actor(
         actions,
         frames,
@@ -293,7 +292,7 @@ def enrich_full(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
     xt: ExpectedThreat,
-    home_team_id: int | str,
+    home_team_id: str,
     carrier_params: dict,
     k3: float,
     pre_seconds: float,
@@ -332,6 +331,7 @@ def enrich_full(
         pitch_control_at_target,
     )
 
+    actions, frames = require_typed_ids("enrich_full", actions, frames, home_team_id=home_team_id)
     actions = actions.copy()
     links, _report = link_actions_to_frames(actions, frames)
     actions = add_pre_shot_gk_context(actions, frames=frames)  # 1

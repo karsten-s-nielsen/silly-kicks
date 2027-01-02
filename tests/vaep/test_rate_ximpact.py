@@ -57,3 +57,20 @@ def test_purity_no_mutation(fitted_vaep, fitted_xs, fitted_wpm, game, actions, g
     snap = actions.copy(deep=True)
     fitted_vaep.rate_ximpact(game, actions, fitted_xs, win_prob_model=fitted_wpm, games=games)
     pd.testing.assert_frame_equal(actions, snap)
+
+
+METHODS = {
+    "compute_features": lambda v, game, actions, xs, wpm: v.compute_features(game, actions),
+    "compute_labels": lambda v, game, actions, xs, wpm: v.compute_labels(game, actions),
+    "rate": lambda v, game, actions, xs, wpm: v.rate(game, actions),
+    "rate_adjusted": lambda v, game, actions, xs, wpm: v.rate_adjusted(game, actions, xs),
+    "rate_ximpact": lambda v, game, actions, xs, wpm: v.rate_ximpact(game, actions, xs, win_prob_model=wpm),
+}
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_the_row_of_a_game_may_hold_numbers(method, fitted_vaep, fitted_xs, fitted_wpm, game, actions):
+    """A caller takes the row from an own table of matches, and the actions from a converter."""
+    rows = (game, game.astype(int))
+    text, numbers = (METHODS[method](fitted_vaep, row, actions, fitted_xs, fitted_wpm) for row in rows)
+    pd.testing.assert_frame_equal(pd.DataFrame(numbers), pd.DataFrame(text))

@@ -8,6 +8,7 @@ import pytest
 import silly_kicks.vaep.labels as lab
 from silly_kicks.spadl import add_names
 from silly_kicks.spadl.utils import add_possessions
+from silly_kicks.typed_ids import to_typed_ids
 
 _H5_PATH = Path(__file__).resolve().parent.parent / "datasets" / "statsbomb" / "spadl-WorldCup-2018.h5"
 
@@ -20,7 +21,7 @@ def wc2018_actions() -> pd.DataFrame:
     games = pd.read_hdf(_H5_PATH, "games")
     game_id = games.iloc[0]["game_id"]
     actions = pd.read_hdf(_H5_PATH, f"actions/game_{game_id}")
-    return add_names(actions)  # type: ignore[arg-type]
+    return add_names(to_typed_ids(actions))  # type: ignore[arg-type]
 
 
 class TestWindowActionE2E:

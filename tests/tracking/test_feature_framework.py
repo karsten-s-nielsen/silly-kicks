@@ -11,6 +11,8 @@ import dataclasses
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
+
 
 def test_frame_aware_marker_sets_attribute():
     from silly_kicks.vaep.feature_framework import frame_aware
@@ -303,7 +305,7 @@ def test_lift_to_states_produces_a0_a1_a2_columns(tiny_actions_and_frames):
     from silly_kicks.vaep.feature_framework import gamestates
 
     actions, frames = tiny_actions_and_frames
-    actions = actions.assign(game_id=1)
+    actions = to_typed_ids(actions.assign(game_id=1))
 
     def stub(actions, frames):
         return pd.Series([1.0] * len(actions), index=actions.index)
@@ -324,7 +326,7 @@ def test_lift_to_states_a0_matches_direct_call(tiny_actions_and_frames):
     from silly_kicks.vaep.feature_framework import gamestates
 
     actions, frames = tiny_actions_and_frames
-    actions = actions.assign(game_id=1)
+    actions = to_typed_ids(actions.assign(game_id=1))
 
     def stub_increasing(actions, frames):
         return pd.Series(range(len(actions)), index=actions.index, dtype="float64")

@@ -32,7 +32,7 @@ def test_actiontype_includes_atomic_types() -> None:
     receival_id = atomicspadl.actiontype_id["receival"]
     actions = pd.DataFrame(
         {
-            "game_id": [1],
+            "game_id": ["1"],
             "period_id": [1],
             "action_id": [0],
             "type_id": [receival_id],
@@ -49,7 +49,7 @@ def test_same_index(atomic_spadl_actions: pd.DataFrame) -> None:
     atomic_spadl_actions.index += 10
     game_actions_with_names = spadlcfg.add_names(atomic_spadl_actions)
     gamestates = fs.gamestates(game_actions_with_names, 3)
-    gamestates = fs.play_left_to_right(gamestates, 782)
+    gamestates = fs.play_left_to_right(gamestates, "782")
     for fn in xfns:
         features = fn(gamestates)
         tm.assert_index_equal(features.index, atomic_spadl_actions.index)
@@ -61,10 +61,10 @@ def test_goalscore_counts_no_goal_of_the_shootout() -> None:
 
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 4,
+            "game_id": ["1"] * 4,
             "period_id": [2, 5, 5, 5],
             "action_id": [0, 1, 2, 3],
-            "team_id": [1, 2, 1, 2],
+            "team_id": ["1", "2", "1", "2"],
             "type_name": ["goal", "goal", "goal", "pass"],
         }
     )
@@ -79,10 +79,10 @@ def test_goalscore_counts_no_own_goal_of_the_shootout() -> None:
 
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 3,
+            "game_id": ["1"] * 3,
             "period_id": [2, 5, 5],
             "action_id": [0, 1, 2],
-            "team_id": [1, 2, 1],
+            "team_id": ["1", "2", "1"],
             "type_name": ["pass", "owngoal", "pass"],
         }
     )
@@ -91,14 +91,12 @@ def test_goalscore_counts_no_own_goal_of_the_shootout() -> None:
     assert out["goalscore_opponent"].tolist() == [0, 0, 0]
 
 
-@pytest.mark.parametrize("kind", ["Int64", "float64", "object", "string"])
-def test_atomic_goalscore_is_missing_on_a_teamless_atom(kind) -> None:
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["none", "nan", "na"])
+def test_atomic_goalscore_is_missing_on_a_teamless_atom(mark) -> None:
     """Owner ruling 143: an atom with no team has no side; its goal and own goal count for no team."""
     types = ["tackle", "goal", "owngoal", "pass", "goal", "pass"]
-    actions = pd.DataFrame({"game_id": 1, "period_id": 1, "action_id": range(6), "type_name": types})
-    ids = [None, None, None, 1, 2, 1]
-    text = kind in ("object", "string")
-    actions["team_id"] = pd.Series([i if i is None else str(i) for i in ids] if text else ids, dtype=kind)
+    actions = pd.DataFrame({"game_id": "1", "period_id": 1, "action_id": range(6), "type_name": types})
+    actions["team_id"] = pd.Series([mark, mark, mark, "1", "2", "1"], dtype=object)
     out = fs.goalscore([actions])
     assert out.isna().all(axis=1).tolist() == [True, True, True, False, False, False]
     assert out.iloc[3:].astype("int64").to_numpy().tolist() == [[0, 0, 0], [0, 0, 0], [0, 1, -1]]

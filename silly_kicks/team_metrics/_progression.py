@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
-from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 
 from ._possession import _SET_PIECE_TYPE_IDS
@@ -89,9 +88,9 @@ def compute_progression_kpis(
     sf["is_breakout"] = sf["is_open_play"] & (sf["start_x_ltr"] < half_x) & sf["cross_y"].notna()
     sf["channel"] = np.where(sf["cross_y"] < c_lo, "left", np.where(sf["cross_y"] >= c_hi, "right", "center"))
 
-    # game-total final-third open-play touches (denominator of field tilt) -> canonical-keyed dict.
+    # game-total final-third open-play touches (denominator of field tilt).
     op_ft = a[is_open_play & in_ft].dropna(subset=["team_id"])
-    game_total_ft = {canonical_id(g): int(n) for g, n in op_ft.groupby("game_id", sort=False).size().items()}
+    game_total_ft = op_ft.groupby("game_id", sort=False).size().to_dict()
 
     game_groups = group_rows(a, "game_id")
     spell_groups = group_rows(sf, ("game_id", "team_id"))
@@ -100,9 +99,9 @@ def compute_progression_kpis(
     rows: list[dict] = []
     for game_id in pd.unique(a["game_id"]):
         ga = game_groups.get(game_id)
-        total_ft = game_total_ft.get(canonical_id(game_id), 0)
+        total_ft = game_total_ft.get(game_id, 0)
         for team_id in pd.unique(ga["team_id"].dropna()):
-            team_actions = ga.iloc[ids_match(ga["team_id"], team_id).to_numpy()]
+            team_actions = ga[ga["team_id"] == team_id]
             team_spells = spell_groups.get(game_id, team_id)
             mrow = minute_groups.get(game_id, team_id)
             in_min = float(mrow["in_possession_min"].iloc[0]) if len(mrow) else np.nan

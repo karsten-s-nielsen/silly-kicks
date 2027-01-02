@@ -100,8 +100,10 @@ def _geometry_agrees(loaded: Any) -> bool:
     frames = getattr(loaded, "frames", None)
     if frames is None or "team_attacking_direction" not in frames.columns:
         return True
-    from silly_kicks.id_compat import ids_match
     from silly_kicks.tracking import orient_frames_to_ltr_by_geometry
+    from silly_kicks.typed_ids import require_typed_ids
+
+    frames = require_typed_ids("check_orientation", frames, home_team_id=loaded.home_team_id)
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -113,7 +115,7 @@ def _geometry_agrees(loaded: Any) -> bool:
     in_x = frames["x"].to_numpy(dtype="float64")
     out_x = out["x"].to_numpy(dtype="float64")
     period = frames["period_id"].to_numpy()
-    home = ids_match(frames["team_id"], loaded.home_team_id).fillna(False).to_numpy(dtype=bool)
+    home = (frames["team_id"] == loaded.home_team_id).to_numpy(dtype=bool)
     tad = frames["team_attacking_direction"]
     present = tad.notna().to_numpy()
 

@@ -5,7 +5,7 @@ files. It reads from one ``MatchOutcomeDependenceTraining`` the per-match scorel
 Dixon-Coles rho (the realized scoreline under the tau(rho)-corrected Poisson-binomial joint) and the acceptance gates
 of a refit (ADR-130). The scorelines read the library goal rule over the match rows (a shoot-out is no part of it).
 
-Team keys are canonical (ADR-019): a team spelled two ways (366 and ``"366"``) is one team, so its match is kept.
+The ids of the rows are text (ADR-155).
 scipy loads only inside the fit.
 """
 
@@ -17,8 +17,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
+from silly_kicks.typed_ids import require_typed_ids
 
 _SHOT_NAMES = ("shot", "shot_penalty", "shot_freekick")
 
@@ -109,15 +109,16 @@ def _match_scorelines(actions: pd.DataFrame, xg_column: str) -> list[tuple]:
     from silly_kicks.spadl import config as spadlconfig
 
     shot_ids = [spadlconfig.actiontype_id[n] for n in _SHOT_NAMES]
+    actions = require_typed_ids("match_scorelines", actions)
     out: list[tuple] = []
     for _gid, ga in actions.groupby("game_id", sort=False):
-        goals = match_goal_counts(ga)  # one entry per team (ADR-019), in row order
+        goals = match_goal_counts(ga)  # one entry per team, in row order
         if len(goals) != 2:
             continue
         rows = ga.loc[in_match_mask(ga)]  # no shoot-out shot
         per = []
         for t, n in goals.items():
-            ta = rows.loc[ids_match(rows["team_id"], t).to_numpy()]
+            ta = rows.loc[rows["team_id"] == t]
             xgs = ta.loc[ta["type_id"].isin(shot_ids), xg_column].dropna().to_numpy(dtype="float64")
             per.append((xgs, n))
         out.append((per[0][0], per[1][0], per[0][1], per[1][1]))
@@ -138,7 +139,7 @@ class MatchOutcomeDependenceTraining:
     >>> from silly_kicks.match_outcome import MATCH_OUTCOME_DEPENDENCE_TRAINING
     >>> MATCH_OUTCOME_DEPENDENCE_TRAINING.name
     'match_outcome_dependence'
-    >>> a = pd.DataFrame({"game_id": 1, "team_id": [10, "10", 20], "type_id": 11, "result_id": [1, 1, 0],
+    >>> a = pd.DataFrame({"game_id": "1", "team_id": ["10", "10", "20"], "type_id": 11, "result_id": [1, 1, 0],
     ...                   "xg": [0.5, 0.25, 0.25]})
     >>> out = MATCH_OUTCOME_DEPENDENCE_TRAINING.match_scorelines(a, "xg")
     >>> [(h.tolist(), w.tolist(), hg, ag) for h, w, hg, ag in out]

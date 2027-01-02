@@ -8,6 +8,7 @@ import pytest
 
 from silly_kicks.duels import compute_duel_ratings
 from silly_kicks.duels._extract import extract_duels
+from silly_kicks.typed_ids import to_typed_ids
 
 _TACKLE, _TAKE_ON = 9, 7
 _SUCCESS, _FAIL = 1, 0
@@ -24,7 +25,7 @@ def _actions(rows: list[dict]) -> pd.DataFrame:
         "type_id": _TAKE_ON,
         "result_id": _SUCCESS,
     }
-    return pd.DataFrame([{**base, **r, "action_id": i} for i, r in enumerate(rows)])
+    return to_typed_ids(pd.DataFrame([{**base, **r, "action_id": i} for i, r in enumerate(rows)]))
 
 
 def test_native_extraction_preferred():
@@ -45,8 +46,8 @@ def test_native_extraction_preferred():
     assert report.labeling_strategy == "native"
     assert len(games) == 1 and report.n_native == 1
     g = games[0]
-    assert g.winner_player == 100 and g.loser_player == 200 and g.source == "native"
-    assert g.winner_team == 10 and g.loser_team == 20
+    assert g.winner_player == "100" and g.loser_player == "200" and g.source == "native"
+    assert g.winner_team == "10" and g.loser_team == "20"
 
 
 def test_native_row_without_winner_is_not_a_duel():
@@ -83,7 +84,16 @@ def test_derived_tackle_wins():
     assert report.labeling_strategy == "derived"
     assert len(games) == 1
     g = games[0]
-    assert g.winner_player == 100 and g.loser_player == 200 and g.source == "derived"
+    assert g.winner_player == "100" and g.loser_player == "200" and g.source == "derived"
+
+
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["None", "nan", "NA"])
+def test_a_missing_team_has_one_mark(mark):
+    row = {"type_id": _TACKLE, "player_id": "100", "team_id": "10", "tackle_winner_player_id": "100"}
+    row |= {"tackle_winner_team_id": "10", "tackle_loser_player_id": "200", "game_id": "1"}
+    actions = _actions([row]).assign(tackle_loser_team_id=pd.Series([mark], dtype=object))
+    (duel,), _ = extract_duels(actions)
+    assert np.isnan(duel.loser_team)  # None and pd.NA give a TypeError here
 
 
 @pytest.mark.parametrize("column", ["period_id", "time_seconds"])
@@ -118,7 +128,7 @@ def test_derived_takeon_wins():
         ]
     )
     games, _ = extract_duels(a)
-    assert len(games) == 1 and games[0].winner_player == 200 and games[0].loser_player == 100
+    assert len(games) == 1 and games[0].winner_player == "200" and games[0].loser_player == "100"
 
 
 def test_derived_indeterminate_excluded_and_counted():

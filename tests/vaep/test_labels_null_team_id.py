@@ -1,9 +1,9 @@
 """VAEP labels must survive a NULL `team_id`, and must not invent an opponent when they see one.
 
 ADR-027 is explicit that Gradient Sports emits null-actor rows (`OTB`+`CH`, `FOUL`+`FO`) whose
-`team_id` is NULL, as nullable `Int64` carrying NA rather than a sentinel `0` -- precisely so a
-non-NaN sentinel cannot bypass `pd.isna` routing downstream. The label functions compared ids with a
-raw `==`, which ADR-019 forbids at consumer seams, and that produced THREE distinct failures
+`team_id` is missing rather than a sentinel `0` -- precisely so a non-NaN sentinel cannot bypass
+`pd.isna` routing downstream. An id is text or missing here (ADR-155), and the labels compare it with a
+plain `==`. Before, a nullable `Int64` column and a raw `==` produced THREE distinct failures
 depending on the shape of the comparison:
 
 1. **Series-vs-Series** (`_scores_action`, `_concedes_action`, and the xG variants): `team_id ==
@@ -18,9 +18,8 @@ depending on the shape of the comparison:
    It silently reads a NULL-team row as an OPPONENT, which in `_concedes_time` counts it as a
    concede.
 
-The third is the reason `~ids_equal(...)` is the wrong fix and `ids_differ(...)` is the right one: a
-row with no team is neither the same team nor an opponent, and only `ids_differ` (which requires
-BOTH ids present) expresses that.
+The third is the reason that "not the same team" is no test for an opponent: a row with no team is
+neither the same team nor an opponent, so that test asks that BOTH ids are there.
 """
 
 from __future__ import annotations
@@ -30,24 +29,26 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl.config as spadl
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.labels import concedes, scores
 
 
-def _actions(team_ids, *, results, types=None, dtype="Int64") -> pd.DataFrame:
+def _actions(team_ids, *, results, types=None) -> pd.DataFrame:
     """A minimal SPADL frame: one goal at the end, and a caller-chosen `team_id` column."""
     n = len(team_ids)
-    return pd.DataFrame(
+    rows = pd.DataFrame(
         {
             "game_id": [1] * n,
             "period_id": [1] * n,
             "action_id": list(range(n)),
             "time_seconds": [float(i) for i in range(n)],
-            "team_id": pd.Series(team_ids, dtype=dtype),
+            "team_id": pd.Series(team_ids, dtype="Int64"),
             "player_id": pd.Series([10] * n, dtype="Int64"),
             "type_name": types or (["pass"] * (n - 1) + ["shot"]),
             "result_id": results,
         }
     )
+    return to_typed_ids(rows)
 
 
 _GOAL = spadl.result_id["success"]
@@ -92,18 +93,6 @@ def test_a_null_team_row_is_not_credited_with_a_GOAL_either():
     a = _actions([pd.NA, 1, 1], results=[_FAIL, _FAIL, _GOAL])
     out = scores(a, nr_actions=3)
     assert not bool(out["scores"].iloc[0]), "a NULL-team row was credited with another team's goal"
-
-
-@pytest.mark.parametrize("label_fn", [scores, concedes])
-def test_clean_int64_labels_are_UNCHANGED_by_the_na_routing(label_fn):
-    """Non-vacuity + blast-radius bound in one: on a corpus with no NULL team the labels must be
-    byte-identical to the plain-int64 result, or this is a retrain trigger for every provider
-    rather than only for those carrying null-actor rows."""
-    ids = [1, 1, 2, 2, 1]
-    results = [_FAIL, _FAIL, _FAIL, _FAIL, _GOAL]
-    plain = label_fn(_actions(ids, results=results, dtype="int64"), nr_actions=3)
-    nullable = label_fn(_actions(ids, results=results, dtype="Int64"), nr_actions=3)
-    pd.testing.assert_frame_equal(plain.astype(bool), nullable.astype(bool))
 
 
 # --------------------------------------------------------------------------------------------

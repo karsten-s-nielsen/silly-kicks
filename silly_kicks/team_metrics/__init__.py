@@ -6,7 +6,7 @@ practitioner set (counter-press windows, post-regain security, build-up taxonomy
 switch-conditioned press). Rests on a single possession-foundation layer that reuses
 ``spadl.add_possessions``.
 
-Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.id_compat`` +
+Hexagonal / event-only: imports ``silly_kicks.spadl`` + ``silly_kicks.typed_ids`` +
 ``silly_kicks.reflection`` + numpy/pandas ONLY; NEVER ``silly_kicks.tracking`` (pinned by
 ``tests/team_metrics/test_import_allowlist.py``). NOTHING imports ``team_metrics``. A ``compute_*``,
 not an ``add_*`` -- no ``*_xfns``, in no default xfn list. Additive -- no VAEP/tracking retrain.

@@ -21,6 +21,7 @@ from scripts._stages import LocalStore, make_context
 from scripts._time_sources import only_named_times, time_source_metrics
 from scripts.hf_jobs import registry
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 from tests.scripts._stage_harness import PROV, params_from_args
 
 #: The marks that the actions of 4.163.0 have.
@@ -287,7 +288,7 @@ def test_a_distribution_with_no_time_of_its_own_is_no_training_row():
     from silly_kicks.xtgk import prepare_gk_retention_training_data, retains
 
     actions, _frames = toy.gk_retention_match(100, episodes=20, rng=np.random.default_rng(7))
-    actions = actions.assign(is_gk_distribution=False, pressure=0.0)
+    actions = to_typed_ids(actions.assign(is_gk_distribution=False, pressure=0.0))
     kicks = actions["type_id"].eq(_TYPE["goalkick"]) & actions["type_id"].shift(-2).eq(_TYPE["shot"])
     kick = actions.index[kicks][1]
     known = prepare_gk_retention_training_data(actions)
@@ -308,9 +309,9 @@ def test_an_open_label_is_counted_and_one_that_the_end_of_the_period_cuts_is_not
     goal kick has 5 s of play after it, so its label is missing in a match with all times too."""
     from silly_kicks.xtgk import prepare_gk_retention_training_data, retains
 
-    rows = [("goalkick", 1, 0.0), ("pass", 2, np.nan), ("pass", 1, 30.0), ("goalkick", 1, 40.0), ("pass", 1, 45.0)]
+    rows = [("goalkick", "1", 0), ("pass", "2", np.nan), ("pass", "1", 30), ("goalkick", "1", 40), ("pass", "1", 45)]
     actions = pd.DataFrame(rows, columns=["kind", "team_id", "time_seconds"]).assign(
-        game_id=1, period_id=1, action_id=range(5), player_id=1, result_id=spadlconfig.result_id["success"],
+        game_id="1", period_id=1, action_id=range(5), player_id="1", result_id=spadlconfig.result_id["success"],
         start_x=5.5, start_y=34.0, end_x=45.0, end_y=30.0, is_gk_distribution=False, pressure=0.0,
     )  # fmt: skip
     actions["type_id"] = actions.pop("kind").map(_TYPE)

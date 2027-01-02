@@ -222,7 +222,7 @@ def test_cross_val_brier_is_the_mean_squared_error(monkeypatch):
     stub = SimpleNamespace(fit=lambda rows: stub, predict_completion=lambda sx, sy, ex, ey: ex / 105.0)
     monkeypatch.setattr(ep, "PassCompletionModel", lambda: stub)
     xy = {"start_x": [50.0] * 4, "start_y": [34.0] * 4, "end_x": [10.0, 60.0, 90.0, 30.0], "end_y": [34.0] * 4}
-    pooled = pd.DataFrame({"game_id": [1, 1, 2, 2], "result_id": [1, 0, 1, 1], **xy})
+    pooled = pd.DataFrame({"game_id": ["1", "1", "2", "2"], "result_id": [1, 0, 1, 1], **xy})
     want = brier_score_loss(pooled["result_id"] == spadlconfig.result_id["success"], pooled["end_x"] / 105.0)
     assert TPC.cross_val_metrics(pooled)["brier"] == pytest.approx(want)
 

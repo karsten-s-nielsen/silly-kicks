@@ -46,6 +46,7 @@ from silly_kicks.gkdv import (
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.features import gamestates
 from tests.id_gate import _inputs as I
 from tests.id_gate import _line_b as LB
@@ -585,7 +586,7 @@ def test_an_action_with_no_time_is_a_previous_action_of_the_next_rows(key: str) 
     is missing where one of the five can start it: the actions that have one stand together as in that table."""
     fn, complete = _call_of(key)
     matches = _call_of(key.rsplit(".", 1)[0] + ".add_possessions")[1]["actions"]  # whole matches, for each function
-    table = matches.reset_index(drop=True)
+    table = to_typed_ids(matches).reset_index(drop=True)  # a strict function is a case too (ADR-155)
     restart = {"time_seconds": np.nan, "player_id": np.nan, "type_id": spadlconfig.actiontype_id["throw_in"]}
     both = pd.concat([*[table.assign(**restart)] * 5, table]).sort_index(kind="stable").reset_index(drop=True)
     with warnings.catch_warnings():

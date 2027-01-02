@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.typed_ids import require_typed_ids
 
 from ._columns import WIN_PROBABILITY_COLUMNS
 from ._config import WinProbabilityParams
@@ -25,15 +25,14 @@ _DEFAULT_PARAMS = WinProbabilityParams.default()
 
 
 def _strength_map(actions: pd.DataFrame, strength_column: str | None) -> dict:
-    """{(canonical game, canonical team): base_strength} from a per-row strength column (constant per team)."""
+    """{(game, team): base_strength} from a per-row strength column (constant per team)."""
     out: dict = {}
     if strength_column is None or strength_column not in actions.columns:
         return out
-    cg, ct = (canonical_id_series(actions[c]).to_numpy() for c in ("game_id", "team_id"))
-    for (g, t), sub in actions.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct"], sort=False):
+    for key, sub in actions.groupby(["game_id", "team_id"], sort=False):
         vals = sub[strength_column].dropna()
         if len(vals):
-            out[(g, t)] = float(vals.iloc[0])
+            out[key] = float(vals.iloc[0])
     return out
 
 
@@ -47,9 +46,7 @@ def _score_states(states: pd.DataFrame, model: WinProbabilityModel, strength: di
     pl = np.full(n, np.nan)
     lev = np.full(n, np.nan)
     clock = states[states["minutes_remaining"].notna()]  # a state with no time has no probability (ADR-141)
-    cg, ct = (canonical_id_series(clock[c]).to_numpy() for c in ("game_id", "team_id"))
-    grp = clock.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct", "man_advantage"], sort=False)
-    for (g, t, _man_adv_key), sub in grp:
+    for (g, t, _man_adv_key), sub in clock.groupby(["game_id", "team_id", "man_advantage"], sort=False):
         home = bool(sub["home"].iloc[0])
         bs = strength.get((g, t), 0.0)
         man_adv = int(sub["man_advantage"].to_numpy()[0])
@@ -97,22 +94,18 @@ def compute_win_probability(
         samples, report = compute_win_probability(actions, model=WinProbabilityModel.bundled(), games=games)
         samples[["p_win", "win_prob_leverage"]].head()
     """
+    actions, games = require_typed_ids("compute_win_probability", actions, games)
     if len(actions) == 0:
         empty = pd.DataFrame({c: pd.Series([], dtype=d) for c, d in WIN_PROBABILITY_COLUMNS.items()})
         return empty, WinProbabilityReport(params, 0, 0, 0, 0, 0)
 
     periods = float_values(actions["period_id"])
-    cg = canonical_id_series(actions["game_id"])
-    nteams = (
-        pd.DataFrame({"_cg": cg.to_numpy(), "team_id": canonical_id_series(actions["team_id"]).to_numpy()})
-        .groupby("_cg", sort=False)["team_id"]
-        .nunique(dropna=True)
-    )
+    nteams = actions.groupby("game_id", sort=False)["team_id"].nunique()
     n_matches_in = int(nteams.shape[0])
-    scored_canon = set(nteams.index[nteams == 2])
+    scored = nteams.index[nteams == 2]
     n_excluded = int((nteams != 2).sum())
 
-    scored_mask = cg.isin(scored_canon).to_numpy()
+    scored_mask = actions["game_id"].isin(scored).to_numpy()
     strength = _strength_map(actions, strength_column)
 
     rows = pd.DataFrame(
@@ -137,20 +130,16 @@ def compute_win_probability(
         states["_pos"] = np.arange(len(states))
         resolved, end_unknown = states["state_source"].to_numpy() == "resolved", states["end_unknown"].to_numpy()
         pw, pd_, pl, lev = _score_states(states, model, strength, params)
-        # map state rows back to `rows` by (canonical game_id, action_id)
-        rows_cg = canonical_id_series(rows["game_id"]).to_numpy()
-        rows_aid = rows["action_id"].to_numpy().tolist()
-        state_cg = canonical_id_series(states["game_id"]).to_numpy()
-        state_aid = states["action_id"].to_numpy().tolist()
-        pos_of = {(g, a): i for i, (g, a) in enumerate(zip(state_cg, state_aid, strict=False))}
+        # map state rows back to `rows` by (game_id, action_id)
+        pos_of = {key: i for i, key in enumerate(zip(states["game_id"], states["action_id"], strict=True))}
         n_rows = len(rows)
         pw_col = np.full(n_rows, np.nan)
         pd_col = np.full(n_rows, np.nan)
         pl_col = np.full(n_rows, np.nan)
         lev_col = np.full(n_rows, np.nan)
         src_col = rows["win_prob_source"].to_numpy().copy()
-        for ri, (g, a) in enumerate(zip(rows_cg, rows_aid, strict=False)):
-            sp = pos_of.get((g, a))
+        for ri, key in enumerate(zip(rows["game_id"], rows["action_id"], strict=True)):
+            sp = pos_of.get(key)
             if sp is None:
                 continue
             if not resolved[sp]:
@@ -175,7 +164,7 @@ def compute_win_probability(
     report = WinProbabilityReport(
         params=params,
         n_matches_in=n_matches_in,
-        n_matches_scored=len(scored_canon),
+        n_matches_scored=len(scored),
         n_matches_excluded_not_two_teams=n_excluded,
         n_actions=len(actions),
         n_actions_unresolved=n_actions_unresolved,

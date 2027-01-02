@@ -1,7 +1,7 @@
 """shot_stopping is EVENT-ONLY: never imports silly_kicks.tracking; nothing imports shot_stopping.
 
 Mirrors tests/providers/test_appearances_import_allowlist.py (AST module-level). Allowed silly-kicks
-deps: silly_kicks.spadl (config), silly_kicks.id_compat, silly_kicks.keeper_identity (top-level, not
+deps: silly_kicks.spadl (config), silly_kicks.typed_ids, silly_kicks.keeper_identity (top-level, not
 tracking). Each detector carries a planted-violation meta-test.
 """
 

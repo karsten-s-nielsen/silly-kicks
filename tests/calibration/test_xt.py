@@ -16,8 +16,8 @@ def _toy_actions(match_ids, n_per=40, seed=0):
                     "action_id": i,
                     "period_id": 1,
                     "time_seconds": float(i),
-                    "team_id": 1,
-                    "player_id": 10,
+                    "team_id": "1",
+                    "player_id": "10",
                     "start_x": rng.uniform(0, 105),
                     "start_y": rng.uniform(0, 68),
                     "end_x": rng.uniform(0, 105),
@@ -38,6 +38,19 @@ def test_fit_excludes_calibration_matches_and_records_provenance():
     assert frozen.source == "test-corpus"
     assert frozen.grid_shape == frozen.xt.xT.shape
     assert len(frozen.sha256) == 64
+
+
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["None", "nan", "NA"])
+def test_a_row_with_no_match_counts_and_has_no_name_in_the_record(mark):
+    corpus = _toy_actions(["c1", "c2"])
+    corpus["type_id"] = np.where(corpus["action_id"] % 4, 0, 11)  # some shots, so the two matches have other grids
+    none = corpus.assign(game_id=corpus["game_id"].mask(corpus["game_id"] == "c2", mark))
+    whole, part = (fit_frozen_xt(c, exclude_match_ids=set(), source="x") for c in (corpus, none))
+    assert part.corpus_match_ids == ("c1",)
+    assert part.sha256 == whole.sha256
+    by_name, by_mark = (fit_frozen_xt(c, exclude_match_ids=[m], source="x") for c, m in ((corpus, "c2"), (none, mark)))
+    assert by_mark.sha256 == by_name.sha256 != whole.sha256
+    assert by_mark.corpus_match_ids == ("c1",) and by_mark.n_excluded == 1
 
 
 def test_fit_raises_when_no_corpus_remains_after_exclusion():

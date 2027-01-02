@@ -928,6 +928,7 @@ def cohort_cache(path, *, build):
     ``path=None`` is a pure passthrough, so a caller that does not opt in behaves exactly as before.
     """
     from scripts._parquet_bytes import read_parquet_file
+    from silly_kicks.typed_ids import to_typed_ids
 
     if path is None:
         return build()
@@ -936,7 +937,7 @@ def cohort_cache(path, *, build):
         # Before the multi-minute load, not after it: pandas only raises at to_parquet time.
         raise ValueError("--cohort-cache requires a parquet engine: pip install pyarrow")
     if path.exists():
-        return read_parquet_file(path)
+        return to_typed_ids(read_parquet_file(path))  # an older release stored number ids
     df = build()
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)

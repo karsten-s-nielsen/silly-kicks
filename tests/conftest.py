@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 from _pytest.config import Config
 
+from silly_kicks.typed_ids import to_typed_ids
+
 
 def pytest_configure(config: Config) -> None:
     """Pytest configuration hook."""
@@ -44,13 +46,13 @@ def sb_worldcup_data() -> Iterator[pd.HDFStore]:
 @pytest.fixture(scope="session")
 def spadl_actions() -> pd.DataFrame:
     json_file = os.path.join(os.path.dirname(__file__), "datasets", "spadl", "spadl.json")
-    return pd.read_json(json_file, orient="records")
+    return to_typed_ids(pd.read_json(json_file, orient="records"))
 
 
 @pytest.fixture(scope="session")
 def atomic_spadl_actions() -> pd.DataFrame:
     json_file = os.path.join(os.path.dirname(__file__), "datasets", "spadl", "atomic_spadl.json")
-    return pd.read_json(json_file, orient="records")
+    return to_typed_ids(pd.read_json(json_file, orient="records"))
 
 
 @pytest.fixture

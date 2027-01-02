@@ -10,6 +10,7 @@ from __future__ import annotations
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 
 SHOT = spadlconfig.actiontype_id["shot"]
 SHOT_PENALTY = spadlconfig.actiontype_id["shot_penalty"]
@@ -45,7 +46,7 @@ def make_actions(records: list[dict], *, game_id=1) -> pd.DataFrame:
     df["end_y"] = df["end_y"].fillna(df["start_y"]) if "end_y" in df.columns else df["start_y"]
     df["player_id"] = df["player_id"] if "player_id" in df.columns else range(len(df))
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def rows_by(samples: pd.DataFrame, key: str = "team_id") -> dict:

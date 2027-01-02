@@ -47,14 +47,93 @@ _PROVIDER_CONVERTERS = ("convert_to_actions", "convert_to_frames")
 #: The packages that read the one text form of an id and refuse another (ADR-155).
 STRICT_PACKAGES = tuple(
     f"silly_kicks.{name}"
-    for name in "causal coordination corners gk_decision gkdv positioning restdefense territorial_defense".split()
+    for name in (
+        "atomic.vaep calibration causal coordination corners duels expected_passing gk_decision gkdv match_outcome mcp "
+        "positioning restdefense shot_stopping team_metrics territorial_defense territory vaep win_probability xg "
+        "xsuccess xtgk xthreat"
+    ).split()
 )
 #: A function of another package that does the same.
-STRICT_FUNCTIONS = ("silly_kicks.bridge.on_pitch_view",)
+STRICT_FUNCTIONS = (
+    "silly_kicks.atomic.spadl.utils.add_gk_distribution_metrics",
+    "silly_kicks.atomic.spadl.utils.play_left_to_right",
+    "silly_kicks.bridge.on_pitch_view",
+)
+
+
+#: The functions of the strict packages that a caller can reach with a table, and that do not call the check, each with
+#: its ground. A caller reaches the public functions, and a script reaches the private names that it imports. The id
+#: gate asks a function that reads no id for the equal answer, and each other one for a refusal.
+NO_CHECK = {
+    "they read no id": (
+        "atomic.vaep.base.AtomicVAEP.__init__ atomic.vaep.features.actiontype "
+        "atomic.vaep.features.actiontype_onehot atomic.vaep.features.direction "
+        "atomic.vaep.features.feature_column_names atomic.vaep.features.location "
+        "atomic.vaep.features.movement_polar atomic.vaep.features.polar atomic.vaep.labels.claim_from_cross "
+        "atomic.vaep.labels.goal_from_shot atomic.vaep.labels.save_from_shot "
+        "calibration._gates.default_feature_variances calibration._gates.h1_penalty_fires "
+        "causal.matching.estimate_atnt causal.matching.estimate_att causal.matching.placebo_shift "
+        "causal.power.att_power_curve causal.sensitivity.e_value causal.sensitivity.marginal_sensitivity "
+        "causal.sensitivity.sensitivity_analysis corners._reflect.reflect_corners_to_canonical_side "
+        "expected_passing._model.PassCompletionModel.fit gk_decision._value.option_value "
+        "gkdv._validate.behavioural_anchoring_verdict match_outcome._collapse.collapse_team_xgs "
+        "positioning._probe.discrimination_verdict positioning._probe.predictive_verdict "
+        "territorial_defense._engine.remove_player_row territorial_defense._probe.impose_defender_dose "
+        "territorial_defense._probe.layer1_responsiveness_verdict vaep.base.VAEP.__init__ vaep.base.VAEP.fit "
+        "vaep.base.VAEP.score vaep.feature_framework.actiontype_categorical vaep.features.actiontype.actiontype "
+        "vaep.features.actiontype.actiontype_onehot vaep.features.bodypart.bodypart "
+        "vaep.features.bodypart.bodypart_detailed vaep.features.bodypart.bodypart_detailed_onehot "
+        "vaep.features.bodypart.bodypart_onehot vaep.features.core.feature_column_names "
+        "vaep.features.result.actiontype_result_onehot vaep.features.result.actiontype_result_onehot_prev_only "
+        "vaep.features.result.result vaep.features.result.result_onehot "
+        "vaep.features.result.result_onehot_prev_only vaep.features.spatial.endlocation "
+        "vaep.features.spatial.endpolar vaep.features.spatial.movement vaep.features.spatial.space_delta "
+        "vaep.features.spatial.startlocation vaep.features.spatial.startpolar vaep.features.specialty.assist_type "
+        "vaep.features.specialty.cross_zone vaep.features.temporal.speed vaep.features.temporal.time "
+        "vaep.features.temporal.time_delta vaep.hybrid.HybridVAEP.__init__ vaep.labels.claim_from_cross "
+        "vaep.labels.goal_from_shot vaep.labels.save_from_shot vaep.ximpact.ximpact_values xg._model.XGModel.fit "
+        "xg._model.XGModel.predict xsuccess._features.xsuccess_features xsuccess._model.XSuccessModel.fit "
+        "xsuccess._model.XSuccessModel.predict_success xtgk._diagnostics.frame_present_null_pressure_count "
+        "xtgk._diagnostics.ood_rate_by_source xtgk._markov.MarkovPossessionValue.fit "
+        "xtgk._metric.compute_xt_gk_v2 xtgk._possession_value.finite_coord_mask "
+        "xtgk._resolved_geometry.apply_resolved_gk_geometry xtgk._retention.GkRetentionModel.fit "
+        "xtgk._retention.GkRetentionModel.predict_proba xtgk._retention.RetentionModel.predict_proba "
+        "xtgk._retention_features.extract_retention_features xtgk._validate.validate_possession_value_input "
+        "xthreat._eval.compute_holdout_nll xthreat._model.ExpectedThreat.fit xthreat._model.ExpectedThreat.rate "
+        "xthreat._model.ExpectedThreat.zone_counts xthreat._transitions.kde_smoothed_transition_matrix "
+        "xthreat._transitions.singh_transition_matrix"
+    ),
+    "they give the table to a function that checks it": (
+        "atomic.vaep.features.goalscore atomic.vaep.features.play_left_to_right atomic.vaep.formula.defensive_value "
+        "atomic.vaep.formula.offensive_value atomic.vaep.formula.value "
+        "coordination._compute.compute_team_coordination gkdv._arms.delta_das "
+        "positioning._objectives.CappedContribution.score positioning._objectives.WeightedSum.score "
+        "restdefense._arms.rest_defense_gk_deterrent restdefense._arms.rest_defense_outfield_deterrent "
+        "vaep.adjusted.adjusted_value vaep.base.VAEP.compute_features vaep.base.VAEP.compute_labels "
+        "vaep.base.VAEP.rate vaep.base.VAEP.rate_adjusted vaep.base.VAEP.rate_ximpact "
+        "vaep.features.context.goalscore vaep.features.core.play_left_to_right vaep.formula.defensive_value "
+        "vaep.formula.offensive_value vaep.formula.value win_probability._compute.goal_leverage "
+        "win_probability._model.WinProbabilityModel.fit xg._compute.add_xg xg._features.prepare_xg_training_data "
+        "xtgk._diagnostics.run_gate_both_orientations xtgk._diagnostics.run_gate_with_ladder"
+    ),
+    "they are protocols with no code": (
+        "positioning._constraints.Constraint.is_feasible positioning._objectives.Objective.score "
+        "positioning._optimizer.Optimizer.optimize"
+    ),
+}
+
+
+#: These take their ids as a column alone, so no table of the gates varies them. Their own test holds the refusal.
+IDS_ALONE = ("xg._model.out_of_fold_xg",)
 
 
 def is_strict(key: str) -> bool:
     return key in STRICT_FUNCTIONS or key.startswith(tuple(f"{package}." for package in STRICT_PACKAGES))
+
+
+def refuses(key: str) -> bool:
+    """A function of a strict package that reads an id refuses each form but text."""
+    return is_strict(key) and key.removeprefix("silly_kicks.") not in NO_CHECK["they read no id"].split()
 
 
 @dataclasses.dataclass(frozen=True)

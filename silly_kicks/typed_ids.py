@@ -90,11 +90,15 @@ def row_keys(table: pd.DataFrame, columns: Sequence[str]) -> list[tuple]:
 def _one_reading(table: pd.DataFrame) -> pd.DataFrame:
     """``table`` with ``nan`` for each missing id, and with numbers for an id that is a number, where each present
     value is one or is its text (ADR-141). A nullable column of numbers that misses one becomes ``float64``: its compare
-    gives ``pd.NA``. It is ``table`` itself if nothing changes."""
+    gives ``pd.NA``. A category of texts becomes plain text: a group over a category has a row for an id with no row.
+    The team of a table of frames stays one, for its size (ADR-106). It is ``table`` itself if nothing changes."""
     out = {}
     for column in table.columns:
         ids = table[column]
-        if str(column).endswith(TEXT_ID_ENDINGS) and ids.dtype == object:
+        is_id = str(column).endswith(TEXT_ID_ENDINGS)
+        if is_id and isinstance(ids.dtype, pd.CategoricalDtype) and not (column == "team_id" and "is_ball" in table):
+            out[column] = ids.astype(object)
+        elif is_id and ids.dtype == object:
             values, missing = ids.to_numpy(), ids.isna().to_numpy()
             if any(mark is not np.nan for mark in values[missing]):
                 values = values.copy()
@@ -131,7 +135,7 @@ def require_typed_ids(where: str, one: A, two: B, three: C, /, **ids: object) ->
 def require_typed_ids(where: str, one: A, two: B, three: C, four: D, /, **ids: object) -> tuple[A, B, C, D]: ...
 def require_typed_ids(where: str, /, *tables: pd.DataFrame | None, **ids: Any) -> object:
     """The tables, if each id in them and in ``ids`` is in the one form. Else a ``TypeError``. A keyword of ``ids`` is
-    one id or a list of ids.
+    one id or a list of ids, and ``action_id``, ``frame_id`` or ``period_id`` may be numbers there too.
 
     A missing id is allowed: ``nan``, ``None`` or ``pd.NA``. **It is ``nan`` in the tables that come back,** so the
     answer of the caller cannot depend on the mark. Numeric text in ``action_id``, ``frame_id`` or ``period_id`` comes
@@ -160,7 +164,7 @@ def require_typed_ids(where: str, /, *tables: pd.DataFrame | None, **ids: Any) -
             )
     for name, value in ids.items():
         given = list(value) if pd.api.types.is_list_like(value) else [value]
-        if not all(isinstance(one, str) or pd.isna(one) for one in given):
+        if name not in NUMBER_IDS and not all(isinstance(one, str) or pd.isna(one) for one in given):
             raise TypeError(f"{where}: {name} is not text. Give each id to silly_kicks.typed_ids.to_typed_id first.")
     typed = tuple(None if table is None else _one_reading(table) for table in tables)
     return typed[0] if len(typed) == 1 else typed or None

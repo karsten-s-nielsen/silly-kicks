@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xtgk import MarkovPossessionValue, PressureLevels
 from silly_kicks.xtgk._possession_value import mirror_zone, zone_of
 from silly_kicks.xthreat._grid import M, N  # M=12 (w), N=16 (l)
@@ -68,12 +69,12 @@ def test_empirical_turnover_credits_the_opponents_post_turnover_shot():
     FAIL = spadlconfig.result_id["fail"]
     rows = [
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=0,
             time_seconds=0.0,
-            team_id=10,
-            player_id=1,
+            team_id="10",
+            player_id="1",
             type_id=PASS,
             result_id=FAIL,
             bodypart_id=0,
@@ -86,12 +87,12 @@ def test_empirical_turnover_credits_the_opponents_post_turnover_shot():
             pressure=0.1,
         ),
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=1,
             time_seconds=1.0,
-            team_id=20,
-            player_id=2,
+            team_id="20",
+            player_id="2",
             type_id=PASS,
             result_id=SUCCESS,
             bodypart_id=0,
@@ -104,12 +105,12 @@ def test_empirical_turnover_credits_the_opponents_post_turnover_shot():
             pressure=0.1,
         ),
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=2,
             time_seconds=2.0,
-            team_id=20,
-            player_id=2,
+            team_id="20",
+            player_id="2",
             type_id=SHOT,
             result_id=FAIL,
             bodypart_id=0,
@@ -136,12 +137,12 @@ def test_empirical_turnover_ignores_shot_outside_time_window():
     FAIL = spadlconfig.result_id["fail"]
     rows = [
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=0,
             time_seconds=0.0,
-            team_id=10,
-            player_id=1,
+            team_id="10",
+            player_id="1",
             type_id=PASS,
             result_id=FAIL,
             bodypart_id=0,
@@ -154,12 +155,12 @@ def test_empirical_turnover_ignores_shot_outside_time_window():
             pressure=0.1,
         ),
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=1,
             time_seconds=99.0,
-            team_id=20,
-            player_id=2,
+            team_id="20",
+            player_id="2",
             type_id=SHOT,
             result_id=FAIL,
             bodypart_id=0,
@@ -197,19 +198,21 @@ def test_the_shot_with_no_time_is_the_next_action_of_a_turnover_and_the_one_with
     from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
 
     pass_, shot = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
-    common = dict(game_id=1, period_id=1, player_id=1, result_id=spadlconfig.result_id["fail"], bodypart_id=0)
+    common = dict(game_id="1", period_id=1, player_id="1", result_id=spadlconfig.result_id["fail"], bodypart_id=0)
     common |= dict(start_y=34.0, end_y=34.0, pressure=0.1)
     actions = pd.DataFrame(
         [
             common
-            | dict(action_id=0, time_seconds=0.0, team_id=10, type_id=pass_, start_x=5.0, end_x=20.0, possession_id=0),
-            common
             | dict(
-                action_id=1, time_seconds=1.0, team_id=20, type_id=shot, start_x=100.0, end_x=105.0, possession_id=1
+                action_id=0, time_seconds=0.0, team_id="10", type_id=pass_, start_x=5.0, end_x=20.0, possession_id=0
             ),
             common
             | dict(
-                action_id=2, time_seconds=10.0, team_id=10, type_id=pass_, start_x=50.0, end_x=60.0, possession_id=2
+                action_id=1, time_seconds=1.0, team_id="20", type_id=shot, start_x=100.0, end_x=105.0, possession_id=1
+            ),
+            common
+            | dict(
+                action_id=2, time_seconds=10.0, team_id="10", type_id=pass_, start_x=50.0, end_x=60.0, possession_id=2
             ),
         ]
     ).assign(xg=[np.nan, 0.4, np.nan])
@@ -237,11 +240,11 @@ def test_a_turnover_before_a_shot_with_no_xg_is_in_no_mean():
     """With 0 for the unknown value, the loss reads like one that cost nothing (ADR-152)."""
     from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
 
-    loss = {"type_id": spadlconfig.actiontype_id["pass"], "result_id": 0, "start_x": 5.0, "team_id": 10, "xg": np.nan}
-    shot = {"type_id": spadlconfig.actiontype_id["shot"], "result_id": 0, "start_x": 100.0, "team_id": 20}
+    loss = {"type_id": spadlconfig.actiontype_id["pass"], "result_id": 0, "start_x": 5.0, "team_id": "10", "xg": np.nan}
+    shot = {"type_id": spadlconfig.actiontype_id["shot"], "result_id": 0, "start_x": 100.0, "team_id": "20"}
     rows = [{**loss, "possession_id": 0}, {**shot, "possession_id": 1, "xg": np.nan}]
     rows += [{**loss, "possession_id": 2}, {**shot, "possession_id": 3, "xg": 0.4}]
-    same = {"game_id": 1, "period_id": 1, "player_id": 1, "bodypart_id": 0, "pressure": 0.1}
+    same = {"game_id": "1", "period_id": 1, "player_id": "1", "bodypart_id": 0, "pressure": 0.1}
     actions = pd.DataFrame(rows).assign(**same, start_y=34.0, end_x=50.0, end_y=34.0)
     actions = actions.assign(action_id=range(4), time_seconds=[0.0, 1.0, 100.0, 101.0])
     etv = EmpiricalTurnoverValue(min_support=1).fit(actions, xg_column="xg", pressure_column="pressure")
@@ -253,7 +256,8 @@ def test_a_shot_that_can_be_in_the_window_takes_its_loss_out_of_the_mean(before,
     """The shot of the opponent has no time: it lies between the rows beside it, and the window ends after 10 s."""
     from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
 
-    table = actions("1 pass 0 fail at=5,34", f"2 pass {before}", "2 shot ? xg=0.4", f"1 goalkick {after}")
+    rows = ("1 pass 0 fail at=5,34", f"2 pass {before}", "2 shot ? xg=0.4", f"1 goalkick {after}")
+    table = to_typed_ids(actions(*rows))
     etv = EmpiricalTurnoverValue(window_seconds=10.0, min_support=1).fit(
         table, xg_column="xg", pressure_column="pressure"
     )

@@ -21,8 +21,8 @@ import numpy as np
 import pandas as pd  # type: ignore
 
 from silly_kicks._missing import float_columns, missing_rows
-from silly_kicks.id_compat import _id_keys
 from silly_kicks.reflection import ReflectionKind, reflect
+from silly_kicks.typed_ids import require_typed_ids, to_typed_ids
 
 __all__ = [
     "Actions",
@@ -125,27 +125,19 @@ def gamestates(actions: Actions, nb_prev_actions: int = 3) -> GameStates:
     """
     if nb_prev_actions < 1:
         raise ValueError("The game state should include at least one preceding action.")
+    actions = require_typed_ids("gamestates", actions)
     actions = float_columns(actions, "period_id", "time_seconds")  # a missing value is read once, here (ADR-141)
     states = [actions]
     group_keys = ["game_id", "period_id"]
-    # One game per canonical id (ADR-019): a one-type game column keeps its raw ids.
-    game = actions["game_id"]
-    game_key = _id_keys(game)
     # Precompute group-first values once for boundary filling (excludes groupby keys)
     if not actions["period_id"].notna().any():  # no row has a period: no row has a group-first value (ADR-141)
         first_in_group = actions.drop(columns=group_keys).iloc[:0].reindex(actions.index)
-    elif game_key is game:  # one type: the raw groups, whose frame layout keeps the fills below fast
-        first_in_group = actions.groupby(group_keys, sort=False).transform("first")
     else:
-        first_in_group = (
-            actions.drop(columns=group_keys)
-            .groupby([game_key.to_numpy(), actions["period_id"].to_numpy()], sort=False)
-            .transform("first")
-        )
+        first_in_group = actions.groupby(group_keys, sort=False).transform("first")
     for i in range(1, nb_prev_actions):
         prev = actions.shift(i)
         # Detect period/game boundaries: where shifted row crosses a group
-        boundary = (game_key != game_key.shift(i)) | (actions["period_id"] != actions["period_id"].shift(i))
+        boundary = (actions[group_keys] != actions[group_keys].shift(i)).any(axis=1)
         # At boundaries, fill groupby-key columns with current row values
         for col in group_keys:
             prev.loc[boundary, col] = actions.loc[boundary, col]
@@ -271,13 +263,11 @@ def _onehot_types(actions: Actions, *, actiontypes: list[str]) -> Features:
 
 
 def _play_left_to_right(
-    gamestates: GameStates, home_team_id: int | str, *, kinds: Mapping[str, ReflectionKind]
+    gamestates: GameStates, home_team_id: str, *, kinds: Mapping[str, ReflectionKind]
 ) -> GameStates:
     """The body of both ``play_left_to_right`` functions; each passes the reflection kinds of its SPADL flavour."""
-    from silly_kicks.id_compat import ids_match
-
-    a0 = gamestates[0]
-    away_idx = ~ids_match(a0.team_id, home_team_id)
+    a0 = require_typed_ids("play_left_to_right", gamestates[0], home_team_id=home_team_id)
+    away_idx = a0["team_id"] != home_team_id
     # ADR-045: single seam for the transform, but the IN-PLACE contract is preserved --
     # reflect() is pure, so assign its result back into the caller's own frame. Converting
     # this to pure would silently break any caller relying on the mutation.
@@ -330,7 +320,7 @@ def _feature_column_names(fs: list[FeatureTransfomer], nb_prev_actions: int, *, 
     for c in columns:
         if "name" in c:
             dummy_actions[c] = dummy_actions[c].astype(str)
-    gs = gamestates(dummy_actions, nb_prev_actions)  # type: ignore
+    gs = gamestates(to_typed_ids(dummy_actions), nb_prev_actions)  # type: ignore
     empty_frames = _empty_tracking_frames()
 
     # This is a NAME probe: every transformer below is called purely so its output COLUMNS can be

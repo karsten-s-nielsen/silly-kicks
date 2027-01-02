@@ -18,6 +18,7 @@ from sklearn.exceptions import NotFittedError
 from sklearn.metrics import brier_score_loss, roc_auc_score
 
 from silly_kicks.spadl.utils import add_names
+from silly_kicks.typed_ids import to_typed_ids
 
 from . import features as fs
 from . import formula as vaep
@@ -567,7 +568,7 @@ class VAEP:
 
         adjusted = self.rate_adjusted(game, game_actions, xsuccess_model, frames=frames)
         if games is None:
-            games = pd.DataFrame([{"game_id": game["game_id"], "home_team_id": game["home_team_id"]}])
+            games = to_typed_ids(pd.DataFrame([{"game_id": game["game_id"], "home_team_id": game["home_team_id"]}]))
         leverage = goal_leverage(game_actions, model=win_prob_model, games=games, strength_column=strength_column)
         return ximpact_values(adjusted, leverage)
 

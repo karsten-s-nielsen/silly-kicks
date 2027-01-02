@@ -36,7 +36,7 @@ _ALLOWED_INPUT_COLUMNS = ["game_id", "period_id", "type_id", "bodypart_id", "sta
 _SHARD_SCHEMA_VERSION = "xsuccess-evolve-shard-2"
 
 
-def onball_inputs_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
+def onball_inputs_for_match(actions: pd.DataFrame, match_id: str) -> pd.DataFrame:
     """One match's END-FREE feature inputs + the success label -- its eval shard (pure)."""
     out = XSUCCESS_TRAINING.training_rows(actions, match_id)
     out["success"] = (out.pop("result_id").to_numpy() == spadlconfig.result_id["success"]).astype(int)

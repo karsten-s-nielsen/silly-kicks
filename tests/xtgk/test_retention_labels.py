@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xtgk._retention_labels import retains
 from tests.invariants._no_time import actions
 
@@ -19,12 +20,12 @@ FAIL = spadlconfig.result_id["fail"]
 
 def _row(aid, t, team, typ, res, pid):
     return dict(
-        game_id=1,
+        game_id="1",
         period_id=1,
         action_id=aid,
         time_seconds=t,
-        team_id=team,
-        player_id=1,
+        team_id=team if pd.isna(team) else str(team),
+        player_id="1",
         type_id=typ,
         result_id=res,
         possession_id=pid,
@@ -204,7 +205,7 @@ def test_mart_shaped_stream_labels_unchanged():
 
 def _two_games() -> pd.DataFrame:
     """Two games in canonical order on a 0..n-1 index. Their labels differ, so a label on the wrong row shows."""
-    teams = {1: (10, 10, 20, 20, 10, 10), 2: (10, 20, 20, 20, 10, 10)}
+    teams = {"1": (10, 10, 20, 20, 10, 10), "2": (10, 20, 20, 20, 10, 10)}
     rows = [
         dict(_row(aid, float(aid), team, PASS, SUCCESS, 0), game_id=game)
         for game, by_action in teams.items()
@@ -254,5 +255,5 @@ def test_a_table_with_its_own_possessions():
 
 def test_the_open_end_of_a_period_is_no_observed_time():
     """The last action can be 3 s after the first one, so nobody saw the 10 s in which the team kept the ball."""
-    assert retains(actions("1 goalkick 0", "1 pass 2", "1 pass 3", "1 pass ?")).isna().all()
-    assert retains(actions("1 goalkick 0", "1 pass 2", "1 pass 12", "1 pass ?")).tolist()[:2] == [1.0, 1.0]
+    assert retains(to_typed_ids(actions("1 goalkick 0", "1 pass 2", "1 pass 3", "1 pass ?"))).isna().all()
+    assert retains(to_typed_ids(actions("1 goalkick 0", "1 pass 2", "1 pass 12", "1 pass ?"))).tolist()[:2] == [1, 1]

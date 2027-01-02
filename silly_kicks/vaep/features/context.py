@@ -10,8 +10,8 @@ import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
 from silly_kicks._missing import missing_rows, numeric_key
-from silly_kicks.id_compat import _id_keys, ids_equal
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.vaep.feature_framework import _without_previous_state
 
 from .core import Actions, Features, GameStates, simple
@@ -44,9 +44,9 @@ def player_possession_time(actions: Actions) -> Features:
 
         feats = player_possession_time(states)
     """
+    actions = require_typed_ids("player_possession_time", actions)
     cur_action = actions[["period_id", "time_seconds", "player_id", "type_id"]]
-    prev_action = actions[["period_id", "time_seconds", "player_id", "type_id"]].shift(1)
-    df = cur_action.join(prev_action, rsuffix="_prev")
+    df = pd.concat([cur_action, cur_action.shift(1).add_suffix("_prev")], axis=1)
     same_player = df.player_id == df.player_id_prev
     same_period = df.period_id == df.period_id_prev
     prev_dribble = df.type_id_prev == spadlcfg.actiontype_id["dribble"]
@@ -91,12 +91,12 @@ def team(gamestates: GameStates) -> Features:
 
         feats = team(states)
     """
-    a0 = gamestates[0]
+    a0, *before = [require_typed_ids("team", state) for state in gamestates]
     teamdf = pd.DataFrame(index=a0.index)
-    for i, a in enumerate(gamestates[1:]):
-        same = pd.Series(ids_equal(a.team_id, a0.team_id).to_numpy(), index=a0.index, dtype="float64")  # ADR-019
+    for i, a in enumerate(before):
+        same = pd.Series(a.team_id.to_numpy() == a0.team_id.to_numpy(), index=a0.index, dtype="float64")
         # With one of the two team ids missing it is not known whether the team is the same: the value is missing
-        # (NaN), not the 0.0 of ``ids_equal`` (line B, ADR-141). The column is float64 in each table, a row of no
+        # (NaN), not 0.0 (line B, ADR-141). The column is float64 in each table, a row of no
         # period included (``_without_previous_state`` makes it NaN), so per-game features join with one dtype and
         # each learner reads NaN as a missing value.
         same = same.mask(missing_rows(a, "team_id") | missing_rows(a0, "team_id"))
@@ -140,9 +140,10 @@ def goalscore(gamestates: GameStates) -> Features:
 def _goalscore(actions: pd.DataFrame, *, goals: pd.Series, owngoals: pd.Series) -> Features:
     """The body of :func:`goalscore`, shared with the atomic twin, which passes its goal and own-goal atoms.
 
-    The first row with a team names side A; ``_id_keys`` makes 363 / 363.0 / "363" one side (ADR-019). A team-less
-    row's goal or own goal counts for no team (owner ruling 143)."""
-    codes = pd.factorize(_id_keys(actions["team_id"]))[0]  # one pass for both masks; a missing id is -1
+    The first row with a team names side A. A team-less row's goal or own goal counts for no team (owner ruling
+    143)."""
+    actions = require_typed_ids("goalscore", actions)
+    codes = pd.factorize(actions["team_id"])[0]  # one pass for both masks; a missing id is -1
     known = codes >= 0
     is_a = codes == codes[known.argmax()] if known.any() else known
     is_b = known & ~is_a

@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import agreed, time_range
-from silly_kicks.id_compat import _id_keys
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
+from silly_kicks.typed_ids import require_typed_ids
 
 
 def _prev(x: pd.Series) -> pd.Series:
@@ -21,12 +21,13 @@ _PENALTY_SCORING_PROB: float = 0.792453  # empirical penalty conversion rate
 _CORNER_SCORING_PROB: float = 0.046500  # empirical corner scoring rate
 
 
-def _same_team(actions: pd.DataFrame) -> pd.Series:
-    team = _id_keys(actions["team_id"])  # one key per team (ADR-019); a one-type column keeps its raw ids
-    same = _prev(team) == team
-    # pandas 3 compares a string column to bool[pyarrow], which a float cannot multiply: use the masked boolean that
-    # pandas 2 gives (a missing team stays missing, NA)
-    return same.astype("boolean") if isinstance(same.dtype, pd.ArrowDtype) else same
+def _by_place(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """The two probabilities of the action in the same place, and if the team is the one of the row before. That is
+    missing where one of the two teams is missing (ADR-003)."""
+    team = require_typed_ids("the VAEP formula", actions)["team_id"]
+    scores, concedes = scores.set_axis(actions.index), concedes.set_axis(actions.index)
+    before = _prev(team)
+    return scores, concedes, (before == team).astype("boolean").mask(before.isna() | team.isna())
 
 
 def _in_each_gap(values: Callable[..., pd.Series], actions: pd.DataFrame, *given: pd.Series) -> pd.Series:
@@ -65,15 +66,16 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     actions : pd.DataFrame
         SPADL action.
     scores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     concedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.Series
         The offensive value of each action. It is NaN where the action or the previous one has no time and the gap
-        between them, more than 10 seconds or not, is open and changes the value (ADR-141).
+        between them, more than 10 seconds or not, is open and changes the value (ADR-141), or where
+        one of the two has no team and the value reads the previous one (ADR-003).
 
     Examples
     --------
@@ -88,7 +90,7 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         ov = offensive_value(actions_with_names, p_scores, p_concedes)
         # Returns a pd.Series of per-action offensive values.
     """
-    return _in_each_gap(_offensive_value, actions, scores, concedes, _same_team(actions))
+    return _in_each_gap(_offensive_value, actions, *_by_place(actions, scores, concedes))
 
 
 def _offensive_value(
@@ -133,15 +135,16 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     actions : pd.DataFrame
         SPADL action.
     scores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     concedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.Series
         The defensive value of each action. It is NaN where the action or the previous one has no time and the gap
-        between them, more than 10 seconds or not, is open and changes the value (ADR-141).
+        between them, more than 10 seconds or not, is open and changes the value (ADR-141), or where
+        one of the two has no team and the value reads the previous one (ADR-003).
 
     Examples
     --------
@@ -156,7 +159,7 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         # a successful defensive action that lowers conceding probability is
         # positive).
     """
-    return _in_each_gap(_defensive_value, actions, scores, concedes, _same_team(actions))
+    return _in_each_gap(_defensive_value, actions, *_by_place(actions, scores, concedes))
 
 
 def _defensive_value(
@@ -188,16 +191,16 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
     actions : pd.DataFrame
         SPADL action.
     Pscores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     Pconcedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.DataFrame
         The 'offensive_value', 'defensive_value' and 'vaep_value' of each action. One is NaN where the
         action or the previous one has no time and the gap between them, more than 10 seconds or not, is open and
-        changes it (ADR-141).
+        changes it (ADR-141), or where one of the two has no team and the value reads the previous one (ADR-003).
 
     See Also
     --------
@@ -217,9 +220,9 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
         # v has columns 'offensive_value', 'defensive_value', 'vaep_value';
         # vaep_value = offensive_value + defensive_value per row.
     """
-    sameteam = _same_team(actions)  # one key scan for both halves
+    given = _by_place(actions, Pscores, Pconcedes)
     v = pd.DataFrame()
-    v["offensive_value"] = _in_each_gap(_offensive_value, actions, Pscores, Pconcedes, sameteam)
-    v["defensive_value"] = _in_each_gap(_defensive_value, actions, Pscores, Pconcedes, sameteam)
+    v["offensive_value"] = _in_each_gap(_offensive_value, actions, *given)
+    v["defensive_value"] = _in_each_gap(_defensive_value, actions, *given)
     v["vaep_value"] = v["offensive_value"] + v["defensive_value"]
     return v

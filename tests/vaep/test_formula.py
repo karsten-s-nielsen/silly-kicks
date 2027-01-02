@@ -12,7 +12,7 @@ from silly_kicks.vaep.formula import defensive_value, offensive_value
 def _actions(type_name: str, result_name: str) -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "game_id": [1, 1], "period_id": [1, 1], "time_seconds": [10.0, 12.0], "team_id": [1, 2],
+            "game_id": ["1", "1"], "period_id": [1, 1], "time_seconds": [10.0, 12.0], "team_id": ["1", "2"],
             "type_name": [type_name, "pass"], "result_name": [result_name, "success"],
             "type_id": [spc.actiontype_id[type_name], spc.actiontype_id["pass"]],
             "result_id": [spc.result_id[result_name], spc.result_id["success"]],

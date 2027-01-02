@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from silly_kicks.vaep.formula import _prev, _same_team
+from silly_kicks.vaep.formula import _by_place, _prev
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:
@@ -24,14 +24,15 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     actions : pd.DataFrame
         SPADL action.
     scores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     concedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.Series
-        The offensive value of each action.
+        The offensive value of each action. It is NaN where the action or the previous one has no team and the value
+        reads the previous one (ADR-003).
 
     Examples
     --------
@@ -44,7 +45,7 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         # p_scores, p_concedes: pd.Series, one row per atomic action.
         ov = offensive_value(atomic, p_scores, p_concedes)
     """
-    return _offensive_value(actions, scores, concedes, _same_team(actions))
+    return _offensive_value(actions, *_by_place(actions, scores, concedes))
 
 
 def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
@@ -82,14 +83,15 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     actions : pd.DataFrame
         SPADL action.
     scores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     concedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.Series
-        The defensive value of each action.
+        The defensive value of each action. It is NaN where the action or the previous one has no team and the value
+        reads the previous one (ADR-003).
 
     Examples
     --------
@@ -101,7 +103,7 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         atomic = add_names(convert_to_atomic(actions))
         dv = defensive_value(atomic, p_scores, p_concedes)
     """
-    return _defensive_value(actions, scores, concedes, _same_team(actions))
+    return _defensive_value(actions, *_by_place(actions, scores, concedes))
 
 
 def _defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
@@ -135,14 +137,15 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
     actions : pd.DataFrame
         SPADL action.
     Pscores : pd.Series
-        The probability of scoring from each corresponding game state.
+        The probability of scoring from the state of each action, in the order of ``actions``. No row label is read.
     Pconcedes : pd.Series
-        The probability of conceding from each corresponding game state.
+        The probability of conceding from the state of each action, in the order of ``actions``. No row label is read.
 
     Returns
     -------
     pd.DataFrame
-        The 'offensive_value', 'defensive_value' and 'vaep_value' of each action.
+        The 'offensive_value', 'defensive_value' and 'vaep_value' of each action. One is NaN where the action or the
+        previous one has no team and the value reads the previous one (ADR-003).
 
     See Also
     --------
@@ -160,9 +163,9 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
         v = value(atomic, p_scores, p_concedes)
         # v has columns 'offensive_value', 'defensive_value', 'vaep_value'.
     """
-    sameteam = _same_team(actions)  # one key scan for both halves
+    given = _by_place(actions, Pscores, Pconcedes)
     v = pd.DataFrame()
-    v["offensive_value"] = _offensive_value(actions, Pscores, Pconcedes, sameteam)
-    v["defensive_value"] = _defensive_value(actions, Pscores, Pconcedes, sameteam)
+    v["offensive_value"] = _offensive_value(actions, *given)
+    v["defensive_value"] = _defensive_value(actions, *given)
     v["vaep_value"] = v["offensive_value"] + v["defensive_value"]
     return v

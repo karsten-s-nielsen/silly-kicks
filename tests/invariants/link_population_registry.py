@@ -15,6 +15,7 @@ from collections.abc import Callable
 
 import pandas as pd
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests._prod_fixtures import HOME_TEAM_ID
 
 Call = Callable[[pd.DataFrame, pd.DataFrame, "pd.DataFrame | None"], object]
@@ -107,7 +108,8 @@ def _features(xfns_of: Callable[[], list], *, atomic: bool = False) -> Call:
         from silly_kicks.atomic.vaep.base import AtomicVAEP
         from silly_kicks.vaep.base import VAEP
 
-        game = pd.Series({"game_id": actions["game_id"].iloc[0], "home_team_id": HOME_TEAM_ID})
+        actions = to_typed_ids(actions)
+        game = pd.Series({"game_id": actions["game_id"].iloc[0], "home_team_id": str(HOME_TEAM_ID)})
         model = (AtomicVAEP if atomic else VAEP)(xfns=xfns_of())
         return model.compute_features(game, actions, frames=frames)
 
@@ -139,10 +141,10 @@ def _patch_trial_columns(actions, frames, links):
     from silly_kicks.calibration._features import patch_trial_columns
 
     return patch_trial_columns(
-        base_actions=actions,
-        frames=frames,
+        base_actions=to_typed_ids(actions),
+        frames=to_typed_ids(frames),
         links=_links(actions, frames, links),
-        home_team_id=HOME_TEAM_ID,
+        home_team_id=str(HOME_TEAM_ID),
         k3=1.0,
         pre_seconds=1.5,
         min_displacement_m=3.0,
@@ -174,17 +176,18 @@ def _atomic_gk_prereq(member: str) -> Call:
 def _enrich_invariant(actions, frames, links):
     from silly_kicks.calibration._features import enrich_invariant
 
-    return _first(enrich_invariant(actions=actions, frames=frames, xt=_xt(), carrier_params=_CARRIER_PARAMS))
+    tables = {"actions": to_typed_ids(actions), "frames": to_typed_ids(frames)}
+    return _first(enrich_invariant(**tables, xt=_xt(), carrier_params=_CARRIER_PARAMS))
 
 
 def _enrich_full(actions, frames, links):
     from silly_kicks.calibration._features import enrich_full
 
     return enrich_full(
-        actions=actions,
-        frames=frames,
+        actions=to_typed_ids(actions),
+        frames=to_typed_ids(frames),
         xt=_xt(),
-        home_team_id=HOME_TEAM_ID,
+        home_team_id=str(HOME_TEAM_ID),
         carrier_params=_CARRIER_PARAMS,
         k3=1.0,
         pre_seconds=1.5,

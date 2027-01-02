@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
@@ -78,21 +77,3 @@ def test_open_play_flag_on_set_piece_start():
     spells = build_spells(ctx)
     first_spell = spells.sort_values(["period_id", "start_time"]).iloc[0]
     assert bool(first_spell["is_open_play"]) is False
-
-
-def test_id_dtype_invariance_string_team_ids():
-    # ADR-019: string team ids must yield the SAME durations/minutes as integer ids.
-    spells_int = build_spells(add_possession_context(_fixture(), params=TeamKpiParams()))
-    spells_str = build_spells(
-        add_possession_context(_fixture(team_ids=("10", "10", "10", "20", "20")), params=TeamKpiParams())
-    )
-    np.testing.assert_array_equal(
-        np.sort(spells_int["duration_s"].to_numpy()),
-        np.sort(spells_str["duration_s"].to_numpy()),
-    )
-    mins_int = possession_minutes(spells_int).sort_values("in_possession_min")
-    mins_str = possession_minutes(spells_str).sort_values("in_possession_min")
-    np.testing.assert_allclose(mins_int["in_possession_min"].to_numpy(), mins_str["in_possession_min"].to_numpy())
-    np.testing.assert_allclose(
-        mins_int["out_of_possession_min"].to_numpy(), mins_str["out_of_possession_min"].to_numpy()
-    )

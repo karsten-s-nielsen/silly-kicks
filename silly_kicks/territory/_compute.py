@@ -11,8 +11,8 @@ pass end in the opponent's OWN frame (``values_at_points``). A failed pass's SPA
 death/recovery location, not the intended target (``_derive_end_coordinates``), so the default
 ``completed_failed`` method measures "threat that reached / died in the territory", not "threat that
 would have been created" -- the ``counterfactual`` method (TF-54b, ``_counterfactual.py``) closes that
-gap by modeling the failed pass's intended target over its death-direction cone (spec §5.1/5.2). Output
-ids are RAW; keepers are grouped on the CANONICAL id (ADR-019). PURE -- never mutates ``actions``.
+gap by modeling the failed pass's intended target over its death-direction cone (spec §5.1/5.2). PURE -- never
+mutates ``actions``.
 
 See NOTICE for full bibliographic citations.
 """
@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xthreat import require_fitted_xt, values_at_points
 
 from ._columns import (
@@ -119,10 +119,10 @@ def compute_territorial_dominance(
     fl = float(spadlconfig.field_length)
     fw = float(spadlconfig.field_width)
 
-    a = actions
+    window = None if window is None else frozenset(np.nan if pd.isna(g) else g for g in window)
+    a = require_typed_ids("compute_territorial_dominance", actions, window=window)
     if window is not None:
-        wanted = set(canonical_id_series(pd.Series(list(window), dtype="object")))
-        a = a[canonical_id_series(a["game_id"]).isin(wanted)]
+        a = a[a["game_id"].isin(window)]
 
     # --- defensive actions that seed each hull (own-half, real player) ---
     # SPADL carries type_id (type_name is add_names-only); map the params' type NAMES to ids.
@@ -140,9 +140,7 @@ def compute_territorial_dominance(
     passes["_xt_end"] = values_at_points(xt, passes["end_x"].to_numpy(), passes["end_y"].to_numpy())
     passes["_completed"] = (passes["result_id"] == _SUCCESS).to_numpy()
     passes["_forward"] = (passes["end_x"] - passes["start_x"]).to_numpy() > territory_params.forward_threshold_m
-    passes["_g"] = canonical_id_series(passes["game_id"])
-    passes["_t"] = canonical_id_series(passes["team_id"])
-    passes_by_game: dict[object, pd.DataFrame] = {g: sub for g, sub in passes.groupby("_g", sort=False)}
+    passes_by_game: dict[object, pd.DataFrame] = {g: sub for g, sub in passes.groupby("game_id", sort=False)}
 
     out_columns = columns_for_method(method)
     empty = pd.DataFrame({c: pd.Series(dtype=t) for c, t in out_columns.items()})
@@ -150,10 +148,7 @@ def compute_territorial_dominance(
         report = TerritoryReport(territory_params, 0, 0, 0, 0, len(passes), 0)
         return empty, report
 
-    defs["_g"] = canonical_id_series(defs["game_id"])
-    defs["_p"] = canonical_id_series(defs["player_id"])
-    defs["_t"] = canonical_id_series(defs["team_id"])
-    group_cols = ["_p"] if window is not None else ["_g", "_p"]
+    group_cols = ["player_id"] if window is not None else ["game_id", "player_id"]
 
     if method == "counterfactual":
         return _counterfactual_dispatch(
@@ -174,26 +169,24 @@ def compute_territorial_dominance(
     rows: list[dict] = []
     n_scored = n_degenerate = n_into_total = 0
     for _key, drows in defs.groupby(group_cols, sort=False):
-        player_raw = drows["player_id"].iloc[0]
-        game_raw = pd.NA if window is not None else drows["game_id"].iloc[0]
-        team_canon = drows["_t"].iloc[0]
+        game_id, player_id, team_id = drows[["game_id", "player_id", "team_id"]].iloc[0]
+        game_id = pd.NA if window is not None else game_id
         def_xy = drows[["start_x", "start_y"]].to_numpy(dtype=float)
 
         hull = build_trimmed_hull(def_xy, trim_fraction=territory_params.trim_fraction)
-        base = {"game_id": game_raw, "player_id": player_raw}
+        base = {"game_id": game_id, "player_id": player_id}
         if hull is None:
             n_degenerate += 1
             rows.append({**base, TR_HULL_SOURCE: "degenerate"})  # NaN metrics via reindex below
             continue
         n_scored += 1
 
-        games = list(dict.fromkeys(drows["_g"].tolist()))
+        games = list(dict.fromkeys(drows["game_id"]))
         subs = [passes_by_game[g] for g in games if g in passes_by_game]
         opp = pd.concat(subs) if subs else passes.iloc[:0]
-        # Opponent passes only: a REAL team (notna) that is not the defender's. Canonical strings -> a
-        # plain .ne is safe (ADR-019); the notna() excludes a NaN-team pass (which .ne would keep as
-        # True), so an unattributable pass is never counted as an opponent's.
-        opp = opp[opp["_t"].notna() & opp["_t"].ne(team_canon)]
+        # Opponent passes only: a REAL team (notna) that is not the defender's. The notna() excludes a
+        # NaN-team pass (which .ne would keep as True), so an unattributable pass is never counted as an opponent's.
+        opp = opp[opp["team_id"].notna() & opp["team_id"].ne(team_id)]
 
         conceded = prevented = conceded_fwd = prevented_fwd = 0.0
         n_into = 0
@@ -262,13 +255,12 @@ def _counterfactual_dispatch(
     them to ``counterfactual_rows`` for the ``q * c * xT`` valuation, then assemble the frame + report."""
     groups: list[DefenderGroup] = []
     for _key, drows in defs.groupby(group_cols, sort=False):
-        player_raw = drows["player_id"].iloc[0]
-        game_raw = pd.NA if window is not None else drows["game_id"].iloc[0]
-        team_canon = drows["_t"].iloc[0]
+        game_id, player_id, team_id = drows[["game_id", "player_id", "team_id"]].iloc[0]
+        game_id = pd.NA if window is not None else game_id
         def_xy = drows[["start_x", "start_y"]].to_numpy(dtype=float)
         hull = build_trimmed_hull(def_xy, trim_fraction=territory_params.trim_fraction)
-        games = list(dict.fromkeys(drows["_g"].tolist()))
-        groups.append((player_raw, game_raw, team_canon, hull, def_xy, games))
+        games = list(dict.fromkeys(drows["game_id"]))
+        groups.append((player_id, game_id, team_id, hull, def_xy, games))
 
     rows, census = counterfactual_rows(
         groups,

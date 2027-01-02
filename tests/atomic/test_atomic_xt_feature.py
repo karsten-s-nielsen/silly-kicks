@@ -18,7 +18,7 @@ def fitted_xt() -> xt.ExpectedThreat:
     return xt.ExpectedThreat().fit(_corpus_with_shots(n_per_zone=40, seed=0))
 
 
-def _atomic_row(action_id, type_id, x, y, dx, dy, *, game_id=1, period_id=1, team_id=1):
+def _atomic_row(action_id, type_id, x, y, dx, dy, *, game_id="1", period_id=1, team_id="1"):
     return dict(
         game_id=game_id,
         period_id=period_id,
@@ -26,7 +26,7 @@ def _atomic_row(action_id, type_id, x, y, dx, dy, *, game_id=1, period_id=1, tea
         original_event_id=str(action_id),
         time_seconds=float(action_id),
         team_id=team_id,
-        player_id=1,
+        player_id="1",
         x=x,
         y=y,
         dx=dx,
@@ -70,7 +70,7 @@ def test_pass_success_iff_next_receival(fitted_xt: xt.ExpectedThreat) -> None:
     fail = pd.DataFrame(
         [
             _atomic_row(0, acfg.actiontype_id["pass"], 30.0, 34.0, 20.0, 0.0),
-            _atomic_row(1, acfg.actiontype_id["interception"], 50.0, 34.0, 0.0, 0.0, team_id=2),
+            _atomic_row(1, acfg.actiontype_id["interception"], 50.0, 34.0, 0.0, 0.0, team_id="2"),
         ]
     )
     out_s = xt_xfns(model=fitted_xt)[0](afs.gamestates(succ, 1))
@@ -222,14 +222,14 @@ def test_multi_game_composite_key(fitted_xt: xt.ExpectedThreat) -> None:
     ~0.21 on this fixture) -- otherwise a collision would be undetectable."""
     g1 = pd.DataFrame(
         [
-            _atomic_row(0, acfg.actiontype_id["dribble"], 75.0, 34.0, 25.0, 0.0, game_id=1),
-            _atomic_row(1, acfg.actiontype_id["pass"], 100.0, 34.0, 0.0, 0.0, game_id=1),
+            _atomic_row(0, acfg.actiontype_id["dribble"], 75.0, 34.0, 25.0, 0.0, game_id="1"),
+            _atomic_row(1, acfg.actiontype_id["pass"], 100.0, 34.0, 0.0, 0.0, game_id="1"),
         ]
     )
     g2 = pd.DataFrame(
         [
-            _atomic_row(0, acfg.actiontype_id["dribble"], 85.0, 34.0, 15.0, 0.0, game_id=2),
-            _atomic_row(1, acfg.actiontype_id["pass"], 100.0, 34.0, 0.0, 0.0, game_id=2),
+            _atomic_row(0, acfg.actiontype_id["dribble"], 85.0, 34.0, 15.0, 0.0, game_id="2"),
+            _atomic_row(1, acfg.actiontype_id["pass"], 100.0, 34.0, 0.0, 0.0, game_id="2"),
         ]
     )
     both = pd.concat([g1, g2], ignore_index=True)
@@ -268,7 +268,7 @@ def test_atomic_vaep_integration(sb_worldcup_data) -> None:
 
     std, atomic = _converted_pair(sb_worldcup_data)
     model = xt.ExpectedThreat().fit(std)
-    game = pd.Series({"game_id": int(atomic.game_id.iloc[0]), "home_team_id": int(atomic.team_id.iloc[0])})
+    game = pd.Series({"game_id": atomic.game_id.iloc[0], "home_team_id": atomic.team_id.iloc[0]})
     v = AtomicVAEP(xfns=[afs2.location, afs2.actiontype_onehot, *xt_xfns(model=model)], nb_prev_actions=3)
     X = v.compute_features(game, atomic)
     for c in ("xt__singh_counts_a0", "xt__singh_counts_a1", "xt__singh_counts_a2"):
@@ -278,18 +278,3 @@ def test_atomic_vaep_integration(sb_worldcup_data) -> None:
     # (e.g. a column-name drift or unexpected LTR mirror through compute_features that the
     # raw-transformer oracle wouldn't catch).
     assert np.isfinite(X["xt__singh_counts_a0"]).any()
-
-
-@pytest.mark.parametrize("game_id", ["DFL-MAT-J03WMX", "1"])  # the DFL id form of the bridge (ADR-146)
-def test_a_text_game_id_keys_like_its_int_spelling(fitted_xt, game_id: str) -> None:
-    """A6: the keys take the canonical game id, so a text game id gives the values of its int spelling."""
-    atomic = pd.DataFrame(
-        [
-            _atomic_row(0, acfg.actiontype_id["dribble"], 30.0, 34.0, 15.0, 0.0),
-            _atomic_row(1, acfg.actiontype_id["pass"], 45.0, 34.0, 20.0, 0.0),
-        ]
-    )
-    xfn = xt_xfns(model=fitted_xt)[0]
-    want = xfn(afs.gamestates(atomic, 2))
-    assert np.isfinite(want.to_numpy(dtype=float)).any()  # non-vacuous: a missed key reads NaN
-    pd.testing.assert_frame_equal(xfn(afs.gamestates(atomic.assign(game_id=game_id), 2)), want)
