@@ -11,6 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
+
 
 @pytest.mark.slow
 def test_atomic_vaep_with_tracking_compute_features():
@@ -85,8 +87,8 @@ def test_atomic_vaep_with_tracking_compute_features():
                 source_provider="synth",
             )
         )
-    frames = pd.DataFrame(rows)
-    game = pd.Series({"game_id": 1, "home_team_id": 1, "away_team_id": 2})
+    actions, frames = to_typed_ids(actions), to_typed_ids(pd.DataFrame(rows))
+    game = pd.Series({"game_id": "1", "home_team_id": "1", "away_team_id": "2"})
 
     v = AtomicVAEP(xfns=list(xfns_default) + atomic_tracking_default_xfns)
     X = v.compute_features(game, actions, frames=frames)

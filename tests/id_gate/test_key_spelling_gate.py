@@ -40,7 +40,7 @@ DTYPE_WARNINGS = {
 KEYS = [k for k in M.KEYS if k not in M.CONVERTERS]
 #: The cases (an entry, a table argument and a key column), and the entries that have none: no table of theirs holds a
 #: complete key column of a numeric dtype, so their test compares nothing.
-CASE_COUNT, NO_CASE_COUNT = 650, 19
+CASE_COUNT, NO_CASE_COUNT = 562, 96
 #: The tolerant entries with a table that holds its ids as text alone, each with its ground. It can only get shorter.
 TEXT_ALONE = {
     "silly_kicks.spadl.utils.validate_spadl": "the schema says text for an id",

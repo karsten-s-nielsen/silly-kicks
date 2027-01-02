@@ -12,6 +12,7 @@ import silly_kicks.atomic.spadl.utils as atomicspu
 import silly_kicks.spadl.config as spadlcfg
 import silly_kicks.spadl.utils as spu
 import silly_kicks.vaep.features as fs
+from silly_kicks.typed_ids import to_typed_ids
 
 
 def _make_spadl_actions(n: int = 1000) -> pd.DataFrame:
@@ -38,7 +39,7 @@ def _make_spadl_actions(n: int = 1000) -> pd.DataFrame:
 
 def test_gamestates_benchmark(benchmark: "BenchmarkFixture") -> None:  # type: ignore[name-defined]  # noqa: F821
     """Benchmark gamestates computation on 1000 actions."""
-    actions = spu.add_names(_make_spadl_actions(1000))
+    actions = spu.add_names(to_typed_ids(_make_spadl_actions(1000)))
     benchmark(fs.gamestates, actions, 3)
 
 
@@ -175,7 +176,7 @@ def _make_atomic_actions(n: int = 1500) -> pd.DataFrame:
     receival_idx = list(range(2, n, 5))
     for i in receival_idx:
         actions.loc[i, "type_id"] = atomicspadlcfg.actiontype_id["receival"]
-    return actions
+    return to_typed_ids(actions)
 
 
 def test_atomic_convert_to_atomic_preserve_native_benchmark_1500(benchmark: "BenchmarkFixture") -> None:  # type: ignore[name-defined]  # noqa: F821

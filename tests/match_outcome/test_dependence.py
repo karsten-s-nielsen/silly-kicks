@@ -125,9 +125,9 @@ def test_compute_dixon_coles_and_collapse_compose(monkeypatch):
             params=MatchOutcomeParams(same_possession="collapse", team_dependence="dixon_coles"),
         )[0]
     )
-    assert abs(dc[10]["p_draw"] - indep[10]["p_draw"]) > 1e-4  # dependence moves the draw
+    assert abs(dc["10"]["p_draw"] - indep["10"]["p_draw"]) > 1e-4  # dependence moves the draw
     for r in (dc, both):  # both corrections yield a valid simplex
-        r10 = r[10]
+        r10 = r["10"]
         assert abs(r10["p_win"] + r10["p_draw"] + r10["p_loss"] - 1.0) < 1e-12
 
 
@@ -139,6 +139,6 @@ def test_bundled_dependence_serves_when_present():
     m = DependenceModel.bundled()
     assert abs(m.rho) < 1.0 and m.training_commit
     s, _ = compute_match_outcome(_two_team(), xg_column="xg", params=MatchOutcomeParams(team_dependence="dixon_coles"))
-    r10 = rows_by(s)[10]
+    r10 = rows_by(s)["10"]
     for col in ("p_win", "p_draw", "p_loss"):
         assert 0.0 <= r10[col] <= 1.0

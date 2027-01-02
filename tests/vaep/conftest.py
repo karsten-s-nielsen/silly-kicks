@@ -14,7 +14,8 @@ from silly_kicks.vaep.hybrid import HybridVAEP
 def actions():
     rng = np.random.default_rng(7)
     n = 48
-    teams = np.where(np.arange(n) % 2 == 0, 100, 200)  # strict alternation -> both scores & concedes vary
+    # strict alternation -> both scores & concedes vary
+    teams = np.where(np.arange(n) % 2 == 0, "100", "200").astype(object)
     type_ids = np.full(n, cfg.actiontype_id["pass"])
     result_ids = np.full(n, cfg.result_id["success"])
     for i in (10, 25, 40):  # scoring shots -> label variance
@@ -24,11 +25,11 @@ def actions():
     result_ids[30] = cfg.result_id["owngoal"]
     return pd.DataFrame(
         dict(
-            game_id=1,
+            game_id="1",
             period_id=1,
             action_id=np.arange(n),
             team_id=teams,
-            player_id=(np.arange(n) % 22) + 1,
+            player_id=[str(i % 22 + 1) for i in range(n)],
             type_id=type_ids,
             result_id=result_ids,
             bodypart_id=cfg.bodypart_id["foot"],
@@ -43,7 +44,7 @@ def actions():
 
 @pytest.fixture
 def game():
-    return pd.Series(dict(game_id=1, home_team_id=100))
+    return pd.Series(dict(game_id="1", home_team_id="100"))
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""match_outcome is EVENT-ONLY: imports spadl / id_compat only, NEVER silly_kicks.tracking (public or
+"""match_outcome is EVENT-ONLY: imports spadl / typed_ids only, NEVER silly_kicks.tracking (public or
 private); and nothing in silly_kicks imports match_outcome (it is a leaf metric).
 
 Mirrors ``tests/territory/`` / ``tests/duels/`` / ``tests/shot_stopping/`` (event-only allowlist -- the

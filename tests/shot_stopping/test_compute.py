@@ -6,6 +6,7 @@ import pytest
 
 from silly_kicks.shot_stopping import SHOT_STOPPING_COLUMNS, ShotStoppingReport, compute_shot_stopping
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.typed_ids import to_typed_ids
 
 _SHOT = spadlconfig.actiontype_id["shot"]
 _PEN = spadlconfig.actiontype_id["shot_penalty"]
@@ -33,9 +34,7 @@ def _row(gid, pid, tid, tyid, resid, psxg, dgk, dgk_team, blocked: object = pd.N
 def _actions(rows) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     df["shot_blocked"] = df["shot_blocked"].astype("boolean")
-    df["defending_gk_player_id"] = df["defending_gk_player_id"].astype("object")
-    df["defending_gk_team_id"] = df["defending_gk_team_id"].astype("object")
-    return df
+    return to_typed_ids(df)
 
 
 def test_gsaa_exact_over_known_psxg():
@@ -47,12 +46,12 @@ def test_gsaa_exact_over_known_psxg():
     ]
     out, rep = compute_shot_stopping(_actions(rows), psxg_column="psxg")
     assert list(out.columns) == list(SHOT_STOPPING_COLUMNS)
-    r = out[out["player_id"] == 99].iloc[0]
+    r = out[out["player_id"] == "99"].iloc[0]
     assert r["shots_faced"] == 3
     assert r["goals_conceded"] == 1
     assert r["psxg_faced"] == pytest.approx(1.5)
     assert r["goals_prevented"] == pytest.approx(0.5)  # GSAA
-    assert r["team_id"] == 20  # AUTHORITATIVE, from defending_gk_team_id (not inferred)
+    assert r["team_id"] == "20"  # AUTHORITATIVE, from defending_gk_team_id (not inferred)
     assert isinstance(rep, ShotStoppingReport)
     assert (rep.n_shots_faced, rep.n_shots_attributed, rep.n_shots_unattributed) == (3, 3, 0)
 
@@ -62,25 +61,22 @@ def test_team_id_comes_from_resolver_not_opponent_inference():
     # team_id comes from defending_gk_team_id, not "the other team in the actions".
     rows = [_row(1, 1, 777, _SHOT, _FAIL, 0.3, 99, 20)]  # shooter team_id is garbage; keeper team = 20
     out, _ = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert out[out["player_id"] == 99].iloc[0]["team_id"] == 20
+    assert out[out["player_id"] == "99"].iloc[0]["team_id"] == "20"
 
 
-def test_mixed_dtype_keeper_id_does_not_fragment_gsaa():
-    # ADR-019: a keeper stamped with mixed id dtypes across a match (int 88 and str "88") must NOT
-    # fragment into two output rows with split GSAA -- the CANONICAL group key merges them, and the
-    # RAW id is emitted via .first(). Under the old raw grouping this produced TWO rows (len == 2).
-    rows = [
-        _row(1, 1, 10, _SHOT, _FAIL, 0.4, 88, 20),  # keeper id int 88
-        _row(1, 1, 10, _SHOT, _SUCCESS, 0.6, "88", 20),  # SAME keeper, id str "88"
-    ]
-    out, rep = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert len(out) == 1  # ONE keeper row, not two
-    r = out.iloc[0]
-    assert r["shots_faced"] == 2
-    assert r["psxg_faced"] == pytest.approx(1.0)
-    assert r["goals_prevented"] == pytest.approx(0.0)  # 1.0 psxg - 1 goal
-    assert r["team_id"] == 20  # raw team via .first()
-    assert rep.n_shots_attributed == 2
+def test_a_keeper_column_that_the_caller_names_is_text_and_may_be_a_category():
+    rows = [_row("1", 1, "10", _SHOT, _FAIL, 0.4, "88", "20"), _row("2", 1, "10", _SHOT, _SUCCESS, 0.6, "88", "20")]
+    actions = _actions(rows).rename(columns={"defending_gk_player_id": "keeper"})
+
+    def figures(keeper):
+        given = actions.assign(keeper=keeper)
+        return compute_shot_stopping(given, psxg_column="psxg", defending_gk_column="keeper")[0]
+
+    plain = figures(actions["keeper"])
+    assert len(plain) == 2
+    pd.testing.assert_frame_equal(figures(pd.Categorical(actions["keeper"], ["87", "88"])), plain)
+    with pytest.raises(TypeError, match="keeper is not text"):
+        figures(88)
 
 
 def test_on_target_gate_is_psxg_presence():
@@ -89,7 +85,7 @@ def test_on_target_gate_is_psxg_presence():
         _row(1, 1, 10, _SHOT, _FAIL, 0.3, 99, 20),  # on target
     ]
     out, rep = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert out[out["player_id"] == 99].iloc[0]["shots_faced"] == 1
+    assert out[out["player_id"] == "99"].iloc[0]["shots_faced"] == 1
     assert rep.n_shots_faced == 1
 
 
@@ -101,7 +97,7 @@ def test_blocked_and_owngoal_and_shootout_excluded():
         _row(1, 1, 10, _SHOT, _FAIL, 0.3, 99, 20),  # the only counted shot
     ]
     out, rep = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert out[out["player_id"] == 99].iloc[0]["shots_faced"] == 1
+    assert out[out["player_id"] == "99"].iloc[0]["shots_faced"] == 1
     assert rep.n_shots_faced == 1
 
 
@@ -111,7 +107,7 @@ def test_penalty_split():
         _row(1, 1, 10, _SHOT, _FAIL, 0.3, 99, 20),  # open-play save
     ]
     out, _ = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    r = out[out["player_id"] == 99].iloc[0]
+    r = out[out["player_id"] == "99"].iloc[0]
     assert r["shots_faced"] == 2 and r["goals_conceded"] == 1
     assert r["psxg_faced"] == pytest.approx(1.09)
     assert r["goals_prevented"] == pytest.approx(0.09)
@@ -127,7 +123,7 @@ def test_unattributed_shot_counted_not_dropped():
         _row(1, 1, 10, _SHOT, _FAIL, 0.3, 99, 20),  # attributed
     ]
     out, rep = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert set(out["player_id"]) == {99}
+    assert set(out["player_id"]) == {"99"}
     assert (rep.n_shots_faced, rep.n_shots_attributed, rep.n_shots_unattributed) == (2, 1, 1)
 
 
@@ -137,10 +133,10 @@ def test_mid_match_gk_change_attributes_per_keeper():
         _row(1, 2, 10, _SHOT, _FAIL, 0.4, 98, 20),  # period 2 -> keeper 98 (team 20, post-change)
     ]
     out, _ = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    assert set(out["player_id"]) == {98, 99}
-    assert out[out["player_id"] == 99].iloc[0]["goals_conceded"] == 1
-    assert out[out["player_id"] == 98].iloc[0]["goals_conceded"] == 0
-    assert set(out["team_id"]) == {20}  # both keepers on team 20
+    assert set(out["player_id"]) == {"98", "99"}
+    assert out[out["player_id"] == "99"].iloc[0]["goals_conceded"] == 1
+    assert out[out["player_id"] == "98"].iloc[0]["goals_conceded"] == 0
+    assert set(out["team_id"]) == {"20"}  # both keepers on team 20
 
 
 def test_keeper_faced_only_a_penalty_has_zero_excl_companions():
@@ -148,7 +144,7 @@ def test_keeper_faced_only_a_penalty_has_zero_excl_companions():
     # (0 shots / 0 goals / 0.0 psxg / 0.0 GP), NOT NA.
     rows = [_row(1, 1, 10, _PEN, _SUCCESS, 0.79, 99, 20)]
     out, _ = compute_shot_stopping(_actions(rows), psxg_column="psxg")
-    r = out[out["player_id"] == 99].iloc[0]
+    r = out[out["player_id"] == "99"].iloc[0]
     assert r["shots_faced"] == 1 and r["goals_conceded"] == 1
     assert r["shots_faced_excl_penalties"] == 0 and r["goals_conceded_excl_penalties"] == 0
     assert r["psxg_faced_excl_penalties"] == pytest.approx(0.0)
@@ -241,11 +237,11 @@ def test_appearances_to_compute_chain_flips_at_the_sub():
         ignore_index=True,
     )
     stamped = add_defending_gk_player_id(acts, kmap, appearances=ap)
-    out, _ = compute_shot_stopping(stamped, psxg_column="psxg")
-    assert set(out["player_id"]) == {98, 99}
-    assert out[out["player_id"] == 99].iloc[0]["goals_conceded"] == 1  # period-1 keeper conceded
-    assert out[out["player_id"] == 98].iloc[0]["goals_conceded"] == 0
-    assert set(out["team_id"]) == {20}
+    out, _ = compute_shot_stopping(to_typed_ids(stamped), psxg_column="psxg")
+    assert set(out["player_id"]) == {"98", "99"}
+    assert out[out["player_id"] == "99"].iloc[0]["goals_conceded"] == 1  # period-1 keeper conceded
+    assert out[out["player_id"] == "98"].iloc[0]["goals_conceded"] == 0
+    assert set(out["team_id"]) == {"20"}
 
 
 def test_report_conserves():

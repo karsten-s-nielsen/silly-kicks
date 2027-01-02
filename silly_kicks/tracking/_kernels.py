@@ -701,6 +701,7 @@ def _actor_pre_window_kernel(
     if len(actions) == 0 or len(frames) == 0:
         return out
     for rows, game_actions, game_frames in iter_games(actions, frames):
+        game_actions = game_actions.reset_index(drop=True)  # the rows come back by their place
         game_out = _actor_pre_window_one_game(game_actions, game_frames, pre_seconds=pre_seconds)
         out.iloc[rows] = game_out.to_numpy()
     return out
@@ -854,12 +855,11 @@ def _defensive_line_at_actions(
     opposing = opposing.drop_duplicates("_row_idx", keep="first")
 
     # Map back to actions index by position
-    out = empty.copy()
+    out = empty.reset_index(drop=True)
     for _, row in opposing.iterrows():
-        pos = int(row["_row_idx"])
-        idx = actions.index[pos]
         for col in feature_cols:
-            out.at[idx, col] = row[col]
+            out.at[int(row["_row_idx"]), col] = row[col]
+    out = out.set_axis(actions.index, axis=0)
 
     out["back_n_count"] = out["back_n_count"].astype("Int64")
 

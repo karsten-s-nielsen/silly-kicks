@@ -37,7 +37,7 @@ class PreparedPass:
     frame: pd.DataFrame
     passer_xy: tuple[float, float]
     target_xy: tuple[float, float]
-    attacking_team_id: int | str
+    attacking_team_id: str
     goal_map: GoalMap
     is_fail: bool
     is_completed: bool

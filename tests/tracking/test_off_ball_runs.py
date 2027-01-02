@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.tracking import resolve_defended_goals
+from silly_kicks.typed_ids import to_typed_ids
 
 
 def _make_multi_frame_fixture(
@@ -896,7 +897,7 @@ class TestXfnFactory:
         # gamestates needs enough rows; duplicate for 4 actions
         actions = pd.concat([actions] * 4, ignore_index=True)
         actions["action_id"] = list(range(1, 5))
-        states = gamestates(actions, nb_prev_actions=3)
+        states = gamestates(to_typed_ids(actions), nb_prev_actions=3)
 
         xfn = off_ball_context_xfns()[0]
         result = xfn(states, frames)
@@ -1023,7 +1024,7 @@ class TestLineBreakPathNaTeamFramesDegrade:
         frames = self._na_team_frames()
         actions = pd.concat([self._action(frames)] * 4, ignore_index=True)
         actions["action_id"] = list(range(1, 5))
-        states = gamestates(actions, nb_prev_actions=3)
+        states = gamestates(to_typed_ids(actions), nb_prev_actions=3)
         result = off_ball_context_xfns()[0](states, frames)  # must not raise
         assert result.shape[1] == 18
 

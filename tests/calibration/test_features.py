@@ -12,6 +12,7 @@ from silly_kicks.calibration._features import (
     enrich_invariant,
     patch_trial_columns,
 )
+from silly_kicks.typed_ids import require_typed_ids
 
 _CP = {"tolerance_m": 3.0, "beta": 0.5, "gamma": 1.0}
 
@@ -47,7 +48,7 @@ def test_patch_overwrites_exactly_the_trial_cols(synth, frozen_xt):
     # ...and NO invariant column changed.
     pd.testing.assert_frame_equal(
         patched.drop(columns=_TRIAL_DEPENDENT_COLS)[invariant_snapshot.columns],
-        invariant_snapshot,
+        require_typed_ids("the snapshot", invariant_snapshot),  # one mark for a missing id (ADR-155)
     )
 
 

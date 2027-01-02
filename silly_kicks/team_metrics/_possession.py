@@ -9,16 +9,18 @@ Definitions (spec Section 3.3):
 - ``team_in_possession`` = the team owning the majority of the possession's non-NA ``team_id`` actions
   (ties -> the first action's team; an all-NA possession -> ``pd.NA``).
 - ``is_open_play`` = the possession's first action is not a set-piece restart.
-- ``is_recovery`` = ``team_in_possession`` differs (``id_compat.ids_differ``) from the previous
+- ``is_recovery`` = ``team_in_possession`` differs from the previous
   possession's team, within the same game+period (the first possession of a period is not a recovery).
 """
 
 from __future__ import annotations
 
+from typing import Any
+
+import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id_series, ids_differ
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl import config as spadlconfig
 
@@ -42,7 +44,7 @@ def add_possession_context(actions: pd.DataFrame, *, params) -> pd.DataFrame:
     """Return a chronologically-sorted COPY of ``actions`` + ``possession_id`` + ``team_in_possession``.
 
     ``possession_id`` comes from :func:`spadl.add_possessions` (the params map to its real kwargs);
-    ``team_in_possession`` is the per-possession owner (majority team, raw id).
+    ``team_in_possession`` is the per-possession owner (majority team).
     """
     out = add_possessions(
         actions,
@@ -54,21 +56,20 @@ def add_possession_context(actions: pd.DataFrame, *, params) -> pd.DataFrame:
 
 
 def _owner_team_by_possession(actions_ctx: pd.DataFrame) -> pd.Series:
-    """Broadcast the per-``(game_id, possession_id)`` owner team (majority, raw id) to every row."""
+    """Broadcast the per-``(game_id, possession_id)`` owner team (majority) to every row."""
 
     def _owner(team_series: pd.Series):
-        vals = team_series.dropna()
-        if vals.empty:
-            return pd.NA
-        canon = canonical_id_series(vals).to_numpy()
-        raw = vals.to_numpy()
-        order = list(dict.fromkeys(canon.tolist()))  # first-appearance order of canonical ids
-        best = max(order, key=lambda c: int((canon == c).sum()))  # max ties -> first-appearing
-        return raw[canon == best][0]
+        codes, teams = pd.factorize(team_series.dropna())
+        return teams[int(np.bincount(codes).argmax())] if len(teams) else np.nan  # a tie: the first team
 
     owner = actions_ctx.groupby(["game_id", "possession_id"], sort=False)["team_id"].apply(_owner)
     mi = pd.MultiIndex.from_frame(actions_ctx[["game_id", "possession_id"]])
     return pd.Series(owner.reindex(mi).to_numpy(), index=actions_ctx.index)
+
+
+def other_team(team: pd.Series, than: Any) -> pd.Series:
+    """Is ``team`` another team ``than`` the one given (one id, or a column of the same rows)? A missing one is none."""
+    return team.notna() & pd.notna(than) & (team != than)
 
 
 def build_spells(actions_ctx: pd.DataFrame) -> pd.DataFrame:
@@ -94,9 +95,8 @@ def build_spells(actions_ctx: pd.DataFrame) -> pd.DataFrame:
     spells = agg.sort_values(["game_id", "period_id", "start_time", "possession_id"]).reset_index(drop=True)
     spells["prev_team_id"] = spells.groupby(["game_id", "period_id"], sort=False)["team_id"].shift(1)
     # is_recovery: team differs from the previous possession's; the first possession of a period
-    # has prev = NA -> ids_differ = NA -> fillna(False) (not a recovery). .to_numpy() dodges the
-    # fresh-RangeIndex alignment trap of ids_differ.
-    spells["is_recovery"] = ids_differ(spells["team_id"], spells["prev_team_id"]).fillna(False).to_numpy()
+    # has no previous team (not a recovery).
+    spells["is_recovery"] = other_team(spells["team_id"], spells["prev_team_id"])
     return spells.drop(columns=["first_type"])
 
 

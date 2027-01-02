@@ -38,7 +38,7 @@ Spec: docs/superpowers/specs/2026-04-30-action-context-pr1-design.md (PR-S20)
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from ._link_identity import require_links_bound
 
@@ -456,6 +456,11 @@ def defenders_in_triangle_to_goal(
     """
     ctx = _resolve_action_frame_context(actions, frames)
     return _kernels._defenders_in_triangle_to_goal(actions["start_x"], actions["start_y"], ctx)
+
+
+def _put(out: pd.DataFrame, row: int, column: str, value: Any) -> None:
+    """Write one value into the row at this place: two rows of a caller can share a label."""
+    out.iat[row, cast(int, out.columns.get_loc(column))] = value
 
 
 def _append_engine_companions(
@@ -2564,7 +2569,7 @@ def add_team_shape(
     # The game, the period and the frame by canonical value on both sides (ADR-019): a key spelled one way in the
     # actions and another in the frames is one key (replaces the astype(str) re-key of the game).
     for _, row in linked.iterrows():
-        idx = actions.index[int(row["action_row"])]
+        pos = int(row["action_row"])
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
@@ -2578,7 +2583,7 @@ def add_team_shape(
             shape_row = sdf.loc[key]
             suffix = "attacking" if same_id(tid, action_team) else "defending"
             for metric in metrics:
-                out.at[idx, f"team_shape_{metric}_{suffix}"] = shape_row[metric]
+                _put(out, pos, f"team_shape_{metric}_{suffix}", shape_row[metric])
 
     if visible_area is not None:
         out = _append_fixed_zone_companions(
@@ -2708,7 +2713,6 @@ def _team_shape_at_actions(
 
     for _, row in linked.iterrows():
         pos = int(row["action_row"])
-        idx = actions.index[pos]
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
@@ -2722,7 +2726,7 @@ def _team_shape_at_actions(
             shape_row = sdf.loc[key]
             suffix = "attacking" if same_id(tid, action_team) else "defending"
             for metric in vaep_metrics:
-                out.at[idx, f"team_shape_{metric}_{suffix}"] = shape_row[metric]
+                _put(out, pos, f"team_shape_{metric}_{suffix}", shape_row[metric])
 
     out = _reproject_team_shape(out, actions, frames)  # ADR-028
     return out
@@ -3196,9 +3200,9 @@ def _map_das_to_actions(
         # team_id is action-derived -- canonical match instead of raw dict .get / != .
         matched = next((v for k, v in das_lookup[key].items() if same_id(k, team_id)), np.nan)
         team_vals[i] = matched
-        # Football: exactly 2 teams per frame; take the sole opponent.
+        # Football: exactly 2 teams per frame; take the sole opponent. An action with no team has none (ADR-019).
         opp = [v for k, v in das_lookup[key].items() if not same_id(k, team_id)]
-        if opp:
+        if opp and not pd.isna(team_id):
             opp_vals[i] = opp[0]
         # das_lookup values are finite by construction (_precompute_das_lookup drops NaN
         # DAS rows before summing), so a NaN here means no lookup team matched the actor.
@@ -3319,7 +3323,8 @@ def add_das(
         freeze-frame shape). An UNMARKED frame set missing ``vx``/``vy`` still RAISES:
         that is a forgotten ``derive_velocities()``, not a property of the data.
     ``team_unresolved``
-        The linked frame carries DAS, but none of its teams matched the acting team.
+        The linked frame carries DAS, but none of its teams matched the acting team. An action with no team has no
+        ``das_opponent`` either.
     ``unscoreable_call``
         The DAS computation degraded with
         :class:`~silly_kicks.tracking.DasUnscoreableError` on frames that could in
@@ -3684,13 +3689,12 @@ def _gk_influence_at_actions(
             continue
         gi, estimated = cached
 
-        idx = actions.index[i]
-        result.at[idx, "gk_influence_reads_estimate"] = estimated
-        result.at[idx, "gk_pitch_control_share_weighted"] = gi.pitch_control_share_weighted
-        result.at[idx, "gk_reachable_area_m2"] = gi.reachable_area_m2
+        _put(result, i, "gk_influence_reads_estimate", estimated)
+        _put(result, i, "gk_pitch_control_share_weighted", gi.pitch_control_share_weighted)
+        _put(result, i, "gk_reachable_area_m2", gi.reachable_area_m2)
         for zn, zct in gi.closing_times.items():
-            result.at[idx, f"gk_closing_time_min_s__{zn}"] = zct.min_s
-            result.at[idx, f"gk_closing_time_mean_s__{zn}"] = zct.mean_s
+            _put(result, i, f"gk_closing_time_min_s__{zn}", zct.min_s)
+            _put(result, i, f"gk_closing_time_mean_s__{zn}", zct.mean_s)
 
     mark = result["gk_influence_reads_estimate"]
     result["gk_influence_reads_estimate"] = mark.where(result[col_names].notna().any(axis=1))  # no value, no mark
@@ -5341,7 +5345,7 @@ def add_shape_graph(
     linked["game_id"] = canonical_id_series(linked["game_id"]).to_numpy()
 
     for _, row in linked.iterrows():
-        idx = actions.index[int(row["action_row"])]
+        pos = int(row["action_row"])
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
@@ -5355,7 +5359,7 @@ def add_shape_graph(
             sg_row = sdf.loc[key]
             suffix = "attacking" if same_id(tid, action_team) else "defending"
             for metric in _SHAPE_GRAPH_METRICS:
-                out.at[idx, f"shape_graph_{metric}_{suffix}"] = sg_row[metric]
+                _put(out, pos, f"shape_graph_{metric}_{suffix}", sg_row[metric])
 
     # Provenance: skip if already present
     provenance_cols = [
@@ -5448,7 +5452,6 @@ def _shape_graph_at_actions(
 
     for _, row in linked.iterrows():
         pos = int(row["action_row"])
-        idx = actions.index[pos]
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
@@ -5462,7 +5465,7 @@ def _shape_graph_at_actions(
             sg_row = sdf.loc[key]
             suffix = "attacking" if same_id(tid, action_team) else "defending"
             for metric in _SHAPE_GRAPH_METRICS:
-                out.at[idx, f"shape_graph_{metric}_{suffix}"] = sg_row[metric]
+                _put(out, pos, f"shape_graph_{metric}_{suffix}", sg_row[metric])
 
     return out
 
@@ -5944,10 +5947,9 @@ def add_obso(
     out[_EPV_SOURCE_COLUMN] = pd.array([pd.NA] * len(out), dtype="string")
 
     for row_pos, triplet in lookup.items():
-        idx = actions.index[row_pos]
-        out.at[idx, "obso_actual"] = triplet["actual_obso"]
-        out.at[idx, "obso_peak"] = triplet["peak_obso"]
-        out.at[idx, "obso_optimal"] = triplet["optimal_obso"]
+        _put(out, row_pos, "obso_actual", triplet["actual_obso"])
+        _put(out, row_pos, "obso_peak", triplet["peak_obso"])
+        _put(out, row_pos, "obso_optimal", triplet["optimal_obso"])
 
     # Provenance for every row that actually received a value. Deliberately OUTSIDE the
     # `links is None` provenance branch below: a caller passing links= (the documented
@@ -6326,9 +6328,8 @@ def add_space_creation(
             pitch_control_cache=cache,
         )
 
-        idx = actions.index[i]
         for col, val in result.items():
-            out.at[idx, col] = val
+            _put(out, i, col, val)
 
     # EPV provenance for every valued row; OUTSIDE the links-gated block below so a
     # caller passing links= still receives it (ADR-041).

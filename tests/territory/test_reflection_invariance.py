@@ -16,6 +16,7 @@ import pytest
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import TerritoryParams, compute_territorial_dominance
 from silly_kicks.territory._hull import build_trimmed_hull
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.xthreat import ExpectedThreat
 
 _SUCCESS = spadlconfig.result_id["success"]
@@ -65,7 +66,7 @@ def _pass(game, team, sx, sy, ex, ey):
 def _actions(rows):
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def _hull_corners(game, player, team):

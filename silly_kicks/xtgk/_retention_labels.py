@@ -30,14 +30,10 @@ import pandas as pd
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._missing import _places, missing_rows, scan_rows, time_range
 from silly_kicks.spadl.utils import _other_possession
+from silly_kicks.typed_ids import require_typed_ids
 
 _SHOT = spadlconfig.actiontype_id["shot"]
 _SKIP_TYPES = frozenset({spadlconfig.actiontype_id["non_action"], spadlconfig.actiontype_id["foul"]})
-
-
-def _same(a, b) -> bool:
-    """Both-present scalar equality (NA never equals anything)."""
-    return (not pd.isna(a)) and (not pd.isna(b)) and a == b
 
 
 def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series:
@@ -46,6 +42,7 @@ def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series
     An action with no time stands in the order of its neighbours, and the window can hold it or stop before it. The
     scan collects each answer that a second between them can give, so a label is NaN where there is more than one
     (ADR-141). It holds no wrong label; with two such actions it can leave a right one out."""
+    actions = require_typed_ids("retains", actions)
     first, last = time_range(actions)
     # Canonical (time_seconds, action_id) scan order (PR-S117): time ties break
     # deterministically, so labels are input-row-order-INSENSITIVE. This is exactly
@@ -74,10 +71,10 @@ def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series
                     break
             if typ[j] in _SKIP_TYPES or team_na[j]:
                 continue  # fouls / non_action / null-actor rows never decide (PR-S117)
-            if typ[j] == _SHOT and _same(team[j], team[i]):
+            if typ[j] == _SHOT and team[j] == team[i]:
                 answers.add(1.0)  # (b) actor's team shoots -> decisive retain
                 break
-            if not _same(team[j], team[i]):
+            if team[j] != team[i]:
                 can, sure = other_possession(i, j)
                 if can:
                     answers.add(0.0)  # opponent possession boundary intervened -> decisive loss

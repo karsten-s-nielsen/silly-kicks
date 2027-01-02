@@ -93,12 +93,12 @@ def test_the_action_window_xg_label_holds_the_action_itself() -> None:
     ok, own = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "period_id": [1] * 5,
             "action_id": list(range(5)),
             "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
-            "team_id": [1, 1, 1, 2, 2],
-            "player_id": [11, 12, 13, 21, 22],
+            "team_id": ["1", "1", "1", "2", "2"],
+            "player_id": ["11", "12", "13", "21", "22"],
             "type_id": [pass_id, pass_id, shot_id, pass_id, pass_id],
             "result_id": [ok] * 5,
             "bodypart_id": [0] * 5,
@@ -128,12 +128,12 @@ def test_the_action_window_xg_label_holds_an_action_with_no_team_id() -> None:
     ok, own = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
     actions = pd.DataFrame(
         {
-            "game_id": [1] * 5,
+            "game_id": ["1"] * 5,
             "period_id": [1] * 5,
             "action_id": list(range(5)),
             "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
-            "team_id": pd.Series([1, 1, None, 2, None], dtype=object),
-            "player_id": [11, 12, 13, 21, 22],
+            "team_id": pd.Series(["1", "1", None, "2", None], dtype=object),
+            "player_id": ["11", "12", "13", "21", "22"],
             "type_id": [pass_id, pass_id, shot_id, pass_id, pass_id],
             "result_id": [ok, ok, ok, ok, own],
             "bodypart_id": [0] * 5,
@@ -154,11 +154,11 @@ def test_the_action_window_xg_label_holds_an_action_with_no_team_id() -> None:
 def test_a_goal_with_no_xg_makes_the_xg_labels_that_see_it_missing(window) -> None:
     """With 0 for the unknown value, the label says that no chance came (ADR-152). An own goal is no shot: it has 0."""
     game = {
-        "game_id": 1,
+        "game_id": "1",
         "period_id": 1,
         "possession_id": 1,
         "time_seconds": [1.0, 2.0, 3.0, 4.0],
-        "team_id": [2, 1, 1, 1],
+        "team_id": ["2", "1", "1", "1"],
     }
     kinds = {"type_id": [0, 11, 11, 0], "result_id": [1, 1, 1, 3], "xg": [np.nan, np.nan, 0.4, np.nan]}
     actions = pd.DataFrame({"action_id": range(4), **game, **kinds})
@@ -169,7 +169,7 @@ def test_a_goal_with_no_xg_makes_the_xg_labels_that_see_it_missing(window) -> No
 @pytest.mark.parametrize("window", ["action", "possession", "time"])
 def test_an_absent_xg_column_raises(window) -> None:
     """With labels of 0 for a misspelled name, a model learns that no action leads to a goal (ADR-152)."""
-    same = {"game_id": 1, "period_id": 1, "possession_id": 1, "time_seconds": 1.0, "team_id": 1}
+    same = {"game_id": "1", "period_id": 1, "possession_id": 1, "time_seconds": 1.0, "team_id": "1"}
     actions = pd.DataFrame({"action_id": [0], **same, "type_id": 11, "result_id": 1})
     for label in (lab.scores, lab.concedes):
         with pytest.raises(KeyError, match="no_such_xg"):

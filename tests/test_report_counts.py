@@ -244,12 +244,12 @@ def test_the_keeper_report_counts_the_rows_of_the_native_path() -> None:
 
 
 def test_the_duel_report_counts_an_action_with_no_period_or_no_time() -> None:
-    base = {"game_id": 1, "period_id": 1, "team_id": 10, "player_id": 100, "result_id": 1}
+    base = {"game_id": "1", "period_id": 1, "team_id": "10", "player_id": "100", "result_id": 1}
     rows = [
         {"type_id": 9, "time_seconds": 5.0},
-        {"type_id": 7, "time_seconds": 5.1, "team_id": 20, "player_id": 200, "result_id": 0},
-        {"type_id": 9, "time_seconds": 59.0, "player_id": 300},
-        {"type_id": 7, "time_seconds": 60.0, "team_id": 20, "player_id": 400, "result_id": 0},
+        {"type_id": 7, "time_seconds": 5.1, "team_id": "20", "player_id": "200", "result_id": 0},
+        {"type_id": 9, "time_seconds": 59.0, "player_id": "300"},
+        {"type_id": 7, "time_seconds": 60.0, "team_id": "20", "player_id": "400", "result_id": 0},
     ]
     actions = pd.DataFrame([{**base, **r, "action_id": i} for i, r in enumerate(rows)])
     assert extract_duels(actions)[1].n_actions_left_out == 0
@@ -303,12 +303,12 @@ def test_the_rest_defense_ghost_frames_read_no_phantom_frame_and_count_the_row()
 
 
 def test_the_duel_rating_report_carries_the_count_of_the_extraction() -> None:
-    base = {"game_id": 1, "period_id": 1, "team_id": 10, "player_id": 100, "result_id": 1}
+    base = {"game_id": "1", "period_id": 1, "team_id": "10", "player_id": "100", "result_id": 1}
     rows = [
         {"type_id": 9, "time_seconds": 5.0},
-        {"type_id": 7, "time_seconds": 5.1, "team_id": 20, "player_id": 200, "result_id": 0},
-        {"type_id": 9, "time_seconds": 59.0, "player_id": 300},
-        {"type_id": 7, "time_seconds": 60.0, "team_id": 20, "player_id": 400, "result_id": 0},
+        {"type_id": 7, "time_seconds": 5.1, "team_id": "20", "player_id": "200", "result_id": 0},
+        {"type_id": 9, "time_seconds": 59.0, "player_id": "300"},
+        {"type_id": 7, "time_seconds": 60.0, "team_id": "20", "player_id": "400", "result_id": 0},
     ]
     actions = pd.DataFrame([{**base, **r, "action_id": i} for i, r in enumerate(rows)])
     assert _quiet(compute_duel_ratings, actions)[1].n_actions_left_out == 0

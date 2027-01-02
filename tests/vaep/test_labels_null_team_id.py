@@ -1,12 +1,12 @@
 """VAEP labels must survive a NULL `team_id`, and must not invent an opponent when they see one.
 
 ADR-027 is explicit that Gradient Sports emits null-actor rows (`OTB`+`CH`, `FOUL`+`FO`) whose
-`team_id` is NULL, as nullable `Int64` carrying NA rather than a sentinel `0` -- precisely so a
-non-NaN sentinel cannot bypass `pd.isna` routing downstream. The label functions compared ids with a
-raw `==`, which ADR-019 forbids at consumer seams, and that produced THREE distinct failures
+`team_id` is missing rather than a sentinel `0` -- precisely so a non-NaN sentinel cannot bypass
+`pd.isna` routing downstream. An id is text or missing here (ADR-155), and the labels compare it with a
+plain `==`. Before, a nullable `Int64` column and a raw `==` produced THREE distinct failures
 depending on the shape of the comparison:
 
-1. **Series-vs-Series** (`_scores_action`, `_concedes_action`, and the xG variants): `team_id ==
+1. **Series-vs-Series** (the action windows, with the xG variants): `team_id ==
    shifted_team` is nullable-boolean, so a goal falling inside the window of a NULL-team row yields
    a `pd.NA` LABEL. `.to_numpy()` then gives an object array, and the calibration harness's
    `np.unique(y_scores[train_idx])` raises `TypeError: boolean value of NA is ambiguous`. Found
@@ -18,9 +18,8 @@ depending on the shape of the comparison:
    It silently reads a NULL-team row as an OPPONENT, which in `_concedes_time` counts it as a
    concede.
 
-The third is the reason `~ids_equal(...)` is the wrong fix and `ids_differ(...)` is the right one: a
-row with no team is neither the same team nor an opponent, and only `ids_differ` (which requires
-BOTH ids present) expresses that.
+The third is the reason that "not the same team" is no test for an opponent: a row with no team is
+neither the same team nor an opponent, so that test asks that BOTH ids are there.
 """
 
 from __future__ import annotations
@@ -30,24 +29,26 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl.config as spadl
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.vaep.labels import concedes, scores
 
 
-def _actions(team_ids, *, results, types=None, dtype="Int64") -> pd.DataFrame:
+def _actions(team_ids, *, results, types=None) -> pd.DataFrame:
     """A minimal SPADL frame: one goal at the end, and a caller-chosen `team_id` column."""
     n = len(team_ids)
-    return pd.DataFrame(
+    rows = pd.DataFrame(
         {
             "game_id": [1] * n,
             "period_id": [1] * n,
             "action_id": list(range(n)),
             "time_seconds": [float(i) for i in range(n)],
-            "team_id": pd.Series(team_ids, dtype=dtype),
+            "team_id": pd.Series(team_ids, dtype="Int64"),
             "player_id": pd.Series([10] * n, dtype="Int64"),
             "type_name": types or (["pass"] * (n - 1) + ["shot"]),
             "result_id": results,
         }
     )
+    return to_typed_ids(rows)
 
 
 _GOAL = spadl.result_id["success"]
@@ -76,10 +77,10 @@ def test_labels_are_a_real_boolean_dtype_not_object(label_fn):
 
 
 def test_a_null_team_row_is_not_treated_as_an_OPPONENT():
-    """The silent shape, and the reason `ids_differ` is required rather than `~ids_equal`.
+    """The silent shape, and the reason that "not the same team" is no test for an opponent.
 
     A goal by a known team must not be charged as a CONCEDE to a row whose team is unknown. With
-    `nan != nan -> True` (or `~ids_equal` treating NA as different), it is.
+    `nan != nan -> True`, it is.
     """
     a = _actions([pd.NA, 1, 1], results=[_FAIL, _FAIL, _GOAL])
     out = concedes(a, nr_actions=3)
@@ -92,18 +93,6 @@ def test_a_null_team_row_is_not_credited_with_a_GOAL_either():
     a = _actions([pd.NA, 1, 1], results=[_FAIL, _FAIL, _GOAL])
     out = scores(a, nr_actions=3)
     assert not bool(out["scores"].iloc[0]), "a NULL-team row was credited with another team's goal"
-
-
-@pytest.mark.parametrize("label_fn", [scores, concedes])
-def test_clean_int64_labels_are_UNCHANGED_by_the_na_routing(label_fn):
-    """Non-vacuity + blast-radius bound in one: on a corpus with no NULL team the labels must be
-    byte-identical to the plain-int64 result, or this is a retrain trigger for every provider
-    rather than only for those carrying null-actor rows."""
-    ids = [1, 1, 2, 2, 1]
-    results = [_FAIL, _FAIL, _FAIL, _FAIL, _GOAL]
-    plain = label_fn(_actions(ids, results=results, dtype="int64"), nr_actions=3)
-    nullable = label_fn(_actions(ids, results=results, dtype="Int64"), nr_actions=3)
-    pd.testing.assert_frame_equal(plain.astype(bool), nullable.astype(bool))
 
 
 # --------------------------------------------------------------------------------------------
@@ -138,16 +127,15 @@ def test_time_window_does_not_charge_a_null_team_row_with_a_concede():
 
 
 # --------------------------------------------------------------------------------------------
-# `ids_equal`/`ids_differ` are POSITIONAL (fresh RangeIndex). Combining their output with a
-# label-indexed Series silently changes LENGTH. This repo has been bitten three times.
+# The labels are made by place. An answer with an index of its own, joined to a table by the label,
+# silently changes LENGTH. This repo has been bitten three times.
 
 
 @pytest.mark.parametrize("label_fn", [scores, concedes])
 def test_a_non_rangeindex_frame_keeps_its_length_and_index(label_fn):
-    """The regression this fix introduced and this test now pins: `ids_equal` returns a fresh
-    RangeIndex, so `result | ids_equal(...)` LABEL-aligns and yields a UNION -- 410 rows out of a
-    400-row frame. Any filtered or sliced caller has a non-0..n-1 index, which is the normal case
-    downstream, not an exotic one."""
+    """An old fault that this test pins: a mask with a fresh RangeIndex LABEL-aligned with the result
+    and gave a UNION -- 410 rows out of a 400-row frame. Any filtered or sliced caller has a
+    non-0..n-1 index, which is the normal case downstream, not an exotic one."""
     a = _actions([1, 1, 2, 2, 1], results=[_FAIL, _FAIL, _FAIL, _FAIL, _GOAL])
     a.index = [100, 201, 302, 403, 504]  # non-monotonic, non-RangeIndex
     out = label_fn(a, nr_actions=3)

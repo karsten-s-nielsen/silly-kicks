@@ -16,6 +16,7 @@ from scripts.train_win_probability import (
     main,
     match_shard,
 )
+from silly_kicks.typed_ids import to_typed_ids
 from silly_kicks.win_probability import (
     WinProbabilityModel,
     WinProbabilityParams,
@@ -47,7 +48,7 @@ def _pooled(m3_a_xg: float) -> pd.DataFrame:
         ("m3", "2020-01-03", m3_a_xg, 0.0),  # A supremacy +m3_a_xg (LATER than m1/m2)
     ]
     for gid, date, a_xg, b_xg in spec:
-        for team, xg in ((1, a_xg), (2, b_xg)):
+        for team, xg in (("1", a_xg), ("2", b_xg)):
             rows.append(
                 {
                     "game_id": gid,
@@ -58,7 +59,7 @@ def _pooled(m3_a_xg: float) -> pd.DataFrame:
                     "type_id": SHOT,
                     "result_id": SUCC,
                     "xg": xg,
-                    "home_team_id": 1,
+                    "home_team_id": "1",
                     "match_date": date,
                 }
             )
@@ -71,40 +72,39 @@ def test_strength_is_leakage_free_by_date():
     s_lo = chronological_strength(_pooled(0.2))
     s_hi = chronological_strength(_pooled(3.0))
     # earlier matches unchanged under the future perturbation
-    assert s_lo[("m1", 1)] == s_hi[("m1", 1)] == 0.0  # no prior -> 0
-    assert s_lo[("m2", 1)] == s_hi[("m2", 1)]  # m2's prior is only m1 (unaffected by m3)
-    assert abs(s_lo[("m2", 1)] - 1.0) < 1e-12  # supremacy(m1, A) = +1
+    assert s_lo[("m1", "1")] == s_hi[("m1", "1")] == 0.0  # no prior -> 0
+    assert s_lo[("m2", "1")] == s_hi[("m2", "1")]  # m2's prior is only m1 (unaffected by m3)
+    assert abs(s_lo[("m2", "1")] - 1.0) < 1e-12  # supremacy(m1, A) = +1
     # m3 itself DOES change (its prior mean is fixed, but m3's OWN supremacy differs -> future matches
     # would differ; m3's strength is the mean of m1,m2 and is identical, proving m3 uses only priors)
-    assert s_lo[("m3", 1)] == s_hi[("m3", 1)]  # strength(m3) = mean(prior m1,m2) -> independent of m3's xg
-    assert abs(s_lo[("m3", 1)] - 0.5) < 1e-12  # mean(+1, 0)
+    assert s_lo[("m3", "1")] == s_hi[("m3", "1")]  # strength(m3) = mean(prior m1,m2) -> independent of m3's xg
+    assert abs(s_lo[("m3", "1")] - 0.5) < 1e-12  # mean(+1, 0)
 
 
-def _two_spelling_pooled() -> pd.DataFrame:
-    """Team A is 366 in m1 and "366" in m2; in m2 it scores once under each spelling and team 512 scores an own goal."""
+def _pooled_matches() -> pd.DataFrame:
+    """Team 366 has the better shots in m1. In m2 it scores two goals, and team 512 scores an own goal."""
     spec = [
-        ("m1", "2020-01-01", 366, SHOT, FAIL, 0.6),  # A supremacy in m1: 0.6 - 0.2
-        ("m1", "2020-01-01", 512, SHOT, FAIL, 0.2),
+        ("m1", "2020-01-01", "366", SHOT, FAIL, 0.6),  # A supremacy in m1: 0.6 - 0.2
+        ("m1", "2020-01-01", "512", SHOT, FAIL, 0.2),
         ("m2", "2020-01-02", "366", SHOT, SUCC, 0.4),
-        ("m2", "2020-01-02", 366, SHOT, SUCC, 0.3),
-        ("m2", "2020-01-02", 512, PASS, OG, float("nan")),
+        ("m2", "2020-01-02", "366", SHOT, SUCC, 0.3),
+        ("m2", "2020-01-02", "512", PASS, OG, float("nan")),
     ]
     cols = ("game_id", "match_date", "team_id", "type_id", "result_id", "xg")
     return pd.DataFrame([dict(zip(cols, r, strict=True)) for r in spec]).assign(
-        period_id=1, player_id=None, time_seconds=10.0, home_team_id=366
+        period_id=1, player_id=None, time_seconds=10.0, home_team_id="366"
     )
 
 
-def test_two_spellings_of_one_team_are_one_team():
-    # The id fix (ADR-019): 366 and "366" are ONE team in the goal count, the corpus goal rate and the running strength.
-    pooled = _two_spelling_pooled()
-    assert _team_final_goals(pooled[pooled["game_id"] == "m2"]) == {"366": 3, 512: 0}  # first spelling; the own goal
+def test_the_goals_and_the_strength_go_by_team():
+    pooled = _pooled_matches()
+    assert _team_final_goals(pooled[pooled["game_id"] == "m2"]) == {"366": 3, "512": 0}  # with the own goal
     by_match = [sum(_team_final_goals(g).values()) for _, g in pooled.groupby("game_id", sort=False)]
     assert sum(by_match) / pooled["game_id"].nunique() == 1.5  # the corpus rate, by train_win_probability.py:296-298
     s = chronological_strength(pooled)
-    assert s[("m2", 366)] == pytest.approx(0.4) and s[("m2", "366")] == pytest.approx(0.4)  # one running mean
+    assert s[("m2", "366")] == pytest.approx(0.4)
     m2 = _attach_strength(pooled, s).query("game_id == 'm2'")
-    assert m2["base_strength"].tolist()[:2] == pytest.approx([0.4, 0.4])  # both spellings get it
+    assert m2["base_strength"].tolist()[:2] == pytest.approx([0.4, 0.4])
 
 
 def test_a_goal_on_a_teamless_row_counts_for_no_team():
@@ -115,11 +115,11 @@ def test_a_goal_on_a_teamless_row_counts_for_no_team():
     from silly_kicks.win_probability._training import _actual_win
 
     g = pd.DataFrame(
-        {"game_id": ["g1"] * 3, "period_id": [1, 1, 2], "team_id": pd.Series([366, 512, None], dtype=object),
+        {"game_id": ["g1"] * 3, "period_id": [1, 1, 2], "team_id": pd.Series(["366", "512", None], dtype=object),
          "type_id": [SHOT] * 3, "result_id": [SUCC] * 3}
     )  # fmt: skip
-    assert WIN_PROBABILITY_TRAINING.final_goals(g) == {366: 1, 512: 1}
-    assert _actual_win(g) == {("g1", 366): 0.0, ("g1", 512): 0.0}
+    assert WIN_PROBABILITY_TRAINING.final_goals(g) == {"366": 1, "512": 1}
+    assert _actual_win(g) == {("g1", "366"): 0.0, ("g1", "512"): 0.0}
     assert WIN_PROBABILITY_TRAINING.corpus_goals_per_match(g) == 2.0
 
 
@@ -128,7 +128,7 @@ def _synthetic_corpus(n_matches: int = 6) -> pd.DataFrame:
     rows = []
     for g in range(n_matches):
         gid = f"m{g}"
-        home, away = 1, 2
+        home, away = "1", "2"
         date = f"2020-01-{g + 1:02d}"
         aid = 0
         # a scored shot for each team at different minutes + filler + a late pass (final minute ~93)
@@ -199,15 +199,15 @@ def test_match_shard_shape():
             "game_id": ["g"] * 2,
             "action_id": [0, 1],
             "period_id": [1, 1],
-            "team_id": [1, 2],
-            "player_id": [10, 20],
+            "team_id": ["1", "2"],
+            "player_id": ["10", "20"],
             "time_seconds": [1.0, 2.0],
             "type_id": [SHOT, PASS],
             "result_id": [SUCC, SUCC],
             "xg": [0.3, float("nan")],
         }
     )
-    shard = match_shard(actions, home_team_id=1, match_date="2020-05-05")
+    shard = match_shard(actions, home_team_id="1", match_date="2020-05-05")
     assert list(shard.columns) == [
         "game_id",
         "action_id",
@@ -221,7 +221,7 @@ def test_match_shard_shape():
         "home_team_id",
         "match_date",
     ]
-    assert (shard["home_team_id"] == 1).all() and (shard["match_date"] == "2020-05-05").all()
+    assert (shard["home_team_id"] == "1").all() and (shard["match_date"] == "2020-05-05").all()
 
 
 def test_shard_carries_the_columns_compute_win_probability_needs():
@@ -235,15 +235,15 @@ def test_shard_carries_the_columns_compute_win_probability_needs():
             "game_id": ["g"],
             "action_id": [0],
             "period_id": [1],
-            "team_id": [1],
-            "player_id": [10],
+            "team_id": ["1"],
+            "player_id": ["10"],
             "time_seconds": [1.0],
             "type_id": [SHOT],
             "result_id": [SUCC],
             "xg": [0.3],
         }
     )
-    shard = match_shard(actions, home_team_id=1, match_date="2020-05-05")
+    shard = match_shard(actions, home_team_id="1", match_date="2020-05-05")
     required = set(WIN_PROBABILITY_KEYS) | {"period_id", "team_id", "time_seconds", "type_id", "result_id", "player_id"}
     assert required <= set(shard.columns), (
         f"shard missing compute-required columns: {sorted(required - set(shard.columns))}"
@@ -286,7 +286,7 @@ def _two_length_corpus() -> pd.DataFrame:
     last = pooled.groupby("game_id")["action_id"].transform("max").eq(pooled["action_id"])
     pooled.loc[last & pooled["game_id"].eq("m1"), "time_seconds"] = 3300.0
     pooled.loc[pooled["game_id"].eq("m1"), "home_team_id"] = None  # both sides of m1 at home 0
-    strengths = {("m0", 1): 0.5, ("m0", 2): -0.3, ("m1", 1): -0.2, ("m1", 2): 0.4}
+    strengths = {("m0", "1"): 0.5, ("m0", "2"): -0.3, ("m1", "1"): -0.2, ("m1", "2"): 0.4}
     pooled["base_strength"] = [strengths[(g, t)] for g, t in zip(pooled["game_id"], pooled["team_id"], strict=True)]
     return pooled
 
@@ -370,7 +370,7 @@ def test_calibration_brier_scores_each_p_win_against_the_result(monkeypatch):
     pooled.loc[won & pooled["action_id"].eq(3), "result_id"] = FAIL
     pooled["p_win"] = np.linspace(0.1, 0.6, len(pooled))
     monkeypatch.setattr(wp, "compute_win_probability", lambda te, **kw: (te, None))
-    y = (won & pooled["team_id"].eq(1)).to_numpy(dtype=float)  # the targets by construction; a draw is 0
+    y = (won & pooled["team_id"].eq("1")).to_numpy(dtype=float)  # the targets by construction; a draw is 0
     want = float(np.mean((pooled["p_win"].to_numpy() - y) ** 2))
     got = calibration_metrics(pooled, _games_frame(pooled), WinProbabilityParams.default())["brier"]
     assert got == pytest.approx(want)
@@ -380,7 +380,7 @@ def test_final_goals_read_the_library_rule_and_the_match_rows():
     # a shoot-out goal is no goal of the match; an own goal on a bad touch is one for the other team
     from scripts.train_win_probability import _team_final_goals
 
-    assert _team_final_goals(_match_rows(_SHOOTOUT_MATCH)) == {1: 1, 2: 1}
+    assert _team_final_goals(to_typed_ids(_match_rows(_SHOOTOUT_MATCH))) == {"1": 1, "2": 1}
 
 
 def test_chronological_strength_reads_no_shootout_shot():
@@ -391,13 +391,13 @@ def test_chronological_strength_reads_no_shootout_shot():
     later = _match_rows([(1, 10.0, 1, "pass", "success", float("nan"))], game_id=2).assign(match_date="2022-12-20")
     import pandas as pd
 
-    s = chronological_strength(pd.concat([pooled, later], ignore_index=True))
-    assert abs(s[(2, 1)] - (0.4 - 0.1)) < 1e-12  # team 1's supremacy over the match rows of game 1
+    s = chronological_strength(to_typed_ids(pd.concat([pooled, later], ignore_index=True)))
+    assert abs(s[("2", "1")] - (0.4 - 0.1)) < 1e-12  # team 1's supremacy over the match rows of game 1
 
 
 def test_a_match_with_a_shot_of_no_xg_is_in_no_strength():
     """The supremacy of such a match is not known: with 0 for the shot, its team reads as the weaker one (ADR-152)."""
     pooled = _pooled(0.2)
-    pooled.loc[pooled["game_id"].eq("m2") & pooled["team_id"].eq(1), "xg"] = np.nan
+    pooled.loc[pooled["game_id"].eq("m2") & pooled["team_id"].eq("1"), "xg"] = np.nan
     strength = chronological_strength(pooled)
-    assert strength[("m3", 1)] == pytest.approx(1.0) and strength[("m3", 2)] == pytest.approx(-1.0)  # m1 alone
+    assert strength[("m3", "1")] == pytest.approx(1.0) and strength[("m3", "2")] == pytest.approx(-1.0)  # m1 alone

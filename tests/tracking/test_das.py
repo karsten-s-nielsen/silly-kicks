@@ -535,6 +535,22 @@ class TestDasSourceProvenance:
         assert np.isfinite(vals[1]), "the 'computed' row must actually carry a finite DAS"
         assert all(pd.isna(vals[a]) for a in (2, 3, 4))
 
+    @pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["none", "nan", "na"])
+    def test_an_action_with_no_team_has_no_opponent(self, mark: object) -> None:
+        """Nobody knows whose opponent it is (ADR-019). A known team that the frame does not hold keeps the value."""
+        from silly_kicks.tracking import add_das
+
+        out = add_das(_das_actions([(1, "Nowhere"), (2, mark)]), _keeper_frames((1,)), links=_links([(1, 1), (2, 1)]))
+        assert out["das_opponent"].notna().tolist() == [True, False]
+
+    def test_the_feature_of_an_action_with_no_team_has_no_opponent(self) -> None:
+        from silly_kicks.tracking import das_xfns
+
+        actions = _das_actions([(1, "Nowhere"), (2, None)])
+        frames = _keeper_frames((1,)).assign(source_provider="sportec")
+        out = das_xfns[0]([actions, actions[::-1].set_axis(actions.index)], frames)
+        assert out[["das_opponent_a0", "das_opponent_a1"]].notna().to_numpy().tolist() == [[True, False], [False, True]]
+
     def test_unscoreable_call_on_a_genuine_dead_ball_window(self) -> None:
         from silly_kicks.tracking import add_das
 

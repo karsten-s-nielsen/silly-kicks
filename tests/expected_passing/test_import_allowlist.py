@@ -7,7 +7,7 @@ pytestmark = pytest.mark.repo_guard
 
 _ALLOWED_PREFIXES = (
     "silly_kicks.spadl",
-    "silly_kicks.id_compat",
+    "silly_kicks.typed_ids",
     "silly_kicks.expected_passing",
     "silly_kicks.calibration_metrics",  # the one calibration home (A4), read by the training interface
 )

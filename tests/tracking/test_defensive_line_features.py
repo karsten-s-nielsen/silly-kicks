@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from silly_kicks.typed_ids import to_typed_ids
 from tests.tracking.test_defensive_line import _make_frame_rows
 
 
@@ -117,7 +118,7 @@ class TestActionCoupledFeatures:
             away_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
         )
         actions = _make_actions_for_defensive_line(team_id=1)
-        states = gamestates(actions, nb_prev_actions=3)
+        states = gamestates(to_typed_ids(actions), nb_prev_actions=3)
         xfn = defensive_line_xfns()[0]
         result = xfn(states, frames)
         assert result.shape[1] == 18  # 6 cols x 3 states
@@ -137,7 +138,7 @@ class TestActionCoupledFeatures:
             away_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
         )
         actions = _make_actions_for_defensive_line(team_id=1)
-        states = gamestates(actions, nb_prev_actions=3)
+        states = gamestates(to_typed_ids(actions), nb_prev_actions=3)
         xfn = defensive_line_xfns()[0]
         with patch(
             "silly_kicks.tracking._defensive_line.compute_defensive_line",

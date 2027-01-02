@@ -8,6 +8,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions, _rows_in_cells
 from silly_kicks.xthreat._params import GridSpec
 
@@ -43,8 +44,10 @@ def holdout_split(
 
         train, holdout = holdout_split(actions, holdout_fraction=0.15)
     """
+    given = actions[list(key_cols)]
+    actions = require_typed_ids("holdout_split", actions, **{c: given[c] for c in key_cols})
     threshold = round(holdout_fraction * 100)
-    keys = actions[list(key_cols)].astype(str).agg("|".join, axis=1)
+    keys = given.astype(str).mask(given.isna(), "nan").agg("|".join, axis=1)  # the rows with no match have one key
 
     def _bucket(k: str) -> int:
         return int(hashlib.sha256(k.encode()).hexdigest(), 16) % 100
@@ -124,6 +127,7 @@ def compute_holdout_nll_per_group(
             singh_transition_matrix(train, grid), holdout, grid=grid, group_col="game_id"
         )
     """
-    return {
-        str(g): compute_holdout_nll(transition_matrix, sub, grid=grid, eps=eps) for g, sub in holdout.groupby(group_col)
-    }
+    given = holdout[group_col]
+    holdout = require_typed_ids("compute_holdout_nll_per_group", holdout, **{group_col: given})
+    groups = holdout.groupby(given, observed=True)
+    return {str(g): compute_holdout_nll(transition_matrix, sub, grid=grid, eps=eps) for g, sub in groups}

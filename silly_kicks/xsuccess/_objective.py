@@ -19,6 +19,8 @@ import dataclasses
 
 import numpy as np
 
+from silly_kicks.typed_ids import require_typed_ids
+
 # scale_pos_weight deliberately EXCLUDED (xShot precedent): xSuccess is consumed as a calibrated
 # P(success), so we keep log-loss (a proper score) and do NOT reweight. The natural base rate stands.
 _SEARCH_KEYS = (
@@ -47,10 +49,10 @@ def _pinned(params: dict) -> dict:
 
 
 def _cv_splits(y, groups) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Label-stratified, match-grouped folds (groups stringified for cross-provider dtype safety)."""
+    """Label-stratified, match-grouped folds."""
     from sklearn.model_selection import StratifiedGroupKFold
 
-    groups = np.asarray(groups).astype(str)
+    require_typed_ids("cv_fold_plan", groups=groups)
     n_splits = max(2, min(5, len(np.unique(groups))))
     gkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
     return list(gkf.split(np.zeros(len(y)), y, groups))

@@ -325,12 +325,12 @@ def test_vaep_play_left_to_right_mirrors_enrichment_and_stays_in_place():
     df = pd.DataFrame(
         [
             {
-                "game_id": 1,
+                "game_id": "1",
                 "action_id": 0,
                 "period_id": 1,
                 "time_seconds": 0.0,
-                "team_id": 2,
-                "player_id": 7,
+                "team_id": "2",
+                "player_id": "7",
                 "start_x": 10.0,
                 "start_y": 20.0,
                 "end_x": 30.0,
@@ -346,7 +346,7 @@ def test_vaep_play_left_to_right_mirrors_enrichment_and_stays_in_place():
         ]
     )
     states = [df]
-    out = vaep_ltr(states, home_team_id=1)  # acting team is AWAY -> mirrored
+    out = vaep_ltr(states, home_team_id="1")  # acting team is AWAY -> mirrored
 
     assert out[0].loc[0, "start_x"] == pytest.approx(95.0)
     assert out[0].loc[0, "enriched_start_x"] == pytest.approx(95.0)  # the latent trap

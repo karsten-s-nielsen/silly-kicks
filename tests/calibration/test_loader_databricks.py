@@ -43,7 +43,7 @@ def test_shape_action_values_uses_nullable_int_dtype():
 
 def test_shape_action_values_aliases_match_id_to_game_id():
     out = L.shape_action_values(pd.DataFrame([_mart_row(777, "pass", "success")]))
-    assert (out["game_id"] == 777).all()
+    assert (out["game_id"] == "777").all()
 
 
 def test_shape_action_values_tolerates_unmapped_vocab():

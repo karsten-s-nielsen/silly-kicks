@@ -257,8 +257,8 @@ def _txt_variant(kw: dict[str, Any]) -> dict[str, Any]:
 
 def _untxt1(v: Any, key: bool = False) -> Any:
     """The inverse map: a value back to the fixture's (integer) id, a key back to its canonical text."""
-    if isinstance(v, str) and v.startswith(TXT):
-        rest = v[len(TXT) :]
+    if isinstance(v, str):  # the ids of a strict package are the text of the fixture's, with no TXT
+        rest = v.removeprefix(TXT)
         return rest if key or not rest.lstrip("-").isdigit() else int(rest)
     return v
 
@@ -346,16 +346,12 @@ def _paired(new: dict[str, Any]) -> dict[str, Any]:
 def variants(kw: dict[str, Any], fam: str) -> dict[str, dict[str, Any]]:
     """Each variant's keyword arguments (all but ``2g1g``, which :func:`run_entry` builds)."""
     if isinstance(kw.get("gamestates"), list) and kw["gamestates"]:
-        # VAEP features: each variant of the actions, through the family's own gamestates (as a caller builds them)
-        if fam.startswith("atomic"):
-            from silly_kicks.atomic.vaep.features import gamestates as gs
-        else:
-            from silly_kicks.vaep.features import gamestates as gs
-        n = len(kw["gamestates"])
+        # VAEP features: each variant of each state, because ``gamestates`` gives a caller typed states alone
         scalars = {k: v for k, v in kw.items() if k in ID_SCALARS}
-        inner = variants({"actions": kw["gamestates"][0], **scalars}, fam)
+        first, *others = [variants({"actions": state, **scalars}, fam) for state in kw["gamestates"]]
         return {
-            label: {**kw, **{k: v[k] for k in scalars}, "gamestates": gs(v["actions"], n)} for label, v in inner.items()
+            label: {**kw, "gamestates": [v.pop("actions"), *(o[label]["actions"] for o in others)], **v}
+            for label, v in first.items()
         }
     p = primary(kw)
     if p is None:

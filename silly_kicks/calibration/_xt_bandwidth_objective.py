@@ -26,6 +26,7 @@ from ruthless.result import Candidate, Metrics
 
 from silly_kicks.calibration._cv import cv_standard_error, match_cv_splits
 from silly_kicks.calibration._spaces import grid_from_str
+from silly_kicks.typed_ids import require_typed_ids
 from silly_kicks.xthreat._eval import compute_holdout_nll
 from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions, _rows_in_cells
 from silly_kicks.xthreat._params import KDEParams
@@ -63,17 +64,14 @@ class XtBandwidthObjective:
     """
 
     def __init__(self, actions: pd.DataFrame, *, seed: int = 42, max_points_per_zone: int | None = None) -> None:
-        self._actions = actions.reset_index(drop=True)
+        self._actions = require_typed_ids("XtBandwidthObjective", actions).reset_index(drop=True)
         self._seed = seed
         self._cap = max_points_per_zone
         self.diagnostics: dict = {}
         self._prepared: dict[tuple[str, int], _PreparedFold] = {}
-        # CV folds over game_id — computed once (invariant across all trials). astype(str) makes the
-        # grouping robust to provider-asymmetric game_id dtypes: a multi-provider corpus concatenates
-        # int and str game_ids into one object column, which match_cv_splits -> np.unique -> sort()
-        # cannot order ('<' not supported between int and str). Callers must supply globally-unique
-        # game_ids (provider-qualified) — this only guards the dtype crash, not id collisions.
-        self._game_ids = self._actions["game_id"].astype(str).to_numpy()
+        # CV folds over game_id — computed once (invariant across all trials). The rows with no match are one group.
+        # Callers must supply globally-unique game_ids (provider-qualified): nothing here finds an id collision.
+        self._game_ids = self._actions["game_id"].fillna("nan").to_numpy()
         self._folds = match_cv_splits(self._game_ids)
 
     def _prepare(self, grid_str: str, train_idx, test_idx) -> _PreparedFold:

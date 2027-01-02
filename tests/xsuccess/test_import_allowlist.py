@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.repo_guard
 
 _PKG = pathlib.Path(__file__).parents[2] / "silly_kicks" / "xsuccess"
-_ALLOWED_SILLY = {"silly_kicks.spadl", "silly_kicks.id_compat", "silly_kicks._missing"}
+_ALLOWED_SILLY = {"silly_kicks.spadl", "silly_kicks.typed_ids", "silly_kicks._missing"}
 _ALLOWED_TOP = {"numpy", "pandas"}
 _ALLOWED_STDLIB = {
     "__future__",

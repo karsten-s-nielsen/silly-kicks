@@ -10,6 +10,7 @@ import pandas as pd
 
 import silly_kicks.spadl as spadl
 import silly_kicks.spadl.config as cfg
+from silly_kicks.typed_ids import to_typed_ids
 
 _PASS = cfg.actiontype_id["pass"]
 _SUCCESS = cfg.result_id["success"]
@@ -18,14 +19,13 @@ _SUCCESS = cfg.result_id["success"]
 def _worldcup_ltr(sb_worldcup_data) -> pd.DataFrame:
     """All WC2018 games concatenated as left-to-right SPADL actions."""
     games = cast(pd.DataFrame, sb_worldcup_data["games"]).set_index("game_id")
-    return cast(
-        pd.DataFrame,
+    return to_typed_ids(
         pd.concat(
             [
                 spadl.play_left_to_right(cast(pd.DataFrame, sb_worldcup_data[f"actions/game_{gid}"]), g.home_team_id)
                 for gid, g in games.iterrows()
             ]
-        ),
+        )
     )
 
 
@@ -37,12 +37,12 @@ def _moves(n_per_zone: int = 20, seed: int = 0) -> pd.DataFrame:
         for _ in range(n_per_zone):
             rows.append(
                 dict(
-                    game_id=1,
+                    game_id="1",
                     action_id=aid,
                     period_id=1,
                     time_seconds=float(aid),
-                    team_id=1,
-                    player_id=1,
+                    team_id="1",
+                    player_id="1",
                     bodypart_id=0,
                     type_id=_PASS,
                     result_id=_SUCCESS,
@@ -69,12 +69,12 @@ def _corpus_with_shots(n_per_zone: int = 40, seed: int = 0) -> pd.DataFrame:
         scored = rng.random() < 0.2
         rows.append(
             dict(
-                game_id=1,
+                game_id="1",
                 action_id=aid,
                 period_id=1,
                 time_seconds=float(aid),
-                team_id=1,
-                player_id=1,
+                team_id="1",
+                player_id="1",
                 bodypart_id=0,
                 type_id=shot_id,
                 result_id=cfg.result_id["success"] if scored else cfg.result_id["fail"],
@@ -99,7 +99,7 @@ def _sparse_overfit_corpus(seed: int = 0, n_games: int = 20) -> pd.DataFrame:
     centres = [(15.0, 20.0), (40.0, 50.0), (70.0, 30.0), (90.0, 60.0)]
     rows, aid = [], 0
     for g in range(n_games):
-        game_id = seed * 1000 + g
+        game_id = str(seed * 1000 + g)
         for sx, sy in centres:
             for _ in range(2):  # only 2 obs per (game, centre) -> spiky Singh rows
                 rows.append(
@@ -108,8 +108,8 @@ def _sparse_overfit_corpus(seed: int = 0, n_games: int = 20) -> pd.DataFrame:
                         action_id=aid,
                         period_id=1,
                         time_seconds=float(aid),
-                        team_id=1,
-                        player_id=1,
+                        team_id="1",
+                        player_id="1",
                         bodypart_id=0,
                         type_id=_PASS,
                         result_id=_SUCCESS,

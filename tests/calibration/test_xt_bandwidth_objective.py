@@ -3,6 +3,7 @@
 import math
 
 import numpy as np
+import pandas as pd
 import pytest
 from ruthless import Candidate
 
@@ -35,30 +36,13 @@ def test_grid_axis_changes_the_score():
     assert a != b
 
 
-def test_string_and_int_game_id_both_work():
-    # provider-asymmetric game_id dtype must not crash CV grouping / NLL.
-    df = _sparse_overfit_corpus(seed=2, n_games=20)
-    int_score = XtBandwidthObjective(df, seed=42).evaluate(_cand())["xt_holdout_nll"]
-    df_str = df.copy()
-    df_str["game_id"] = df_str["game_id"].astype(str)
-    str_score = XtBandwidthObjective(df_str, seed=42).evaluate(_cand())["xt_holdout_nll"]
-    assert math.isfinite(int_score) and math.isfinite(str_score)
-
-
-def test_mixed_dtype_game_id_does_not_crash():
-    # Real-corpus regression (DGX pining run): a multi-provider corpus concatenates int + str
-    # game_ids into ONE object column; match_cv_splits -> np.unique -> sort() raised
-    # "'<' not supported between instances of 'int' and 'str'". astype(str) in __init__ guards it.
-    import pandas as pd
-
+@pytest.mark.parametrize("mark", [None, np.nan, pd.NA], ids=["None", "nan", "NA"])
+def test_the_rows_with_no_match_are_one_match(mark):
+    """A missing id next to texts stopped in the sort of the folds."""
     df = _sparse_overfit_corpus(seed=4, n_games=20)
-    gids = df["game_id"].to_numpy(dtype=object)
-    uniq = list(pd.unique(gids))
-    str_set = set(uniq[: len(uniq) // 2])
-    df["game_id"] = [str(g) if g in str_set else int(g) for g in gids]
-    assert df["game_id"].map(type).nunique() == 2  # genuinely mixed int/str object column
-    m = XtBandwidthObjective(df, seed=42).evaluate(_cand())
-    assert math.isfinite(m["xt_holdout_nll"])
+    none = df["game_id"] == "4003"
+    got, want = (XtBandwidthObjective(df.assign(game_id=df["game_id"].mask(none, m)), seed=42) for m in (mark, "nan"))
+    assert got.evaluate(_cand())["xt_holdout_nll"] == want.evaluate(_cand())["xt_holdout_nll"]
 
 
 def test_no_signal_corpus_scores_inf_not_crash():
@@ -86,8 +70,8 @@ def test_no_signal_corpus_scores_inf_not_crash():
     ]
     shot, fail = cfg.actiontype_id["shot"], cfg.result_id["fail"]
     rows = [
-        [1, 0, 1, 0.0, 1, 1, 0, shot, fail, 95.0, 34.0, 105.0, 34.0],
-        [2, 1, 1, 0.0, 1, 1, 0, shot, fail, 95.0, 34.0, 105.0, 34.0],
+        ["1", 0, 1, 0.0, "1", "1", 0, shot, fail, 95.0, 34.0, 105.0, 34.0],
+        ["2", 1, 1, 0.0, "1", "1", 0, shot, fail, 95.0, 34.0, 105.0, 34.0],
     ]
     m = XtBandwidthObjective(pd.DataFrame(rows, columns=cols), seed=42).evaluate(_cand())
     assert m["xt_holdout_nll"] == float("inf")

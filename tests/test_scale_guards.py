@@ -249,7 +249,7 @@ def _match_outcome_games(n_games):
 
     shot = spadlconfig.actiontype_id["shot"]
     succ = spadlconfig.result_id["success"]
-    base = [(10, 0.5), (10, 0.2), (20, 0.3), (20, 0.1)]
+    base = [("10", 0.5), ("10", 0.2), ("20", 0.3), ("20", 0.1)]
     rows = []
     for gi in range(n_games):
         for k, (team, xg) in enumerate(base):
@@ -271,7 +271,7 @@ def _match_outcome_games(n_games):
             )
     df = pd.DataFrame(rows)
     df["action_id"] = range(len(df))
-    return df
+    return to_typed_ids(df)
 
 
 def test_compute_match_outcome_is_subquadratic():
@@ -1845,7 +1845,7 @@ def _reader_loops():
             for g in range(n)
             for k, (team, ty, t) in enumerate(plays)
         ]  # fmt: skip
-        return pd.DataFrame(rows)
+        return to_typed_ids(pd.DataFrame(rows))
 
     # The bundled xCross model is memoized: its load checks call the extractor once per process. Load it before the
     # count, so that the count of compute_xcross_attempt does not depend on the order of the tests.
