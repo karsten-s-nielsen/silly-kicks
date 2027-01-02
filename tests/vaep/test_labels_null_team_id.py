@@ -6,7 +6,7 @@ ADR-027 is explicit that Gradient Sports emits null-actor rows (`OTB`+`CH`, `FOU
 plain `==`. Before, a nullable `Int64` column and a raw `==` produced THREE distinct failures
 depending on the shape of the comparison:
 
-1. **Series-vs-Series** (`_scores_action`, `_concedes_action`, and the xG variants): `team_id ==
+1. **Series-vs-Series** (the action windows, with the xG variants): `team_id ==
    shifted_team` is nullable-boolean, so a goal falling inside the window of a NULL-team row yields
    a `pd.NA` LABEL. `.to_numpy()` then gives an object array, and the calibration harness's
    `np.unique(y_scores[train_idx])` raises `TypeError: boolean value of NA is ambiguous`. Found
@@ -77,10 +77,10 @@ def test_labels_are_a_real_boolean_dtype_not_object(label_fn):
 
 
 def test_a_null_team_row_is_not_treated_as_an_OPPONENT():
-    """The silent shape, and the reason `ids_differ` is required rather than `~ids_equal`.
+    """The silent shape, and the reason that "not the same team" is no test for an opponent.
 
     A goal by a known team must not be charged as a CONCEDE to a row whose team is unknown. With
-    `nan != nan -> True` (or `~ids_equal` treating NA as different), it is.
+    `nan != nan -> True`, it is.
     """
     a = _actions([pd.NA, 1, 1], results=[_FAIL, _FAIL, _GOAL])
     out = concedes(a, nr_actions=3)
@@ -127,16 +127,15 @@ def test_time_window_does_not_charge_a_null_team_row_with_a_concede():
 
 
 # --------------------------------------------------------------------------------------------
-# `ids_equal`/`ids_differ` are POSITIONAL (fresh RangeIndex). Combining their output with a
-# label-indexed Series silently changes LENGTH. This repo has been bitten three times.
+# The labels are made by place. An answer with an index of its own, joined to a table by the label,
+# silently changes LENGTH. This repo has been bitten three times.
 
 
 @pytest.mark.parametrize("label_fn", [scores, concedes])
 def test_a_non_rangeindex_frame_keeps_its_length_and_index(label_fn):
-    """The regression this fix introduced and this test now pins: `ids_equal` returns a fresh
-    RangeIndex, so `result | ids_equal(...)` LABEL-aligns and yields a UNION -- 410 rows out of a
-    400-row frame. Any filtered or sliced caller has a non-0..n-1 index, which is the normal case
-    downstream, not an exotic one."""
+    """An old fault that this test pins: a mask with a fresh RangeIndex LABEL-aligned with the result
+    and gave a UNION -- 410 rows out of a 400-row frame. Any filtered or sliced caller has a
+    non-0..n-1 index, which is the normal case downstream, not an exotic one."""
     a = _actions([1, 1, 2, 2, 1], results=[_FAIL, _FAIL, _FAIL, _FAIL, _GOAL])
     a.index = [100, 201, 302, 403, 504]  # non-monotonic, non-RangeIndex
     out = label_fn(a, nr_actions=3)

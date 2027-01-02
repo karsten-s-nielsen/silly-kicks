@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Date | 2027-01-01 |
-| Status | Approved by the owner on 2027-01-01, with form A of each point of section 6. The SHA-256 of the approved file is `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`. Five places were corrected after the approval, four on 2027-01-01 and row 11 of 4.2 on 2027-01-02, because the text was not right or the owner answered one more question (an action with no team): 3.4 with row 14 of 4.2; 4.1; the rows 5 and 17 to 19 of 4.2, with 2.3 and the fourth group of 4.3; 9.4; and row 11 of 4.2. The plan gives the ground of each |
+| Status | Approved by the owner on 2027-01-01, with form A of each point of section 6. The SHA-256 of the approved file is `354ee93074661e81769c571e8cbc6c5ec109b433488861ff6936374831568783`. Six places were corrected after the approval, four on 2027-01-01, and row 11 of 4.2 with a name in 4.3 on 2027-01-02, because the text was not right or the owner answered one more question (an action with no team): 3.4 with row 14 of 4.2; 4.1; the rows 5 and 17 to 19 of 4.2, with 2.3 and the fourth group of 4.3; 9.4; row 11 of 4.2; and the atomic twins in the second group of 4.3. The plan gives the ground of each |
 | Base | `main` at 016403d1 (4.169.0). Every number here was measured on it |
 | Branch | `feat/one-id-form-3`, made at the start of the build |
 | Commits | One |
@@ -248,7 +248,7 @@ A fitted model keeps its value: its features hold no id.
 
 1. **Up to 4.169.0, from the first release on** (v0.1.0, by code): `rate` of `VAEP`, `HybridVAEP` and `AtomicVAEP`, and `value`, `offensive_value` and `defensive_value` of `vaep.formula` and `atomic.vaep.formula`. The values are wrong with no error if the row labels of the actions are 0 to n-1 in another order. `rate_adjusted` and `rate_ximpact` were right for each kind of label (measured).
 2. **Up to 4.169.0, if two rows share a label,** for example after a plain `pd.concat` of two matches. The values are then wrong with no error in:
-   - **nine enrichers of `tracking`** and their atomic twins: `add_actor_pre_window`, `add_defensive_line`, `add_gk_influence`, `add_obso`, `add_pausa`, `add_shape_graph`, `add_shot_goalmouth`, `add_space_creation` and `add_team_shape`;
+   - **nine enrichers of `tracking`** (`add_actor_pre_window`, `add_gk_influence` and `add_shot_goalmouth` with their atomic twins): `add_actor_pre_window`, `add_defensive_line`, `add_gk_influence`, `add_obso`, `add_pausa`, `add_shape_graph`, `add_shot_goalmouth`, `add_space_creation` and `add_team_shape`;
    - **`run_tracking_features`,** which calls them, and `compute_shot_goalmouth`;
    - **15 functions that give one value for each action:** `actor_arc_length_pre_window`, `actor_displacement_pre_window` (and their atomic twins), `defensive_line_x`, `back_line_high_x`, `compactness_x`, `lateral_width`, `max_lateral_gap`, `back_n_count`, `gk_pitch_control_share_weighted`, `gk_reachable_area_m2`, `shot_crossing_y`, `shot_crossing_z`, `shot_speed`, `shot_time_to_goal_line` and `shot_on_target_derived`. So are the atomic twins of the last five (each red on 4.169.0 in `out/of_action_base.txt`);
    - **`player_possession_time` of `vaep.features`, in a direct call:** each row with a shared label comes back two times, so a table of 2,222 rows gives 4,444. The default list of `VAEP` does not hold this function. If a caller puts it there, the same table stops `compute_features` with an error;

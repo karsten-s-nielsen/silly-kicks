@@ -42,8 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Group 2, two rows with one label**
 
-- The enrichers, with their atomic twins: `add_actor_pre_window`, `add_defensive_line`, `add_gk_influence`, `add_obso`,
-  `add_pausa`, `add_shape_graph`, `add_shot_goalmouth`, `add_space_creation` and `add_team_shape`.
+- Nine enrichers: `add_actor_pre_window`, `add_gk_influence` and `add_shot_goalmouth`, with their atomic twins;
+  `add_defensive_line`, `add_obso`, `add_pausa`, `add_shape_graph`, `add_space_creation` and `add_team_shape`.
 - `run_tracking_features`, which calls them, and `compute_shot_goalmouth`.
 - The functions that give one value for each action: `actor_arc_length_pre_window`, `actor_displacement_pre_window`,
   `defensive_line_x`, `back_line_high_x`, `compactness_x`, `lateral_width`, `max_lateral_gap`, `back_n_count`,
@@ -79,9 +79,9 @@ Sports matches of the bridge are such ids.
 | `das_opponent`, of the action | each form | 3.8.0 to 4.169.0. With `pd.NA` the call stopped with a `TypeError` before 4.15.0 |
 
 - **VAEP:** the `value`, `offensive_value` and `defensive_value` of both formulas, `vaep.adjusted.adjusted_value`, and
-  `rate`, `rate_adjusted` and `rate_ximpact` of the three classes. A value that does not read the action before stays:
-  after a goal or an own goal, and in `vaep.formula` also after a gap of more than 10 seconds, and the offensive value of a
-  corner or a penalty.
+  `rate`, `rate_adjusted` and `rate_ximpact` of the three classes. A value that does not read the action before stays.
+  That is each value after a goal or an own goal. In `vaep.formula` it is also each value after a gap of more than 10 seconds,
+  and the offensive value of a corner or a penalty.
 - **`das_opponent`:** `add_das`, and `enrich_invariant` and `enrich_full` of `calibration`, which call it. A model with
   `tracking.das_xfns` gets a missing `das_opponent_a0` to `_a2` for such an action, where it got a number.
 
@@ -95,7 +95,7 @@ Sports matches of the bridge are such ids.
 | the VAEP formulas and `rate`, a cut, a missing or a doubled label | `IndexError` or `IndexingError` | the right answer, with the labels of the caller | nothing |
 | the six functions of the two formulas, another number of probabilities than actions | too many: `IndexError` or `IndexingError`. The last ones not there: the others were right. The first ones not there: the first value was wrong | `ValueError` | one probability for each action, in the order of the actions |
 | `add_off_ball_runs`, `add_off_ball_context`, `calibration.patch_trial_columns`: a label that stands two times; the first two also for an action with no game | `ValueError`; `KeyError` | the right answer; no value for that action | nothing |
-| `holdout_split` and `XtBandwidthObjective`, a missing game | a group for each mark, or a stop on pandas 3 | one group. Rows with the mark `None` or `pd.NA` can go to the other side of the split | nothing |
+| `holdout_split` and `XtBandwidthObjective`, a missing game; for `holdout_split` also a missing id in another column of `key_cols` | a group for each mark, or a stop on pandas 3 | one group. Rows with the mark `None` or `pd.NA` can go to the other side of the split. `XtBandwidthObjective` with no game in any row: the `ValueError` for one game | nothing |
 | `fit_frozen_xt`, a missing id in `exclude_match_ids` | on pandas 3 the rows stayed in the fit, with no error | the rows with no match go out, for each mark | fit again, if the list held one |
 | `compute_win_probability`, `goal_leverage`, `VAEP.rate_ximpact`: a home team that is missing as `nan` or `pd.NA` | values, as if the away team played | no value, as for `None` | nothing |
 | `compute_team_kpis`, a missing game with several marks | the report counted one match for each | one match | nothing |
